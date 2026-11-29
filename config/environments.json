@@ -1,17 +1,17 @@
 {
   "dev": {
-    "baseURL": "https://qacortex.com/lab-app/"
+    "baseURL": "https://qacortex.com/shop/"
   },
   "qa": {
-    "baseURL": "https://qacortex.com/lab-app/"
+    "baseURL": "https://qacortex.com/shop/"
   },
   "uat": {
-    "baseURL": "https://qacortex.com/lab-app/"
+    "baseURL": "https://qacortex.com/shop/"
   },
   "staging": {
-    "baseURL": "https://qacortex.com/lab-app/"
+    "baseURL": "https://qacortex.com/shop/"
   },
   "prod": {
-    "baseURL": "https://qacortex.com/lab-app/"
+    "baseURL": "https://qacortex.com/shop/"
   }
 }
