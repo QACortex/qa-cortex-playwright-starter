@@ -117,10 +117,22 @@ export default defineConfig({
     ['html', {
       outputFolder: 'reports/html',
       open: 'never',
-      // title: 'QA Cortex Starter',
+      title: 'QA Cortex Playwright Starter',
       // onlyFailures: true,
       // noSnippets: true,
     }],
+
+    ['junit', { outputFile: 'reports/junit/results.xml' }],
+    ['json', { outputFile: 'reports/json/results.json' }],
+
+    ['allure-playwright', {
+      resultsDir: 'reports/allure-results',
+      detail: false,
+      suiteTitle: true,
+    }],
+
+    // GitHub Actions uses the workflow annotation reporter alongside the file reporters.
+    ...(process.env.GITHUB_ACTIONS === 'true' ? [['github'] as ['github']] : []),
 
     // ['line'], // Update terminal progress on one line.
     // ['dot'], // Print one character per outcome.
@@ -133,14 +145,15 @@ export default defineConfig({
     // ['perfetto', { outputFile: 'reports/perfetto/timeline.json.gz' }], // Worker and test timeline.
     // ['coverage', { outputDir: 'reports/coverage' }], // Istanbul data from retained coverage-enabled traces.
 
-    // Enable for Allure runs and use npm run allure:test:fresh to clear previous raw results first.
+    // Reference configuration for verbose Allure reporting. Edit the active tuple instead of adding a second reporter.
     // ['allure-playwright', {
     //   resultsDir: 'reports/allure-results',
     //   detail: true,
     //   suiteTitle: true,
     // }],
   ],
-  // Optional report labels. Use non-sensitive values.
+  // Report labels contain only the framework name and the validated environment selector.
+  metadata: { framework: 'QA Cortex Playwright Starter', environment },
   // metadata: { component: 'web' },
   // To include commit details, change commit to true. Diff capture is independently configurable.
   captureGitInfo: { commit: false, diff: false },
@@ -159,9 +172,9 @@ export default defineConfig({
     actionTimeout: 0,
     navigationTimeout: 0,
 
-    // Save screenshots on failed attempts, keep failed-attempt traces, and leave video off.
+    // Keep screenshots, videos, and traces for failed attempts.
     screenshot: 'only-on-failure',
-    video: 'off',
+    video: 'retain-on-failure',
     trace: 'retain-on-failure',
     // Replace the corresponding setting above to customize recording.
     // screenshot: { mode: 'only-on-failure', fullPage: true, omitBackground: true },
