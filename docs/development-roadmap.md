@@ -12,7 +12,7 @@
 | 4 | Shared browser and context defaults, Chromium/Firefox/WebKit projects, and an annotated 22-section configuration with optional examples. |
 | 5 | Authentication, catalogue, cart, checkout, order confirmation, invoice download, order history, order details modal, and logout. Reusable components and external JSON fixtures support the single shopping spec. |
 | 6 | HTML, JUnit, JSON, Allure, List, conditional GitHub annotations, failure retention, report scripts, and invoice attachments. |
-| 7 | Manual [GitHub Actions workflow](github-actions.md) with browser selection, QA secrets, report artifacts and a run summary. |
+| 7 | Manual [GitHub Actions workflow](github-actions.md) with browser selection, QA secrets, report artifacts, and a run summary. Hosted cross-browser and intentional failure validation are complete. |
 
 See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for current coverage.
 
@@ -22,7 +22,7 @@ Mobile emulation, stored authentication, setup and teardown dependencies, local 
 
 ## Future work
 
-Automatic triggers and GitHub Pages publication remain future work. The manual workflow preserves the conditional GitHub reporter for workflow annotations.
+Automatic triggers and GitHub Pages publication remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations.
 
 The current suite covers the demonstrated shopping path. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
 

@@ -39,7 +39,7 @@ In the run's **Summary**, download the relevant ZIP under **Artifacts** or use t
 
 Extract the full report ZIP, including its data and attachment files. For Playwright HTML, run `npx playwright show-report <extracted-report-folder>` from a checkout with dependencies installed. For Allure HTML, run `npx allure open <extracted-report-folder>` with Java available. Use the [reporting guide](reporting.md) for local generation and cleanup.
 
-The workflow uploads generated report paths only. Reports and artifacts can still contain signed-in screenshots, DOM or network details, and invoice content. Use demo credentials, restrict report access, and review downloaded artifacts before sharing.
+The workflow uploads generated report paths only. Reports can still contain signed-in screenshots, DOM or network details, and invoice content. Signed-in users with read access to a public repository can download its artifacts. Keep current diagnostic archives restricted and use the [public report policy](reporting.md#public-report-policy) when planning a public release.
 
 ## Troubleshooting
 
@@ -48,4 +48,4 @@ The workflow uploads generated report paths only. Reports and artifacts can stil
 - **Browser installation or tests fail.** Start with the corresponding step log. If tests ran, open the available Playwright HTML or test-artifact ZIP and inspect the first failed step and trace.
 - **Allure or summary data is missing.** Check whether the test step ran and produced raw results and Playwright JSON. Failed setup can leave no reports to upload. Allure generation also requires a working Java installation.
 
-This workflow can be linted locally. Its hosted execution and artifact uploads are verified separately in GitHub Actions. Push, pull request, scheduled, and Pages publishing workflows are outside this implementation.
+The hosted manual workflow passed the shopping scenario on Chromium, Firefox, and WebKit. A separate intentional GitHub Actions failure kept the workflow failed and uploaded the available reports, screenshots, videos, and traces. Push, pull request, scheduled, and Pages publishing workflows are outside this implementation.

@@ -1,6 +1,8 @@
 # QA Cortex Playwright Starter
 
-A reusable Playwright and TypeScript starter for browser automation. Its working example exercises a complete purchase in the [QA Cortex simulated shop](https://qacortex.com/shop/), from sign-in through invoice download, order history, and logout.
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+A reusable Playwright and TypeScript starter for browser automation. Its working example exercises a complete purchase in [QA Cortex Shop](https://qacortex.com/shop/), a public automation practice application with demo accounts, sample orders, and simulated payments. The scenario runs from sign-in through invoice download, order history, and logout.
 
 ## What is included
 
@@ -92,6 +94,7 @@ qa-cortex-playwright-starter/
 ├── tests/shop/shopping-e2e.spec.ts
 ├── .env.example
 ├── .gitignore
+├── LICENSE
 ├── package.json
 ├── package-lock.json
 ├── playwright.config.ts
@@ -117,4 +120,8 @@ Local dependencies, `.env`, and generated `reports/` are ignored. The npm packag
 
 ## Development status
 
-Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. The manual GitHub Actions workflow is ready for separate hosted validation. GitHub Pages publishing remains future work. See the [development roadmap](docs/development-roadmap.md).
+Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. Phase 7 completed hosted validation. The manual GitHub Actions workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure verified that the job stayed failed and retained diagnostic artifacts. GitHub Pages publishing remains future work. See the [development roadmap](docs/development-roadmap.md).
+
+## License
+
+The source and documentation are available under the [MIT License](LICENSE).
