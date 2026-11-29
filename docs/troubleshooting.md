@@ -23,6 +23,10 @@ Inspect a failing run in headed mode, open the [report](reporting.md), or use `-
 
 Check `java -version` and `npx allure --version`. Ensure the Java executable is on `PATH` or that `JAVA_HOME` names its installation directory. Verify raw results exist under `reports/allure-results` before running `npm run report:allure:generate`. Use a fresh run for a clean set of results. See [reporting commands and retention](reporting.md).
 
+## GitHub Actions run or artifacts are missing
+
+Confirm the manual workflow exists on the default branch and that you have write access. Open the run summary to distinguish a setup failure from a failed test and check which artifacts were uploaded. See [GitHub Actions troubleshooting](github-actions.md#troubleshooting).
+
 ## VS Code shows errors for Node.js modules or globals
 
 Typical affected symbols: `node:path`, `process`, `require`, `__dirname`, `NodeJS.ErrnoException`.

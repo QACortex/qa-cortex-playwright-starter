@@ -1,0 +1,249 @@
+name: QA Cortex Automation
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        required: true
+        default: qa
+        options: [qa]
+      browser:
+        description: Browser
+        type: choice
+        required: true
+        default: all
+        options: [all, chromium, firefox, webkit]
+      suite:
+        description: Test suite
+        type: choice
+        required: true
+        default: all
+        # Add a suite here only after discovery confirms its tag matches tests.
+        options: [all]
+
+permissions:
+  contents: read
+
+jobs:
+  automation:
+    name: Playwright automation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      ENV: ${{ inputs.environment }}
+      SELECTED_BROWSER: ${{ inputs.browser }}
+      SELECTED_SUITE: ${{ inputs.suite }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '26.13.1'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Validate TypeScript
+        run: npx --no-install tsc --noEmit
+
+      - name: Install selected Playwright browsers and system dependencies
+        run: |
+          case "$SELECTED_BROWSER" in
+            all) browsers=(chromium firefox webkit) ;;
+            chromium|firefox|webkit) browsers=("$SELECTED_BROWSER") ;;
+            *) echo "::error::Unsupported browser selection."; exit 1 ;;
+          esac
+          npx --no-install playwright install --with-deps "${browsers[@]}"
+
+      - name: Validate execution inputs and credentials
+        env:
+          QA_USERNAME: ${{ secrets.QA_USERNAME }}
+          QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
+        run: |
+          case "$ENV" in
+            qa) ;;
+            *) echo "::error::Only the QA environment is enabled."; exit 1 ;;
+          esac
+
+          if [[ ! "$QA_USERNAME" =~ [^[:space:]] || ! "$QA_PASSWORD" =~ [^[:space:]] ]]; then
+            echo "::error::Set both QA_USERNAME and QA_PASSWORD repository secrets."
+            exit 1
+          fi
+
+          case "$SELECTED_SUITE" in
+            all) ;;
+            smoke|regression|e2e)
+              args=(--grep "@${SELECTED_SUITE}\\b")
+              if [[ "$SELECTED_BROWSER" != all ]]; then
+                args+=("--project=$SELECTED_BROWSER")
+              fi
+              if ! npx --no-install playwright test --list --reporter=list "${args[@]}"; then
+                echo "::error::The selected suite could not be discovered in this browser selection."
+                exit 1
+              fi
+              ;;
+            *) echo "::error::Unsupported test suite selection."; exit 1 ;;
+          esac
+
+      - name: Execute Playwright automation
+        id: tests
+        env:
+          QA_USERNAME: ${{ secrets.QA_USERNAME }}
+          QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
+        run: |
+          args=()
+          if [[ "$SELECTED_BROWSER" != all ]]; then
+            args+=("--project=$SELECTED_BROWSER")
+          fi
+          if [[ "$SELECTED_SUITE" != all ]]; then
+            args+=(--grep "@${SELECTED_SUITE}\\b")
+          fi
+
+          # Keep the test exit code and record a fallback duration for interrupted runs.
+          SECONDS=0
+          trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
+          npm run test:fresh -- "${args[@]}"
+
+      - name: Generate Allure HTML report
+        if: ${{ !cancelled() && hashFiles('reports/allure-results/*-result.json') != '' }}
+        run: npm run report:allure:generate
+
+      - name: Upload Playwright HTML report
+        id: playwright_html
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-html-${{ github.run_attempt }}
+          path: reports/html/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Allure HTML report
+        id: allure_html
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: allure-html-${{ github.run_attempt }}
+          path: reports/allure-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Allure raw results
+        id: allure_raw
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: allure-raw-results-${{ github.run_attempt }}
+          path: reports/allure-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload JUnit and JSON reports
+        id: machine_reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: junit-and-json-${{ github.run_attempt }}
+          path: |
+            reports/junit/results.xml
+            reports/json/results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload test execution artifacts
+        id: test_artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-test-artifacts-${{ github.run_attempt }}
+          path: reports/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publish execution summary
+        if: ${{ always() }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          TEST_DURATION_SECONDS: ${{ steps.tests.outputs.duration_seconds }}
+          PLAYWRIGHT_HTML_URL: ${{ steps.playwright_html.outputs.artifact-url }}
+          ALLURE_HTML_URL: ${{ steps.allure_html.outputs.artifact-url }}
+          ALLURE_RAW_URL: ${{ steps.allure_raw.outputs.artifact-url }}
+          MACHINE_REPORTS_URL: ${{ steps.machine_reports.outputs.artifact-url }}
+          TEST_ARTIFACTS_URL: ${{ steps.test_artifacts.outputs.artifact-url }}
+        run: |
+          node <<'NODE'
+          const { appendFileSync, readFileSync } = require('node:fs');
+          const env = process.env;
+
+          let stats;
+          try {
+            const report = JSON.parse(readFileSync('reports/json/results.json', 'utf8'));
+            const counts = ['expected', 'unexpected', 'flaky', 'skipped'];
+            if (counts.every(key => Number.isSafeInteger(report.stats?.[key]) && report.stats[key] >= 0)) {
+              stats = report.stats;
+            }
+          } catch {
+            // An earlier setup failure or interrupted run can leave no readable report.
+          }
+
+          const fallback = env.TEST_DURATION_SECONDS;
+          const duration = Number.isFinite(stats?.duration) && stats.duration >= 0
+            ? `${(stats.duration / 1000).toFixed(1)} s (Playwright)`
+            : /^\d+$/.test(fallback ?? '') ? `${fallback} s (test step)` : 'Unavailable';
+
+          const lines = [
+            '## QA Cortex Automation',
+            '',
+            '| Selection or result | Value |',
+            '| --- | --- |',
+            `| Environment | ${env.ENV} |`,
+            `| Browser | ${env.SELECTED_BROWSER} |`,
+            `| Test suite | ${env.SELECTED_SUITE} |`,
+            `| Job status | ${env.JOB_STATUS} |`,
+            `| Test execution | ${env.TEST_OUTCOME || 'not run'} |`,
+            `| Execution duration | ${duration} |`,
+            `| Passed | ${stats?.expected ?? 'Unavailable'} |`,
+            `| Failed | ${stats?.unexpected ?? 'Unavailable'} |`,
+            `| Flaky | ${stats?.flaky ?? 'Unavailable'} |`,
+            `| Skipped | ${stats?.skipped ?? 'Unavailable'} |`,
+            '',
+            '### Available report artifacts',
+            '',
+          ];
+
+          const artifacts = [
+            ['Playwright HTML report', env.PLAYWRIGHT_HTML_URL],
+            ['Allure HTML report', env.ALLURE_HTML_URL],
+            ['Allure raw results', env.ALLURE_RAW_URL],
+            ['JUnit and JSON reports', env.MACHINE_REPORTS_URL],
+            ['Test execution artifacts', env.TEST_ARTIFACTS_URL],
+          ].filter(([, url]) => url);
+
+          if (artifacts.length === 0) {
+            lines.push('No artifacts were uploaded.');
+          } else {
+            for (const [label, url] of artifacts) lines.push(`- [${label}](${url})`);
+            lines.push('', 'Artifact retention is 14 days.');
+          }
+
+          appendFileSync(env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          NODE

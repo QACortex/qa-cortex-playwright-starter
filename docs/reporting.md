@@ -84,6 +84,10 @@ reports/
 
 Directories are created when their output is generated. Keep report destinations separate from `test-results` so Playwright's artifact cleanup cannot remove them.
 
+## GitHub Actions artifacts
+
+The [manual CI workflow](github-actions.md) generates Allure HTML and uploads available Playwright HTML, Allure HTML and raw results, JUnit and JSON, and per-test artifacts. CI attaches them to the workflow run for 14 days. Use the run summary or Artifacts section to download them. Review reports, traces, and invoices before sharing.
+
 ## Verified execution and failure artifacts
 
 The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. Playwright HTML and Allure showed all nine named stages and an invoice attachment for each browser. The generated JUnit and JSON reports each recorded three passing tests, and Allure HTML generation completed with Java 21.

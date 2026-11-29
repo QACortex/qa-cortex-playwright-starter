@@ -61,10 +61,21 @@ npm run report:allure:open
 
 Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs remove the entire `reports/` directory first, including previous invoices and failure artifacts. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
 
+## Run in GitHub Actions
+
+The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs only the selected Playwright browser when you choose an individual browser. The workflow must be on the repository's default branch before normal manual dispatch is available.
+
+1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
+2. Open **Actions → QA Cortex Automation → Run workflow**, select the branch and inputs, then start the run.
+3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Download report ZIPs from **Artifacts** within 14 days.
+
+The inputs currently offer `qa` for environment, `all`, `chromium`, `firefox`, and `webkit` for browser, and `all` for test suite. The checked-in shopping spec has no tags. See the [CI workflow guide](docs/github-actions.md) for architecture, adding tagged suites, report handling, and troubleshooting.
+
 ## Repository structure
 
 ```text
 qa-cortex-playwright-starter/
+├── .github/workflows/automation.yml
 ├── components/shop/
 │   ├── header.component.ts
 │   └── order-details.component.ts
@@ -101,8 +112,9 @@ Local dependencies, `.env`, and generated `reports/` are ignored. The npm packag
 | [End-to-end scenario](docs/e2e-scenario.md) | Nine stages and their assertions |
 | [Reporting](docs/reporting.md) | Commands, outputs, retention, and validation |
 | [Troubleshooting](docs/troubleshooting.md) | Common setup, test, and reporting failures |
+| [GitHub Actions](docs/github-actions.md) | Manual dispatch, secrets, and CI artifacts |
 | [Development roadmap](docs/development-roadmap.md) | Implemented phases and future work |
 
 ## Development status
 
-Phases 1–6 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. GitHub Actions and Pages workflows are future work. See the [development roadmap](docs/development-roadmap.md).
+Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. The manual GitHub Actions workflow is ready for separate hosted validation. GitHub Pages publishing remains future work. See the [development roadmap](docs/development-roadmap.md).

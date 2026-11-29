@@ -1,0 +1,51 @@
+# GitHub Actions workflow
+
+[Back to the README](../README.md)
+
+[QA Cortex Automation](../.github/workflows/automation.yml) runs the Playwright suite on demand. It uses one GitHub-hosted `ubuntu-24.04` job with a 30-minute timeout, Node.js 26.13.1, Temurin 21, and an npm download cache keyed to `package-lock.json`. The workflow uses SHA-pinned official actions, a read-only repository token, and checkout without persisted Git credentials.
+
+## Run the workflow manually
+
+1. Confirm that [the workflow file](../.github/workflows/automation.yml) exists on the repository's default branch. GitHub requires this before the manual trigger is available. You also need write access to the repository. [GitHub manual workflow documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+2. In **Settings → Secrets and variables → Actions**, configure the repository secrets `QA_USERNAME` and `QA_PASSWORD` for the QA Cortex simulated shop.
+3. Go to **Actions**, select **QA Cortex Automation**, choose **Run workflow**, and select the branch and inputs.
+4. Open the run's **Summary** for the test outcome, counts, duration, and artifact links.
+
+| Input | Choices | Default |
+| --- | --- | --- |
+| Environment | `qa` | `qa` |
+| Browser | `all`, `chromium`, `firefox`, `webkit` | `all` |
+| Test suite | `all` | `all` |
+
+The spec has no `@smoke`, `@regression`, or `@e2e` tags, so those filters are unavailable in the dropdown. To add one later, tag the intended scenario, check discovery for the tag, then expose the suite in the workflow. The workflow already checks tagged discovery for the selected browser and rejects an empty or invalid selection. To add another environment, update the environment mapping, allowed workflow choices, credential handling, and target checks together. Production execution is disabled in this workflow.
+
+## Execution and failure handling
+
+The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci` and TypeScript validation, then installs Playwright browsers with Linux system dependencies. With an individual browser selected, it installs only that browser and passes its project to `npm run test:fresh`. The QA secrets are scoped to the validation and test steps. The workflow validates their presence and passes the selected environment through `ENV` without creating a local environment file.
+
+Playwright's exit status determines whether the test step fails. On a failed test run, report generation and artifact upload still run where inputs exist. A setup failure can leave all report paths empty. The summary distinguishes the job result from the test step outcome, uses Playwright JSON statistics when valid, and reports unavailable counts without substituting zero. If JSON duration is unavailable, it uses the test step duration when recorded. The existing Playwright GitHub reporter emits workflow annotations.
+
+## Download and open reports
+
+In the run's **Summary**, download the relevant ZIP under **Artifacts** or use the summary links. Each artifact name ends in the workflow attempt number. GitHub retains these uploads for 14 days.
+
+| Artifact name prefix | Contents |
+| --- | --- |
+| `playwright-html` | Playwright HTML report with test steps and attachments |
+| `allure-html` | Generated Allure report |
+| `allure-raw-results` | Raw Allure results and attachment files for regeneration |
+| `junit-and-json` | Playwright JUnit XML and JSON results |
+| `playwright-test-artifacts` | Per-test invoices and retained failure screenshots, videos, and traces |
+
+Extract the full report ZIP, including its data and attachment files. For Playwright HTML, run `npx playwright show-report <extracted-report-folder>` from a checkout with dependencies installed. For Allure HTML, run `npx allure open <extracted-report-folder>` with Java available. Use the [reporting guide](reporting.md) for local generation and cleanup.
+
+The workflow uploads generated report paths only. Reports and artifacts can still contain signed-in screenshots, DOM or network details, and invoice content. Use demo credentials, restrict report access, and review downloaded artifacts before sharing.
+
+## Troubleshooting
+
+- **Run workflow is missing.** Check that the workflow exists on the default branch, Actions is enabled, and your account has write access.
+- **Credential validation fails.** Check both repository secret names and values in GitHub settings. The workflow prints the required names without displaying values.
+- **Browser installation or tests fail.** Start with the corresponding step log. If tests ran, open the available Playwright HTML or test-artifact ZIP and inspect the first failed step and trace.
+- **Allure or summary data is missing.** Check whether the test step ran and produced raw results and Playwright JSON. Failed setup can leave no reports to upload. Allure generation also requires a working Java installation.
+
+This workflow can be linted locally. Its hosted execution and artifact uploads are verified separately in GitHub Actions. Push, pull request, scheduled, and Pages publishing workflows are outside this implementation.
