@@ -1,0 +1,103 @@
+# Reporting and artifact management
+
+[Back to the README](../README.md)
+
+## Reporting Configuration
+
+List, Playwright HTML, JUnit, JSON and Allure are enabled. When `GITHUB_ACTIONS=true`, the GitHub reporter also emits workflow annotations. The Playwright HTML report opens only on request. Use `--reporter=line` for a terminal-only run or `--list --reporter=list` to inspect discovery.
+
+| Built-in reporter | Purpose and optional settings |
+|---|---|
+| `list` | One line per test. Supports `printSteps`, `printFailuresInline` and `omitTags`. |
+| `line` | Updates progress on a single terminal line. |
+| `dot` | Prints one character per outcome. |
+| `failures` | Prints failures, successful retries and a summary. |
+| `github` | Emits GitHub Actions workflow annotations. |
+| `null` | No-op reporter. Playwright 1.65.1 adds fallback terminal progress when no configured reporter prints to the terminal. `quiet` suppresses worker stdio. |
+| `html` | Browsable report. Supports `outputFolder`, `open` (`never`, `on-failure`, `always`), `title`, `onlyFailures` and `noSnippets`. |
+| `json` | Machine-readable JSON. Use `outputFile` and optionally `onlyFailures`. |
+| `junit` | CI-friendly XML. Use `outputFile` and optionally `includeRetries`, `includeProjectInTestName`, `stripANSIControlSequences` or `onlyFailures`. |
+| `blob` | Mergeable ZIP. Use `outputDir` and optionally `fileName`. Collect each shard's ZIP in a separate staging directory before merging. |
+| `perfetto` | Test and worker timeline. Set `outputFile` under `reports/perfetto`. A `.gz` suffix enables compression. |
+| `coverage` | Installed runtime supports it even though 1.65.1 omits it from the typed built-in list. It aggregates Istanbul data from retained coverage-enabled traces and writes to the configured `outputDir`. Plain test runs collect no coverage. |
+
+```powershell
+npx playwright test --project=chromium --reporter=line
+npx playwright show-report reports/html
+# Collect shard ZIPs in reports/blob and enable HTML in the config before merging.
+npx playwright merge-reports --config=playwright.config.ts reports/blob
+```
+
+A custom reporter can be supplied as a module name or a relative path in the reporter tuple, with an optional options object. Top-level `metadata` records the framework name and selected environment. Keep credentials and tokens out of metadata. `captureGitInfo.commit` and `captureGitInfo.diff` control commit and diff capture independently and are both disabled here. Only enable capture if the report audience may see that repository information.
+
+## Allure Reporting Setup
+
+Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.
+
+A normal run (`npx playwright test`) updates Playwright reports and clears the configured test-results directory. Allure appends raw results to `reports/allure-results`. A fresh run removes the entire generated `reports/` directory before executing tests, including previous invoices and failure artifacts. Use `npm run reports:clean` to clean without running tests. A failed run can still produce Allure raw results.
+
+```powershell
+npm run test:fresh
+npm run report:html
+npm run report:allure:generate
+npm run report:allure:open
+# Forward Playwright flags to a fresh run when needed.
+npm run test:fresh -- --project=chromium
+```
+
+Generate the Allure HTML report after either type of run and open it with the next command. Allure uses `detail: false` to omit automatic Playwright action and hook detail while preserving native `test.step()` stages. With `suiteTitle: true`, it includes the spec file in the suite hierarchy.
+
+## Artifact Management
+
+`outputDir` points to `reports/test-results`. Playwright clears it at the start of a run and creates separate directories for test attempts as needed. `preserveOutput` is `always` by default here. Use `failures-only` to keep failed-attempt directories or `never` to discard them. Use `--output reports/another-run` to select a different directory.
+
+| Artifact | Supported modes and behavior |
+|---|---|
+| Screenshot | `off` disables it, `on` saves one for every attempt, `only-on-failure` saves one for each failed attempt, and `on-first-failure` saves only when the initial attempt fails. Project setting is `only-on-failure`. |
+| Video and trace | `off` disables recording, `on` records and keeps all attempts, and `retain-on-failure` records all attempts and keeps failed ones. |
+| Video and trace with retries | `on-first-retry` keeps the first retry even if it passes, `on-all-retries` keeps every retry, `retain-on-first-failure` keeps only a failed initial attempt, and `retain-on-failure-and-retries` keeps failed attempts and all retries. |
+
+Video and trace both use `retain-on-failure`. A video object can set `size` with width and height, and `fps`. For screenshots, `fullPage` captures the entire scrollable page and `omitBackground` allows a transparent PNG background. For traces, `snapshots` can be a boolean or an object with `dom`, `aria` and `screen` switches. The `screenshots`, `sources` and `attachments` switches control additional recorded content. The trace default in this project is `retain-on-failure`, so a failed initial attempt leaves a trace even with zero retries. With `on-first-retry`, a run with zero retries leaves no trace. The installed version still accepts the deprecated `retry-with-trace` and `retry-with-video` aliases. Use `on-first-retry` in new configuration.
+
+```powershell
+npx playwright test --project=chromium --retries=1 --trace=on-first-retry
+$trace = Get-ChildItem reports/test-results -Filter trace.zip -Recurse | Select-Object -First 1
+if ($trace) { npx playwright show-trace $trace.FullName }
+```
+
+Screenshots and videos can reveal entered credentials or personal data. Traces and reports can also contain DOM snapshots, network details, source snippets, logs and attachments. Use test data, keep access restricted, review artifacts before sharing, and delete expired copies according to your retention policy. Ignoring `reports/` keeps generated output out of normal source control workflows.
+
+## Report Directory Structure
+
+```text
+reports/
+├── html/           # Playwright HTML report
+├── json/results.json
+├── junit/results.xml
+├── blob/           # optional
+├── allure-results/ # Allure raw results and attachments
+├── allure-report/  # Generated Allure HTML report
+├── test-results/   # Per-test invoices and failure artifacts
+├── perfetto/       # optional
+└── coverage/      # optional
+```
+
+Directories are created when their output is generated. Keep report destinations separate from `test-results` so Playwright's artifact cleanup cannot remove them.
+
+## Verified execution and failure artifacts
+
+The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. Playwright HTML and Allure showed all nine named stages and an invoice attachment for each browser. The generated JUnit and JSON reports each recorded three passing tests, and Allure HTML generation completed with Java 21.
+
+A separate Chromium run deliberately failed sign-in using synthetic invalid credentials. It produced a nonempty `test-failed-1.png`, `video.webm`, and `trace.zip` under `reports/docs-artifact-check/`. The command used the Line reporter and a separate per-run output folder to preserve the successful reports. This check uses the existing spec and leaves the test source unchanged.
+
+To reproduce it, use a dedicated PowerShell session. Expect a nonzero exit code, then close the session to discard its temporary environment overrides.
+
+```powershell
+$env:ENV = 'qa'
+$env:QA_USERNAME = 'artifact-check@example.invalid'
+$env:QA_PASSWORD = 'intentional-failure'
+npx playwright test tests/shop/shopping-e2e.spec.ts --project=chromium --reporter=line --output reports/docs-artifact-check
+Get-ChildItem reports/docs-artifact-check -Recurse -File
+```
+
+For a normal successful run, the invoice PDF is saved with the order ID in its filename using Playwright's per-attempt output path. It is attached as `Order Invoice` to both HTML reports. The successful test verifies the file exists and has a nonzero size.

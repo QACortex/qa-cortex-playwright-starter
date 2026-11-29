@@ -1,0 +1,56 @@
+# Development roadmap
+
+[Back to the README](../README.md)
+
+## Implemented through Phase 6
+
+| Phase | Delivered |
+| --- | --- |
+| 1 | Repository foundation, Node.js/TypeScript/Playwright tooling, tracked lockfile and environment template, ignored local files and generated artifacts. |
+| 2 | Hybrid environment selection using JSON mappings and local environment variables, validated HTTP(S) base URLs, QA default, and production opt-in. |
+| 3 | Test discovery, execution, worker limits, retries, failure handling, timeouts, and filter reference options. |
+| 4 | Shared browser and context defaults, Chromium/Firefox/WebKit projects, and an annotated 22-section configuration with optional examples. |
+| 5 | Authentication, catalogue, cart, checkout, order confirmation, invoice download, order history, order details modal, and logout. Reusable components and external JSON fixtures support the single shopping spec. |
+| 6 | HTML, JUnit, JSON, Allure, List, conditional GitHub annotations, failure retention, report scripts, and invoice attachments. |
+
+See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for current coverage.
+
+## Optional reference configurations
+
+Mobile emulation, stored authentication, setup and teardown dependencies, local web servers, visual snapshots, and advanced runner examples are commented in [the Playwright configuration](../playwright.config.ts). See the [configuration reference](playwright-configuration.md) before enabling an example.
+
+## Future work
+
+GitHub Actions workflow setup and GitHub Pages publication are outside the current implementation. The conditional GitHub reporter can emit workflow annotations when run in Actions. The repository does not yet contain a workflow or report publishing setup.
+
+The current suite covers the demonstrated shopping path. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
+
+## Recreating the initial scaffold
+
+These steps are for recreating the initial project, not for installing an existing copy.
+
+```powershell
+mkdir qa-cortex-playwright-starter
+cd qa-cortex-playwright-starter
+npm init -y
+npm init playwright@latest
+```
+
+Select TypeScript, `tests` as the test directory, No for GitHub Actions, and Yes for browser installation. The latest initializer may install a different Playwright version from the development baseline. To reproduce the baseline:
+
+```powershell
+npm install -D @playwright/test@1.65.1
+npm install -D @types/node@26.6.11 typescript@7.0.2 allure-playwright@3.15.0 allure-commandline@2.46.2
+npx playwright install
+```
+
+Node.js type definitions are required for editor support for `process`, `require`, `__dirname`, `NodeJS` and built-in modules such as `node:path`. Keep them in `devDependencies` and retain the updated lockfile.
+
+Verify the setup:
+
+```powershell
+npx playwright --version
+npx tsc --noEmit
+```
+
+The initializer does not create the shop scenario or the starter configuration. Use the checked-in source as the reference for those files.
