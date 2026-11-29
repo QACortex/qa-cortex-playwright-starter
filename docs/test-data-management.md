@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-The project separates browser configuration, credentials, and scenario inputs.
+The project separates browser configuration, credentials, and scenario inputs. QA Cortex Shop is a public automation practice application with demo accounts, sample orders, and simulated payments. Use only demo data in the shop and follow the [public report policy](reporting.md#public-report-policy) when sharing results.
 
 | Source | Contents |
 | --- | --- |

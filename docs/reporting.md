@@ -88,11 +88,19 @@ Directories are created when their output is generated. Keep report destinations
 
 The [manual CI workflow](github-actions.md) generates Allure HTML and uploads available Playwright HTML, Allure HTML and raw results, JUnit and JSON, and per-test artifacts. CI attaches them to the workflow run for 14 days. Use the run summary or Artifacts section to download them. Review reports, traces, and invoices before sharing.
 
+## Public report policy
+
+QA Cortex Shop is a public automation practice application that uses demo accounts, simulated payments, and sample order data. Publicly accessible reports must contain only approved demo information. The fact that the target application is public does not make captured login values, sessions, or order and network details suitable for publication.
+
+Publish a separate summary containing approved fields such as browser, outcome, counts, and duration. Keep full Playwright and Allure reports, raw JUnit and JSON, logs, traces, screenshots, videos, and invoice PDFs in restricted storage. Review the complete publishable bundle, including embedded data and linked files. GitHub Actions log masking does not sanitize generated artifacts, and signed-in users with read access to a public repository can download its Actions artifacts.
+
 ## Verified execution and failure artifacts
 
 The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. Playwright HTML and Allure showed all nine named stages and an invoice attachment for each browser. The generated JUnit and JSON reports each recorded three passing tests, and Allure HTML generation completed with Java 21.
 
-A separate Chromium run deliberately failed sign-in using synthetic invalid credentials. It produced a nonempty `test-failed-1.png`, `video.webm`, and `trace.zip` under `reports/docs-artifact-check/`. The command used the Line reporter and a separate per-run output folder to preserve the successful reports. This check uses the existing spec and leaves the test source unchanged.
+On GitHub Actions, the manual workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure kept the workflow failed and uploaded its available reports, screenshots, videos, and traces.
+
+Separately, a local Chromium run deliberately failed sign-in using synthetic invalid credentials. It produced a nonempty `test-failed-1.png`, `video.webm`, and `trace.zip` under `reports/docs-artifact-check/`. The command used the Line reporter and a separate per-run output folder to preserve the successful reports. This check uses the existing spec and leaves the test source unchanged.
 
 To reproduce it, use a dedicated PowerShell session. Expect a nonzero exit code, then close the session to discard its temporary environment overrides.
 

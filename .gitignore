@@ -18,3 +18,27 @@ node_modules/
 /reports/
 /allure-results/
 /allure-report/
+
+# Ad hoc credentials and browser state. Keep test fixtures under test-data/.
+.envrc
+/.secrets/
+/*.pem
+/*.key
+/*.p12
+/*.pfx
+/auth.json
+/state.json
+/storage-state*.json
+/storageState*.json
+
+# Manual diagnostics. Prefer reports/manual/ for new captures.
+/screenshots/
+/videos/
+/traces/
+/diagnostics/
+/screenshot*.png
+/test-failed-*.png
+/capture*.webm
+/video*.webm
+/trace*.zip
+/*.har
