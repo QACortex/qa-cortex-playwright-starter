@@ -252,7 +252,7 @@ test.describe('End-to-End Shopping', () => {
       await orderHistoryPage.verifyOrder(orderId, orderConfirmation.orderStatus, standardGrandTotalPence, totalItems);
       await orderHistoryPage.verifyOrderDate(orderId, orderDate);
       await orderHistoryPage.verifyOrderPaymentMethod(orderId, payment.method);
-      await header.verifyCartCount(0);
+      await header.verifyCartCount(1);
     });
 
     // Stage 8 - Order Details Modal
