@@ -6,6 +6,7 @@ export class AuthPage {
 
   // Locators
   private readonly signInTab: Locator;
+  private readonly signInHeading: Locator;
   private readonly emailInput: Locator;
   private readonly passwordInput: Locator;
   private readonly passwordVisibilityButton: Locator;
@@ -20,6 +21,7 @@ export class AuthPage {
 
     const signInPanel = page.getByRole('tabpanel', { name: 'Sign In', exact: true });
 
+    this.signInHeading = signInPanel.getByRole('heading', { name: 'Sign in to your account', exact: true });
     this.emailInput = signInPanel.getByRole('textbox', { name: 'Email Address', exact: true });
     this.passwordInput = signInPanel.getByLabel('Password', { exact: true });
     this.passwordVisibilityButton = signInPanel.getByRole('button', { name: 'Show password', exact: true });
@@ -59,6 +61,13 @@ export class AuthPage {
   }
 
   // Verification methods
+  async verifyPageLoaded(): Promise<void> {
+    await expect(this.page).toHaveURL(/\/shop\/index\.html$/);
+    await expect(this.signInHeading).toBeVisible();
+    await expect(this.emailInput).toBeVisible();
+    await expect(this.passwordInput).toBeVisible();
+  }
+
   async verifySignInTabIsSelected(): Promise<void> {
     await expect(this.signInTab).toHaveAttribute('aria-selected', 'true');
   }

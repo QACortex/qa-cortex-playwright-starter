@@ -1,0 +1,132 @@
+import { expect, type Locator } from '@playwright/test';
+
+export class OrderDetailsComponent {
+  // Locators
+  private readonly orderId: Locator;
+  private readonly orderStatus: Locator;
+  private readonly orderDate: Locator;
+  private readonly shippingAddress: Locator;
+  private readonly deliveryMethod: Locator;
+  private readonly paymentInformation: Locator;
+  private readonly orderSummary: Locator;
+  private readonly orderedProducts: Locator;
+
+  // Constructor
+  constructor(root: Locator) {
+    const page = root.page();
+    this.orderId = root.locator('[data-testid="order-id"]');
+    this.orderStatus = root.locator('.order-badge');
+    this.orderDate = root.getByText(/^Order date/).locator('strong');
+    // Match the section by its heading so address checks stay within the shipping block.
+    this.shippingAddress = root.locator('section').filter({ has: page.getByRole('heading', { name: 'Shipping Address', exact: true }) });
+    this.deliveryMethod = root.locator('.order-info-section').filter({ has: page.getByRole('heading', { name: 'Delivery Method', exact: true }) });
+    this.paymentInformation = root.locator('section').filter({ has: page.getByRole('heading', { name: 'Payment Information', exact: true }) });
+    this.orderSummary = root.locator('.order-totals');
+    this.orderedProducts = root.getByRole('region', { name: 'Ordered products', exact: true }).getByRole('table');
+  }
+
+  // Dynamic locator methods
+  private getOrderedProductRow(productName: string): Locator {
+    // The exact row heading identifies the product even when the sort order changes.
+    return this.orderedProducts.getByRole('row').filter({
+      has: this.orderedProducts.page().getByRole('rowheader', { name: productName, exact: true }),
+    });
+  }
+
+  // Data extraction methods
+  async getOrderId(): Promise<string> {
+    // The confirmation content can hydrate after the heading appears.
+    await expect(this.orderId).toHaveText(/\S/);
+    return (await this.orderId.innerText()).trim();
+  }
+
+  async getOrderDate(): Promise<string> {
+    await this.verifyOrderDateIsDisplayed();
+    return (await this.orderDate.innerText()).trim();
+  }
+
+  // Verification methods
+  async verifyDetails(expected: {
+    orderId: string;
+    orderDate: string;
+    orderStatus: string;
+    shippingAddress: readonly string[];
+    deliveryMethod: string;
+    paymentMethod: string;
+    paymentStatus: string;
+    summary: Parameters<OrderDetailsComponent['verifyOrderSummary']>[0];
+    products: readonly { name: string; unitPence: number; quantity: number; subtotalPence: number }[];
+  }): Promise<void> {
+    await expect(this.orderId).toHaveText(expected.orderId);
+    await this.verifyOrderStatus(expected.orderStatus);
+    await expect(this.orderDate).toHaveText(expected.orderDate);
+    await this.verifyShippingAddress(expected.shippingAddress);
+    await this.verifyDeliveryMethod(expected.deliveryMethod);
+    await this.verifyPayment(expected.paymentMethod, expected.paymentStatus);
+    await this.verifyOrderSummary(expected.summary);
+    await this.verifyOrderedProductCount(expected.products.length);
+    for (const product of expected.products) {
+      await this.verifyOrderedProduct(product.name, product.unitPence, product.quantity, product.subtotalPence);
+    }
+  }
+
+  async verifyOrderStatus(expectedStatus: string): Promise<void> {
+    await expect(this.orderStatus).toHaveText(expectedStatus);
+  }
+
+  async verifyOrderDateIsDisplayed(): Promise<void> {
+    await expect(this.orderDate).toBeVisible();
+    await expect(this.orderDate).toHaveText(/\S/);
+  }
+
+  async verifyShippingAddress(expectedLines: readonly string[]): Promise<void> {
+    // innerText keeps line breaks from the address markup and toHaveText normalises whitespace.
+    await expect(this.shippingAddress).toContainText(['Shipping Address', ...expectedLines].join(' '), { useInnerText: true });
+  }
+
+  async verifyDeliveryMethod(expectedMethod: string): Promise<void> {
+    await expect(this.deliveryMethod.getByText(expectedMethod, { exact: true })).toBeVisible();
+  }
+
+  async verifyPayment(expectedMethod: string, expectedStatus: string): Promise<void> {
+    await expect(this.paymentInformation.getByText(expectedMethod, { exact: true })).toBeVisible();
+    await expect(this.paymentInformation.locator('.payment-status')).toHaveText(expectedStatus);
+  }
+
+  async verifyOrderSummary(expected: {
+    totalItems: number;
+    subtotalPence: number;
+    couponCode: string;
+    discountPence: number;
+    deliveryPence: number;
+    totalPaidPence: number;
+  }): Promise<void> {
+    // Each definition follows its label in the summary markup.
+    await expect(this.orderSummary.locator('dt:text-is("Total items") + dd')).toHaveText(String(expected.totalItems));
+    await expect(this.orderSummary.locator('dt:text-is("Product subtotal") + dd')).toHaveText(this.formatPrice(expected.subtotalPence));
+    await expect(this.orderSummary.locator('dt:text-is("Applied coupon") + dd')).toHaveText(expected.couponCode);
+    await expect(this.orderSummary.locator('dt:text-is("Discount") + dd')).toHaveText(this.formatPrice(0 - expected.discountPence));
+    await expect(this.orderSummary.locator('dt:text-is("Delivery charge") + dd')).toHaveText(this.formatPrice(expected.deliveryPence));
+    await expect(this.orderSummary.locator('[data-testid="order-grand-total"]')).toHaveText(this.formatPrice(expected.totalPaidPence));
+  }
+
+  async verifyOrderedProductCount(expectedCount: number): Promise<void> {
+    await expect(this.orderedProducts.locator('tbody').getByRole('row')).toHaveCount(expectedCount);
+  }
+
+  async verifyOrderedProduct(productName: string, unitPence: number, quantity: number, subtotalPence: number): Promise<void> {
+    const row = this.getOrderedProductRow(productName);
+    await expect(row).toBeVisible();
+    // The cells have no distinct attributes. Assert the full sequence in published column order.
+    await expect(row.getByRole('cell')).toHaveText([
+      this.formatPrice(unitPence),
+      String(quantity),
+      this.formatPrice(subtotalPence),
+    ]);
+  }
+
+  private formatPrice(pence: number): string {
+    // Convert integer pence only for the UI comparison.
+    return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100);
+  }
+}

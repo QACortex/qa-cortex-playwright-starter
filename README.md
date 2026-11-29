@@ -67,6 +67,15 @@ npx playwright test --list
 npx playwright test
 ```
 
+The shop suite uses one end-to-end specification, `tests/shop/shopping-e2e.spec.ts`. It covers authentication, catalogue, cart, checkout, confirmation, invoice download, and My Orders.
+
+```powershell
+npx playwright test tests/shop/shopping-e2e.spec.ts --project=chromium --headed
+npx playwright show-report reports/html
+```
+
+Invoices are attached to the HTML report and saved under each test attempt’s output directory in `reports/test-results`.
+
 ## 4. Project structure
 
 ```text

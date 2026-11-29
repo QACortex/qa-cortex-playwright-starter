@@ -1,0 +1,53 @@
+{
+  "customer": {
+    "firstName": "Demo",
+    "lastName": "Customer"
+  },
+  "products": {
+    "firstProduct": {
+      "name": "Dell Inspiron 15",
+      "category": "Laptops",
+      "brand": "Dell",
+      "sortBy": "Price: Low to High",
+      "quantity": 1
+    },
+    "secondProduct": {
+      "name": "Apple iPhone 15",
+      "searchText": "Apple",
+      "quantity": 1
+    }
+  },
+  "coupon": {
+    "code": "QA10",
+    "discountRate": 0.1
+  },
+  "shippingAddress": {
+    "phoneNumber": "07700900123",
+    "addressLine1": "25 Test Street",
+    "addressLine2": "Flat 4",
+    "city": "London",
+    "postcode": "SW1A 1AA",
+    "country": "United Kingdom"
+  },
+  "delivery": {
+    "standard": {
+      "method": "Standard Delivery",
+      "charge": 0
+    },
+    "express": {
+      "method": "Express Delivery",
+      "charge": 20
+    }
+  },
+  "payment": {
+    "method": "Credit / Debit Card",
+    "cardholderName": "Test User",
+    "cardNumber": "4242424242424242",
+    "expiryYearsFromNow": 2,
+    "cvv": "123"
+  },
+  "orderConfirmation": {
+    "orderStatus": "Confirmed",
+    "paymentStatus": "Simulated Paid"
+  }
+}
