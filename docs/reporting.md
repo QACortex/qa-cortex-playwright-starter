@@ -92,7 +92,7 @@ The [manual CI workflow](github-actions.md) generates Allure HTML and uploads av
 
 QA Cortex Shop is a public automation practice application that uses demo accounts, simulated payments, and sample order data. Publicly accessible reports must contain only approved demo information. The fact that the target application is public does not make captured login values, sessions, or order and network details suitable for publication.
 
-Publish a separate summary containing approved fields such as browser, outcome, counts, and duration. Keep full Playwright and Allure reports, raw JUnit and JSON, logs, traces, screenshots, videos, and invoice PDFs in restricted storage. Review the complete publishable bundle, including embedded data and linked files. GitHub Actions log masking does not sanitize generated artifacts, and signed-in users with read access to a public repository can download its Actions artifacts.
+The [Pages dashboard](github-pages.md) publishes a separate summary containing approved fields such as browser, outcome, counts, and duration. Validated demo copies of the interactive Playwright and Allure reports can accompany the summary. The originals, raw JUnit and JSON, logs, traces, screenshots, videos, and unapproved attachments belong in restricted storage. Approved simulator invoices can appear inside the reviewed report copies. Review the complete publishable bundle, including embedded data and linked files. GitHub Actions log masking does not sanitize generated artifacts, and signed-in users with read access to a public repository can download its Actions artifacts.
 
 ## Verified execution and failure artifacts
 

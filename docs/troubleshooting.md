@@ -27,6 +27,10 @@ Check `java -version` and `npx allure --version`. Ensure the Java executable is 
 
 Confirm the manual workflow exists on the default branch and that you have write access. Open the run summary to distinguish a setup failure from a failed test and check which artifacts were uploaded. See [GitHub Actions troubleshooting](github-actions.md#troubleshooting).
 
+## GitHub Pages dashboard is missing or stale
+
+Check the selected branch, run attempt, and Pages environment approval. A missing or unreadable Playwright result preserves the existing public dashboard. A report card shows unavailable when the export is missing, belongs to another run, or fails the safety checks. Read the Build public dashboard warning for the reason. See [Pages settings and troubleshooting](github-pages.md#settings-and-troubleshooting).
+
 ## VS Code shows errors for Node.js modules or globals
 
 Typical affected symbols: `node:path`, `process`, `require`, `__dirname`, `NodeJS.ErrnoException`.

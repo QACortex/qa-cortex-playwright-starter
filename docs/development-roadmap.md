@@ -22,7 +22,7 @@ Mobile emulation, stored authentication, setup and teardown dependencies, local 
 
 ## Future work
 
-Automatic triggers and GitHub Pages publication remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations.
+The [public dashboard and Pages workflow](github-pages.md) are implemented locally, with hosted deployment validation pending. Interactive Playwright and Allure exports for approved demo runs have passed local validation. Automatic triggers remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations.
 
 The current suite covers the demonstrated shopping path. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
 
