@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Latest browser automation results for QA Cortex Playwright Starter.">
+  <title>QA Cortex Playwright Starter · Automation Execution Dashboard</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <script src="./assets/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to dashboard</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="https://qacortex.com/"><span class="brand-mark" aria-hidden="true">QA</span> QA Cortex</a>
+      <nav aria-label="Dashboard">
+        <a href="#overview">Overview</a>
+        <a href="#browsers">Browsers</a>
+        <a href="#reports">Reports</a>
+      </nav>
+      <button type="button" id="theme" class="theme" aria-pressed="false">Light mode</button>
+    </div>
+  </header>
+  <main class="shell" id="main">
+    <section class="hero" aria-labelledby="title">
+      <p class="subtitle">Automation Execution Dashboard</p>
+      <h1 id="title">QA Cortex<br class="title-break"> Playwright Starter</h1>
+      <p class="hero-copy">The latest published results from the QA Cortex Shop automation suite.</p>
+    </section>
+
+    <section class="panel overview" id="overview" aria-labelledby="overview-title">
+      <div class="heading-row">
+        <h2 id="overview-title">Latest execution</h2>
+        <span id="execution-status" class="status" data-state="unavailable" role="status">Unavailable</span>
+      </div>
+      <dl class="execution-grid">
+        <div><dt>Environment</dt><dd id="environment">—</dd></div>
+        <div><dt>Browser selection</dt><dd id="browser">—</dd></div>
+        <div><dt>Test suite</dt><dd id="suite">—</dd></div>
+        <div><dt>Execution time (UTC)</dt><dd id="started-at">—</dd></div>
+        <div><dt>Duration</dt><dd id="duration">—</dd></div>
+        <div><dt>Commit</dt><dd><code id="commit">—</code></dd></div>
+      </dl>
+      <div class="overview-foot">
+        <p id="data-note">Execution details are unavailable.</p>
+        <a id="run-link" hidden>View workflow run <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="stats-title">
+      <h2 id="stats-title">Execution statistics</h2>
+      <dl class="stat-grid">
+        <div class="stat"><dt>Total tests</dt><dd id="total">—</dd></div>
+        <div class="stat good"><dt>Passed</dt><dd id="passed">—</dd></div>
+        <div class="stat bad"><dt>Failed</dt><dd id="failed">—</dd></div>
+        <div class="stat caution"><dt>Flaky</dt><dd id="flaky">—</dd></div>
+        <div class="stat"><dt>Skipped</dt><dd id="skipped">—</dd></div>
+        <div class="stat accent"><dt>Pass rate</dt><dd id="pass-percentage">—</dd></div>
+      </dl>
+      <p class="hint">Pass rate is the share of executed tests that passed without a flaky outcome. Skipped tests are excluded.</p>
+    </section>
+
+    <div class="detail-grid">
+      <section class="section" id="browsers" aria-labelledby="browser-title">
+        <h2 id="browser-title">Cross-browser results</h2>
+        <div class="panel browser-panel">
+          <table aria-label="Browser execution results">
+            <thead><tr><th scope="col">Browser</th><th scope="col">Result</th><th scope="col">Time</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td></tr>
+              <tr><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td></tr>
+              <tr><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="section" id="reports" aria-labelledby="reports-title">
+        <h2 id="reports-title">Automation reports</h2>
+        <div class="report-grid">
+          <article class="panel report-card">
+            <h3>Playwright HTML Report</h3>
+            <p>Test outcomes, steps, and browser execution details.</p>
+            <span id="playwright-unavailable" class="status" data-state="unavailable">Unavailable</span>
+            <a id="playwright-report" href="./playwright/" hidden>Open Playwright report <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="panel report-card">
+            <h3>Allure Report</h3>
+            <p>Test suites, execution summaries, and step breakdowns.</p>
+            <span id="allure-unavailable" class="status" data-state="unavailable">Unavailable</span>
+            <a id="allure-report" href="./allure/" hidden>Open Allure report <span aria-hidden="true">↗</span></a>
+          </article>
+        </div>
+      </section>
+    </div>
+    <section class="section quick-links" aria-labelledby="links-title">
+      <h2 id="links-title">Quick links</h2>
+      <ul>
+        <li><a href="https://github.com/QACortex/qa-cortex-playwright-starter">Repository <span aria-hidden="true">↗</span></a></li>
+        <li><a href="https://github.com/QACortex/qa-cortex-playwright-starter/actions">GitHub Actions <span aria-hidden="true">↗</span></a></li>
+        <li><a href="https://qacortex.com/">QA Cortex <span aria-hidden="true">↗</span></a></li>
+        <li><a href="https://qacortex.com/shop/">QA Cortex Shop <span aria-hidden="true">↗</span></a></li>
+        <li><a href="https://qacortex.com/lab-app/">Test Automation Lab <span aria-hidden="true">↗</span></a></li>
+      </ul>
+    </section>
+  </main>
+  <footer class="shell footer">
+    <p>Powered by QA Cortex <span aria-hidden="true">·</span> <a href="https://github.com/QACortex/qa-cortex-playwright-starter/blob/main/LICENSE">MIT licence</a></p>
+    <p>Dashboard updated <time id="updated-at">—</time></p>
+  </footer>
+</body>
+</html>

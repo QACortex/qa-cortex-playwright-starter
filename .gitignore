@@ -42,3 +42,6 @@ node_modules/
 /video*.webm
 /trace*.zip
 /*.har
+
+# Generated GitHub Pages dashboard
+/site/

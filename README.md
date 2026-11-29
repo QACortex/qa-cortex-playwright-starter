@@ -73,6 +73,10 @@ The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21
 
 The inputs currently offer `qa` for environment, `all`, `chromium`, `firefox`, and `webkit` for browser, and `all` for test suite. The checked-in shopping spec has no tags. See the [CI workflow guide](docs/github-actions.md) for architecture, adding tagged suites, report handling, and troubleshooting.
 
+## Public dashboard
+
+The [automation dashboard](https://qacortex.github.io/qa-cortex-playwright-starter/) is pending its first hosted deployment. The [Playwright](https://qacortex.github.io/qa-cortex-playwright-starter/playwright/) and [Allure](https://qacortex.github.io/qa-cortex-playwright-starter/allure/) destinations serve interactive reports from eligible, validated demo runs. An unsupported or unapproved report shows an unavailable notice. These links are pending hosted deployment. See the [Pages publishing guide](docs/github-pages.md) for local preview and the public data policy.
+
 ## Repository structure
 
 ```text
@@ -82,7 +86,12 @@ qa-cortex-playwright-starter/
 │   ├── header.component.ts
 │   └── order-details.component.ts
 ├── config/environments.json
+├── dashboard/           # Static dashboard source
 ├── docs/
+├── scripts/
+│   ├── build-dashboard.mjs
+│   ├── preview-dashboard.mjs
+│   └── public-reports.mjs
 ├── pages/shop/
 │   ├── auth.page.ts
 │   ├── checkout.page.ts
@@ -116,11 +125,12 @@ Local dependencies, `.env`, and generated `reports/` are ignored. The npm packag
 | [Reporting](docs/reporting.md) | Commands, outputs, retention, and validation |
 | [Troubleshooting](docs/troubleshooting.md) | Common setup, test, and reporting failures |
 | [GitHub Actions](docs/github-actions.md) | Manual dispatch, secrets, and CI artifacts |
+| [GitHub Pages](docs/github-pages.md) | Public dashboard, local preview, and deployment safeguards |
 | [Development roadmap](docs/development-roadmap.md) | Implemented phases and future work |
 
 ## Development status
 
-Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. Phase 7 completed hosted validation. The manual GitHub Actions workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure verified that the job stayed failed and retained diagnostic artifacts. GitHub Pages publishing remains future work. See the [development roadmap](docs/development-roadmap.md).
+Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. Phase 7 completed hosted validation. The manual GitHub Actions workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure verified that the job stayed failed and retained diagnostic artifacts. The public dashboard and interactive report publishing are implemented and validated locally. Hosted deployment validation is pending. See the [development roadmap](docs/development-roadmap.md).
 
 ## License
 
