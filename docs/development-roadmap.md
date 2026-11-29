@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-## Implemented through Phase 6
+## Implemented through Phase 7
 
 | Phase | Delivered |
 | --- | --- |
@@ -12,6 +12,7 @@
 | 4 | Shared browser and context defaults, Chromium/Firefox/WebKit projects, and an annotated 22-section configuration with optional examples. |
 | 5 | Authentication, catalogue, cart, checkout, order confirmation, invoice download, order history, order details modal, and logout. Reusable components and external JSON fixtures support the single shopping spec. |
 | 6 | HTML, JUnit, JSON, Allure, List, conditional GitHub annotations, failure retention, report scripts, and invoice attachments. |
+| 7 | Manual [GitHub Actions workflow](github-actions.md) with browser selection, QA secrets, report artifacts and a run summary. |
 
 See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for current coverage.
 
@@ -21,7 +22,7 @@ Mobile emulation, stored authentication, setup and teardown dependencies, local 
 
 ## Future work
 
-GitHub Actions workflow setup and GitHub Pages publication are outside the current implementation. The conditional GitHub reporter can emit workflow annotations when run in Actions. The repository does not yet contain a workflow or report publishing setup.
+Automatic triggers and GitHub Pages publication remain future work. The manual workflow preserves the conditional GitHub reporter for workflow annotations.
 
 The current suite covers the demonstrated shopping path. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
 
