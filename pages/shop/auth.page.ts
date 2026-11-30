@@ -1,5 +1,6 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { enterCredential } from '../../utils/credential-input';
 import { assertApprovedShopUrl } from '../../config/shop-url';
 
 export class AuthPage {
@@ -38,12 +39,12 @@ export class AuthPage {
   // Action methods
   async enterEmail(email: string): Promise<void> {
     assertApprovedShopUrl(this.page.url(), '/shop/', '/shop/index.html');
-    await this.emailInput.fill(email);
+    await enterCredential(this.emailInput, email);
   }
 
   async enterPassword(password: string): Promise<void> {
     assertApprovedShopUrl(this.page.url(), '/shop/', '/shop/index.html');
-    await this.passwordInput.fill(password);
+    await enterCredential(this.passwordInput, password);
   }
 
   async setRememberMe(rememberMe: boolean): Promise<void> {

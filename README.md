@@ -103,7 +103,7 @@ The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21
 2. Open **Actions → QA Cortex Automation → Run workflow**, select the branch and inputs, then start the run.
 3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
 
-Select `qa`, a browser or `all`, and either the default suite or `multi-user`. The default excludes registration. The multi-user suite requires two registration secrets and publishes aggregate results only. See the [CI workflow guide](docs/github-actions.md) for the secret names and report policy.
+Select `qa`, a browser or `all`, and either the default suite or `multi-user`. The default excludes registration. The multi-user suite requires two registration secrets. Its reports can appear on Pages when the synthetic inputs and report contents pass public validation. See the [CI workflow guide](docs/github-actions.md) for the secret names and report policy.
 
 ## Repository structure
 

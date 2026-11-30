@@ -6,7 +6,7 @@ The public dashboard and validated interactive reports are generated from a fixe
 
 ## Public destinations
 
-These links are **pending the first hosted deployment**.
+The live dashboard is available at these destinations. Interactive reports appear when the current execution qualifies for publication.
 
 | Destination | URL |
 | --- | --- |
@@ -26,7 +26,7 @@ node scripts/build-dashboard.mjs
 node scripts/preview-dashboard.mjs
 ```
 
-Open [the local dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/). The Node.js preview serves the generated files under the GitHub Pages project path. Pass a JSON file path as the first argument to `build-dashboard.mjs` to preview another run. For a single-browser report, set `SELECTED_BROWSER` to that browser before building. The local defaults are QA, all browsers, and all tests. Press Ctrl+C to stop the server.
+Open [the local dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/). The Node.js preview serves the generated files under the GitHub Pages project path. Pass a JSON file path as the first argument to `build-dashboard.mjs` to preview another run. With an archived `<report-root>/json/results.json`, the builder validates companion reports from `<report-root>/html/` and `<report-root>/allure-report/`. A standalone JSON file outside that layout supplies statistics only. Keep the files from one fresh execution together. Reports on disk still have to pass the existing run and publication checks. For a single-browser report, set `SELECTED_BROWSER` to that browser before building. The local defaults are QA, all browsers, and all tests. Press Ctrl+C to stop the server.
 
 ## Data and safety
 
@@ -36,11 +36,13 @@ One Playwright test entry per browser project is one logical test, irrespective 
 
 ## Interactive report safety
 
-Full reports require a complete passing default-suite run with the approved QA Cortex Shop demo account. The multi-user suite publishes aggregate results only, including on passing runs. Registration credentials, customer details, and invoice contents stay outside the public Pages payload. The workflow records whether the test used that account without printing its values. A local build verifies the recorded Playwright demo fill actions before trusting the corresponding local Allure run.
+Interactive reports require a complete execution, approval of the demo inputs, and independent content validation. The suite name is a display label. Successful, safely failed, and retrying executions can qualify. Both reports must match the title, project, attempt start, and outcome in the same Playwright JSON. One missing or unsafe report disables only its own link.
 
-The Playwright HTML shell is checked against the reviewed reporter version. The exporter decompresses its embedded ZIP, checks that it matches the selected run, scans its recorded steps and attachments, and preserves the original HTML and approved invoice files. Allure retains its interactive client, browser results, steps, history, data, and approved invoices. Its public copy omits runner host/thread labels, replaces their names in Timeline with neutral labels, and omits the analytics bootstrap and auxiliary mail and metrics exports. The Playwright viewer retains its assertion details. The Allure viewer retains the detail produced by the existing Allure reporter configuration.
+The workflow approves the existing demo sign-in and, if registration inputs are present, only the reviewed synthetic identity `registration-automation@example.invalid` with a disposable password in the form `QaSynthetic-<32 lowercase hexadecimal characters>!`. Generate the suffix with `randomBytes(16).toString('hex')` and provision the password as a registration secret. Other credentials can still run automation, but they are ineligible for publication. Keep these inputs scoped to the test steps. The hosted build receives only the approval flag. For an explicitly reviewed local demo preview, set `PUBLIC_DEMO_APPROVED=true` when building. Leave it unset for unknown inputs.
 
-The validator rejects unknown reporter assets, non-demo fill values, unexpected email addresses or URL hosts, credential-like strings, unapproved absolute paths, and unknown attachments. Only the reviewed demo invoice PDF structure and text forms are permitted. Flaky or failed executions publish the summary and unavailable notices because screenshots, videos, traces, and failure payloads cannot be safely exported by this validator. A validator change is needed when reporter assets or the approved fixture format changes. Review a representative export before making that change.
+The Playwright HTML shell is checked against the reviewed reporter version. The exporter checks the native viewer shell, scans the captured data, and repacks the reviewed data with the original interactive viewer and approved invoices. Allure retains its interactive client, browser results, steps, history, data, and approved invoices. Its public copy omits runner host/thread labels, replaces their names in Timeline with neutral labels, and omits the analytics bootstrap and auxiliary mail and metrics exports. The Playwright viewer retains its assertion details. The Allure viewer retains the detail produced by the existing Allure reporter configuration.
+
+The validator rejects unknown reporter assets, non-demo fill values, unexpected email addresses or URL hosts, credential-like strings, unapproved absolute paths, and unknown attachments. Only the reviewed demo invoice PDF structure and text forms are permitted. Public copies omit source snippets, stack traces, and the runner's automatic error-context document. Reviewed numeric or boolean equality assertions retain expected and observed values. Screenshots, videos, traces, raw terminal output, unexpected failure diagnostics, and unapproved attachments still make the affected report ineligible. Use reviewed synthetic fixtures and avoid recording credentials or personal data in test titles, output, assertion messages, and attachments. Review representative artifacts before expanding any approved format. A validator change is needed when reporter assets or the approved fixture format changes. Review a representative export before making that change.
 
 ## Deployment and freshness
 
@@ -58,4 +60,4 @@ The workflow defaults to `contents: read`. Only the deployment job gets `pages: 
 - If deployment fails, inspect the artifact upload, freshness check, and deployment step logs. A freshness API error blocks deployment.
 - If a card is unavailable, check the Build public dashboard warning for the reason. A hosted pass alone does not approve an export. Build from matching JSON, Playwright HTML, and Allure HTML output from a fresh passing demo execution.
 
-Hosted deployment of the updated suite selection and publication policy is pending. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+Hosted deployment of the expanded publication policy is pending. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
