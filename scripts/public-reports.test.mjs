@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports } from './public-reports.mjs';
+import { demoCredentialsApproved, isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports } from './public-reports.mjs';
 import { createSummary, resolveDashboardReportInputs } from './build-dashboard.mjs';
 import { resolve } from 'node:path';
 
@@ -60,7 +60,7 @@ test('Allure invoice output rejects other lengths, traversal, uppercase and unsu
   }
 });
 
-test('multi-user executions never send interactive reports to Pages even with demo approval', async () => {
+test('no suite can bypass the requirement for usable execution provenance', async () => {
   const originalWarn = console.warn;
   try {
     const messages = [];
@@ -68,7 +68,7 @@ test('multi-user executions never send interactive reports to Pages even with de
     const summary = { suite: 'multi-user', status: 'passed', dataStatus: 'complete' };
     const files = await preparePublicReports('unused', summary, { ...env, PUBLIC_DEMO_APPROVED: 'true' });
     assert.equal(files.size, 0);
-    assert.deepEqual(messages, ['Public multi-user runs publish aggregate results only.']);
+    assert.deepEqual(messages, ['Full public reports require usable Playwright execution identities.']);
   } finally {
     console.warn = originalWarn;
   }
@@ -86,9 +86,9 @@ test('multi-scenario dashboard summary includes counts but omits credentials, cu
     })) }],
   };
   const summary = createSummary(simulatedReport, {
-    ...env, ENV: 'qa', SELECTED_BROWSER: 'all', SELECTED_SUITE: 'multi-user', TEST_OUTCOME: 'success',
+    ...env, ENV: 'qa', SELECTED_BROWSER: 'all', SELECTED_SUITE: 'future-smoke-suite', TEST_OUTCOME: 'success',
   });
-  assert.equal(summary.suite, 'multi-user');
+  assert.equal(summary.suite, 'future-smoke-suite');
   assert.equal(summary.dataStatus, 'complete');
   assert.equal(summary.statistics.passed, 6);
   assert.deepEqual(summary.browsers.map(item => item.status), ['passed', 'passed', 'passed']);
@@ -104,4 +104,26 @@ test('dashboard uses companion reports from the selected JSON report root only',
   const renamed = resolve(archived, 'json', 'other.json');
   assert.deepEqual(resolveDashboardReportInputs(renamed), { reportPath: renamed, reportRoot: null });
   assert.equal(resolveDashboardReportInputs().reportRoot, resolve('reports'));
+});
+
+test('Allure case IDs accept observed short lowercase hex while rejecting unrelated paths', () => {
+  for (const id of ['a'.repeat(15), 'b'.repeat(16)]) {
+    assert.equal(isReportOutputFile('allure/data/test-cases/' + id + '.json'), true);
+  }
+  for (const id of ['a'.repeat(14), 'b'.repeat(17), 'C'.repeat(15), '../' + 'a'.repeat(15)]) {
+    assert.equal(isReportOutputFile('allure/data/test-cases/' + id + '.json'), false);
+  }
+});
+
+test('public credential approval rejects partial and unreviewed registration inputs', () => {
+  const approvedDefault = { QA_USERNAME: 'demo@qacortex.com', QA_PASSWORD: ['Test', '123'].join('@') };
+  const approvedRegistration = {
+    QA_REGISTRATION_EMAIL: 'registration-automation@example.invalid',
+    QA_REGISTRATION_PASSWORD: 'QaSynthetic-' + 'a'.repeat(32) + '!',
+  };
+  assert.equal(demoCredentialsApproved(approvedDefault), true);
+  assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration }), true);
+  assert.equal(demoCredentialsApproved({ ...approvedDefault, QA_REGISTRATION_EMAIL: approvedRegistration.QA_REGISTRATION_EMAIL }), false);
+  assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration, QA_REGISTRATION_PASSWORD: 'unreviewed' }), false);
+  assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration, QA_REGISTRATION_EMAIL: 'unreviewed@example.invalid' }), false);
 });

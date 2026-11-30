@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { enterCredential } from '../../utils/credential-input';
 
 type RegistrationData = {
   firstName: string;
@@ -50,15 +51,15 @@ export class RegistrationPage {
   }
 
   async enterEmail(email: string): Promise<void> {
-    await this.emailAddress.fill(email);
+    await enterCredential(this.emailAddress, email);
   }
 
   async enterPassword(password: string): Promise<void> {
-    await this.password.fill(password);
+    await enterCredential(this.password, password);
   }
 
   async enterConfirmationPassword(password: string): Promise<void> {
-    await this.confirmPassword.fill(password);
+    await enterCredential(this.confirmPassword, password);
   }
 
   async setAcceptTerms(acceptTerms: boolean): Promise<void> {

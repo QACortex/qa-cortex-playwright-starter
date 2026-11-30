@@ -97,7 +97,7 @@ export function createSummary(report, env = {}, now = new Date()) {
     status,
     environment: env.ENV === 'qa' ? 'qa' : null,
     browser,
-    suite: ['all', 'smoke', 'regression', 'e2e', 'multi-user'].includes(env.SELECTED_SUITE) ? env.SELECTED_SUITE : null,
+    suite: /^[a-z][a-z0-9-]{0,39}$/.test(env.SELECTED_SUITE ?? '') ? env.SELECTED_SUITE : null,
     startedAt,
     durationSeconds,
     runUrl: runId ? `https://github.com/QACortex/qa-cortex-playwright-starter/actions/runs/${runId}` : null,
@@ -151,7 +151,7 @@ async function generate() {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');
   }
 
-  const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env) : new Map();
+  const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env, report) : new Map();
   if (!reportRoot) console.warn('A standalone Playwright JSON file can provide dashboard statistics only.');
   const files = new Map(staticFiles.map(file => [file, readFileSync(resolve(source, file))]));
   const unavailable = readFileSync(resolve(source, 'report-unavailable.html'), 'utf8');

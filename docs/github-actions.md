@@ -28,7 +28,7 @@ Playwright's exit status determines whether the test step fails. On failure, rep
 
 ## Download and open reports
 
-For a private run with diagnostics enabled, download the relevant ZIP under **Artifacts** or use the summary links. Public runs expose aggregate results and, for eligible demo runs, the validated interactive reports on Pages. Each artifact name ends in the workflow attempt number. GitHub retains these uploads for 14 days.
+For a private run with diagnostics enabled, download the relevant ZIP under **Artifacts** or use the summary links. Public runs expose aggregate results and, for eligible demo runs of either suite, the validated interactive reports on Pages. Each artifact name ends in the workflow attempt number. GitHub retains these uploads for 14 days.
 
 | Artifact name prefix | Contents |
 | --- | --- |

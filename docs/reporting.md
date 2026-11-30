@@ -88,7 +88,7 @@ Directories are created when their output is generated. Keep report destinations
 
 ## GitHub Actions artifacts
 
-The [manual CI workflow](github-actions.md) generates Playwright and Allure reports. It uploads raw HTML, Allure results, JUnit, JSON, and per-test artifacts for 14 days only when private diagnostics are enabled in a private repository. Public runs use the aggregate summary and the separate Pages validation policy. Multi-user runs are summary-only on Pages.
+The [manual CI workflow](github-actions.md) generates Playwright and Allure reports. It uploads raw HTML, Allure results, JUnit, JSON, and per-test artifacts for 14 days only when private diagnostics are enabled in a private repository. Public runs use the aggregate summary and the separate Pages validation policy. Both suites can qualify for interactive Pages reports with approved synthetic inputs and independent content validation. Raw artifacts remain restricted.
 
 ## Public report policy
 

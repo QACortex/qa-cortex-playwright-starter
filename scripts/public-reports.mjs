@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 const demoEmail = 'demo@qacortex.com';
 const demoPassword = 'Test@123';
+const registrationEmail = 'registration-automation@example.invalid';
+const registrationPassword = /QaSynthetic-[a-f0-9]{32}!/;
 const demoPhone = '07700900123';
 const orderId = /^QA-[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}$/;
 const approvedFill = new Set([
-  demoEmail, demoPassword, demoPhone, '25 Test Street', 'Flat 4', 'London', 'SW1A 1AA',
+  'Sample', 'Shopper', demoPhone, '25 Test Street', 'Flat 4', 'London', 'SW1A 1AA',
   'Apple', 'QA10', 'Test User', '4242424242424242', '123',
 ]);
 const approvedUrls = new Set(['qacortex.com', 'github.com', 'playwright.dev']);
@@ -18,11 +21,13 @@ const allureAssets = new Map([
   ['assets/index-DNFr1qcs.js', '8da2cc17d6258b60c73ca71af9375c0650f6d7e6769fe8b25e1035663eb9d0b7'],
   ['assets/favicon-BDLHVmV7.ico', '4ad711c50b7f12a981f768129681062503812b6d09b81f5f77a76a159b7d2030'],
 ]);
-const allureData = /^(?:summary\.json|data\/(?:test-cases\/[\da-f]{16}\.json|(?:behaviors|categories|packages|suites|timeline)\.json|(?:behaviors|categories|suites)\.csv)|history\/(?:history|categories-trend|duration-trend|history-trend|retry-trend)\.json|widgets\/(?:behaviors|categories|categories-trend|duration|duration-trend|environment|executors|globals|history-trend|launch|retry-trend|severity|status-chart|suites|summary)\.json)$/;
+const allureData = /^(?:summary\.json|data\/(?:test-cases\/[\da-f]{15,16}\.json|(?:behaviors|categories|packages|suites|timeline)\.json|(?:behaviors|categories|suites)\.csv)|history\/(?:history|categories-trend|duration-trend|history-trend|retry-trend)\.json|widgets\/(?:behaviors|categories|categories-trend|duration|duration-trend|environment|executors|globals|history-trend|launch|retry-trend|severity|status-chart|suites|summary)\.json)$/;
 const omittedExports = new Set(['export/influxDbData.txt', 'export/mail.html', 'export/prometheusData.txt']);
 const allureDirs = new Set(['assets', 'data', 'data/attachments', 'data/test-cases', 'export', 'history', 'widgets']);
 const playwrightPdf = /^data\/[\da-f]{40}\.pdf$/;
 const allurePdf = /^[\da-f]{15,16}\.pdf$/;
+const playwrightContext = /^data\/[\da-f]{40}\.md$/;
+const allureContext = /^data\/attachments\/[\da-f]{15,16}\.md$/;
 
 function isAllureReportData(name) {
   const prefix = 'data/attachments/';
@@ -30,7 +35,10 @@ function isAllureReportData(name) {
 }
 
 export function demoCredentialsApproved(env) {
-  return env.QA_USERNAME === demoEmail && env.QA_PASSWORD === demoPassword;
+  if (env.QA_USERNAME !== demoEmail || env.QA_PASSWORD !== demoPassword) return false;
+  const { QA_REGISTRATION_EMAIL: email, QA_REGISTRATION_PASSWORD: password } = env;
+  return !email && !password || email === registrationEmail &&
+    /^QaSynthetic-[a-f0-9]{32}!$/.test(password ?? '');
 }
 
 export function isReportOutputFile(name) {
@@ -73,14 +81,19 @@ function readTree(root, allowedDirectory) {
   return files;
 }
 
+function scanCredentialValues(value) {
+  check(!value.includes(demoPassword) && !registrationPassword.test(value), 'A demo credential value was recorded.');
+}
+
 function scanText(value) {
+  scanCredentialValues(value);
   // Check serialized values before writing; never include matched strings in diagnostics.
   check(!/(?:-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\b(?:github_pat_|gh[pousr]_|xox[baprs]-|sk-(?:proj-)?)[\w-]{18,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:Bearer|Basic)\s+[A-Za-z0-9+/_.=-]{12,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|(?:^|[^\w])(?:[A-Z]:[\\/]|\/(?:home|Users|mnt|private|opt\/hostedtoolcache)\/)|file:\/\/|\\\\[^\\\s]+\\[^\\\s]+)/i.test(value),
     'Credential-shaped data or a machine-specific path was detected.');
   check(!/data:[^,\s]{0,120};base64,|(?:^|[^\w+/])[A-Za-z0-9+/]{512,}={0,2}(?:$|[^\w+/])/i.test(value),
     'Unexpected encoded content in report data.');
   for (const email of value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? []) {
-    check(email.toLowerCase() === demoEmail, 'An email address outside the approved demo account was detected.');
+    check([demoEmail, registrationEmail].includes(email.toLowerCase()), 'An email address outside the approved demo account was detected.');
   }
   check(!/(?:[?&](?:token|session|secret|password|api[_-]?key|auth|signature)=|https?:\/\/[^/\s]+@)/i.test(value),
     'A credential-bearing URL was detected.');
@@ -134,7 +147,7 @@ function validateInvoice(bytes) {
     'QA Cortex Shop', 'Demo Invoice',
     /^Order ID: QA-[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}$/,
     /^Order date: \d{1,2} [A-Za-z]{3} \d{4}, \d{2}:\d{2} \\\(UK time\\\)$/,
-    'Order status: Confirmed', 'Shipping Address', 'Demo Customer', '25 Test Street', 'Flat 4',
+    'Order status: Confirmed', 'Shipping Address', /^(?:Demo Customer|Sample Shopper)$/, '25 Test Street', 'Flat 4',
     'London, SW1A 1AA', 'United Kingdom', 'Ordered Products', 'Product', 'Unit price', 'Qty', 'Subtotal',
     'Apple iPhone 15', price, '1', price, 'Dell Inspiron 15', price, '1', price,
     'Order Summary', 'Product subtotal', price, 'Coupon discount \\(QA10\\)', /^-£[\d,]+\.\d{2}$/,
@@ -207,14 +220,89 @@ export function isPlaywrightRunMetadataApproved(metadata, env) {
     && ci.buildHref === repository + '/actions/runs/' + env.GITHUB_RUN_ID;
 }
 
-async function preparePlaywright(root, summary, env) {
+function executionAttempts(report) {
+  const attempts = new Map();
+  function visit(suites) {
+    for (const suite of suites ?? []) {
+      for (const spec of suite.specs ?? []) {
+        for (const test of spec.tests ?? []) {
+          for (const result of test.results ?? []) {
+            const key = attemptKey(spec.title, test.projectName, result.startTime);
+            check(!attempts.has(key), 'Duplicate attempt identity in Playwright JSON.');
+            attempts.set(key, result.status);
+          }
+        }
+      }
+      visit(suite.suites);
+    }
+  }
+  visit(report?.suites);
+  check(attempts.size > 0, 'No execution attempts were available for report verification.');
+  return attempts;
+}
+
+function attemptKey(title, project, startTime) {
+  const start = typeof startTime === 'string' ? Date.parse(startTime) : startTime;
+  check(typeof title === 'string' && typeof project === 'string' && Number.isFinite(start), 'Invalid case identity.');
+  return JSON.stringify([title, project, start]);
+}
+
+function assertSameAttempts(expected, observed) {
+  check(observed.size === expected.size && [...expected].every(([key, status]) => observed.get(key) === status),
+    'Report attempts do not match the selected execution.');
+}
+
+function safeFailure(value) {
+  const message = stripVTControlCharacters(value).replaceAll('\r\n', '\n');
+  const approved = /^Error: expect\(received\)\.toBe\(expected\) \/\/ Object\.is equality\n\nExpected: (?:-?\d{1,6}|true|false)\nReceived: (?:-?\d{1,6}|true|false)(?=\n|$)/.exec(message);
+  check(approved, 'Failure diagnostics are outside the reviewed public formats.');
+  return approved[0];
+}
+
+function cleanDiagnostics(data) {
+  if (Array.isArray(data)) {
+    for (const child of data) cleanDiagnostics(child);
+  } else if (data && typeof data === 'object') {
+    for (const [key, value] of Object.entries(data)) {
+      if (typeof value === 'string' && ['snippet', 'codeframe', 'stack', 'statusTrace'].includes(key)) {
+        scanCredentialValues(value);
+        delete data[key];
+      } else if (typeof value === 'string' &&
+        ['error', 'message', 'statusMessage', 'statusDetails'].includes(key)) {
+        scanCredentialValues(value);
+        data[key] = value === '' ? '' : safeFailure(value);
+      } else {
+        cleanDiagnostics(value);
+      }
+    }
+  }
+}
+
+async function writePlaywrightZip(entries) {
+  const { yazl } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle');
+  const zip = new yazl.ZipFile();
+  const output = new Promise((resolveBytes, reject) => {
+    const chunks = [];
+    zip.outputStream.on('data', chunk => chunks.push(chunk));
+    zip.outputStream.on('end', () => resolveBytes(Buffer.concat(chunks)));
+    zip.outputStream.on('error', reject);
+    zip.on('error', reject);
+  });
+  for (const [name, data] of entries) zip.addBuffer(Buffer.from(JSON.stringify(data)), name);
+  zip.end();
+  return output;
+}
+
+async function preparePlaywright(root, summary, env, expectedAttempts) {
   const files = readTree(root, new Set(['data']));
   const html = files.get('index.html')?.toString('utf8');
   const match = html?.match(embeddedZip);
   check(match && sha(html.replace(embeddedZip, '$1$3')) === playwrightShell,
     'Unrecognized Playwright HTML shell or embedded report format.');
   const attachments = new Set();
-  const fills = new Set();
+  const verifiedAttempts = new Map();
+  const publicEntries = new Map();
+  const omittedContexts = new Set();
   const entries = await readPlaywrightZip(Buffer.from(match[2], 'base64'));
   check(entries.has('report.json') && entries.size > 1, 'Missing embedded Playwright report details.');
 
@@ -223,24 +311,42 @@ async function preparePlaywright(root, summary, env) {
     if (name === 'report.json') {
       check(data.startTime === Date.parse(summary.startedAt) && data.stats?.total === summary.statistics.total
         && data.stats?.expected === summary.statistics.passed && data.stats?.skipped === summary.statistics.skipped
-        && data.stats?.unexpected === 0 && data.stats?.flaky === 0,
+        && data.stats?.unexpected === summary.statistics.failed && data.stats?.flaky === summary.statistics.flaky,
       'Playwright HTML does not match the selected execution.');
       check(Array.isArray(data.machines) && data.machines.length === 0
         && isPlaywrightRunMetadataApproved(data.metadata ?? {}, env),
       'Unexpected Playwright machine or run metadata.');
+      check(Array.isArray(data.errors) && data.errors.length === 0, 'Unreviewed run-level Playwright diagnostics.');
+    } else {
+      check(Array.isArray(data.tests), 'Playwright test details are missing.');
+      for (const test of data.tests) {
+        for (const result of test.results) {
+          const key = attemptKey(test.title, test.projectName, result.startTime);
+          check(!verifiedAttempts.has(key), 'Duplicate Playwright HTML attempt.');
+          verifiedAttempts.set(key, result.status);
+        }
+      }
     }
+    cleanDiagnostics(data);
+    publicEntries.set(name, data);
     scanJson(data, object => {
       if (typeof object.title === 'string' && object.title.startsWith('Fill ')) {
         const value = /^Fill "([^"]*)"$/.exec(object.title)?.[1];
         check(approvedFill.has(value) || orderId.test(value ?? '') || /^(?:0[1-9]|1[0-2])\/\d{2}$/.test(value ?? ''),
           'A recorded fill action contained an unapproved demo value.');
-        fills.add(value);
       }
       if ('attachments' in object) {
         check(Array.isArray(object.attachments), 'Unexpected Playwright attachment list.');
-        for (const attachment of object.attachments) {
+        for (const [index, attachment] of object.attachments.entries()) {
           // Step details reference the result's attachment list by index.
           if (typeof object.title === 'string' && Number.isSafeInteger(attachment) && attachment >= 0 && attachment < 150) continue;
+          if (attachment?.name === 'error-context' && attachment.contentType === 'text/markdown' &&
+              !('body' in attachment) && playwrightContext.test(attachment.path)) {
+            omittedContexts.add(attachment.path);
+            // Preserve native step attachment indexes while removing the captured DOM context.
+            object.attachments[index] = { name: 'Failure context omitted', contentType: 'text/plain', body: 'Private diagnostic omitted.' };
+            continue;
+          }
           check(attachment?.name === 'Order Invoice' && attachment.contentType === 'application/pdf'
             && !('body' in attachment) && playwrightPdf.test(attachment.path),
           'An unsupported Playwright attachment was detected.');
@@ -249,17 +355,24 @@ async function preparePlaywright(root, summary, env) {
       }
     });
   }
-  check(fills.has(demoEmail) && fills.has(demoPassword), 'The recorded Playwright login could not be verified as the approved demo account.');
+  assertSameAttempts(expectedAttempts, verifiedAttempts);
   for (const [name, bytes] of files) {
     if (name === 'index.html') continue;
+    if (omittedContexts.has(name)) {
+      scanCredentialValues(bytes.toString('utf8'));
+      files.delete(name);
+      continue;
+    }
     check(playwrightPdf.test(name) && attachments.has(name), 'An unsupported or unreferenced Playwright output file was detected.');
     validateInvoice(bytes);
   }
-  check(attachments.size > 0 && [...attachments].every(name => files.has(name)), 'A Playwright invoice attachment is missing.');
+  check([...attachments].every(name => files.has(name)), 'A Playwright invoice attachment is missing.');
+  const publicZip = (await writePlaywrightZip(publicEntries)).toString('base64');
+  files.set('index.html', html.replace(embeddedZip, (_full, open, _old, close) => open + publicZip + close));
   return files;
 }
 
-function prepareAllure(root, summary) {
+function prepareAllure(root, summary, expectedAttempts) {
   const files = readTree(root, allureDirs);
   const html = files.get('index.html')?.toString('utf8').replaceAll('\r\n', '\n');
   check(html && sha(html.replace(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g, '{report-uuid}'))
@@ -270,19 +383,25 @@ function prepareAllure(root, summary) {
   const attachments = new Set();
   const invoices = new Set();
   const runnerLabels = new Set();
-  let caseCount = 0;
-  let passed = 0;
+  const omittedContexts = new Set();
+  const verifiedAttempts = new Map();
+  const primaryCounts = { passed: 0, failed: 0, broken: 0, skipped: 0 };
 
   for (const name of allureAssets.keys()) {
     check(files.has(name), 'A required Allure UI asset is missing.');
   }
   const statistic = JSON.parse(files.get('widgets/summary.json')?.toString('utf8') ?? '{}').statistic;
-  check(statistic?.total === summary.statistics.total && statistic?.passed === summary.statistics.passed
-    && (statistic?.failed ?? 0) === 0 && (statistic?.broken ?? 0) === 0,
+  check(statistic?.total === summary.statistics.total,
   'Allure statistics do not match the selected execution.');
 
-  for (const [name, bytes] of files) {
+  // Process attachments after case JSON identifies the runner-generated context files.
+  const orderedFiles = [...files].sort(([a], [b]) => Number(a.startsWith('data/attachments/')) - Number(b.startsWith('data/attachments/')));
+  for (const [name, bytes] of orderedFiles) {
     if (name === 'index.html' || omittedExports.has(name)) continue;
+    if (omittedContexts.has(name)) {
+      scanCredentialValues(bytes.toString('utf8'));
+      continue;
+    }
     if (allureAssets.has(name)) {
       check(sha(bytes) === allureAssets.get(name), 'An Allure UI asset did not match the reviewed version.');
     } else {
@@ -293,15 +412,16 @@ function prepareAllure(root, summary) {
       } else if (name.endsWith('.json')) {
         const data = JSON.parse(bytes.toString('utf8'));
         if (name.startsWith('data/test-cases/')) {
-          caseCount++;
-          check(data.status === 'passed' || data.status === 'skipped', 'Unexpected status in the public Allure report.');
-          const start = Date.parse(summary.startedAt);
-          check(Number.isFinite(data.time?.start) && data.time.start >= start
-            && data.time.start <= start + summary.durationSeconds * 1000 + 150,
-          'An Allure test case does not belong to the selected execution.');
-          check(!data.flaky && !data.retry && data.retriesCount === 0,
-            'Allure contains retry or flaky diagnostics.');
-          if (data.status === 'passed') passed++;
+          check(Object.hasOwn(primaryCounts, data.status) && typeof data.retry === 'boolean',
+            'Unexpected Allure case status.');
+          const project = data.parameters?.find(parameter => parameter.name === 'Project')?.value;
+          const key = attemptKey(data.name, project, data.time?.start);
+          const expected = expectedAttempts.get(key);
+          const status = data.status === 'broken' && ['failed', 'timedOut', 'interrupted'].includes(expected)
+            ? expected : data.status;
+          check(!verifiedAttempts.has(key), 'Duplicate Allure attempt.');
+          verifiedAttempts.set(key, status);
+          if (!data.retry) primaryCounts[data.status]++;
           check(Array.isArray(data.labels), 'Unexpected Allure label format.');
           // These labels can expose local machine names or runner identifiers.
           data.labels = data.labels.filter(label => {
@@ -322,14 +442,21 @@ function prepareAllure(root, summary) {
             }
           }
         }
+        cleanDiagnostics(data);
         scanJson(data, object => {
           if ('attachments' in object) {
             check(Array.isArray(object.attachments), 'Unexpected Allure attachment list.');
-            for (const attachment of object.attachments) {
+            object.attachments = object.attachments.filter(attachment => {
+              const path = 'data/attachments/' + attachment?.source;
+              if (attachment?.name === 'error-context' && attachment.type === 'text/markdown' && allureContext.test(path)) {
+                omittedContexts.add(path);
+                return false;
+              }
               check(attachment?.name === 'Order Invoice' && attachment.type === 'application/pdf'
                 && allurePdf.test(attachment.source), 'An unsupported Allure attachment was detected.');
               attachments.add(attachment.source);
-            }
+              return true;
+            });
           }
         });
         exported.set(name, JSON.stringify(data));
@@ -340,8 +467,10 @@ function prepareAllure(root, summary) {
     }
     exported.set(name, bytes);
   }
-  check(caseCount === summary.statistics.total && passed === summary.statistics.passed, 'Allure case counts do not match the selected execution.');
-  check(attachments.size > 0 && attachments.size === invoices.size && [...attachments].every(name => invoices.has(name)),
+  assertSameAttempts(expectedAttempts, verifiedAttempts);
+  check(Object.entries(primaryCounts).every(([status, count]) => (statistic[status] ?? 0) === count),
+    'Allure outcome counts do not match its primary cases.');
+  check(attachments.size === invoices.size && [...attachments].every(name => invoices.has(name)),
     'Allure invoice attachments are missing or unreferenced.');
   for (const [name, contents] of exported) {
     if (!/\.(?:json|csv)$/.test(name)) continue;
@@ -353,25 +482,27 @@ function prepareAllure(root, summary) {
   return exported;
 }
 
-export async function preparePublicReports(reportRoot, summary, env) {
+export async function preparePublicReports(reportRoot, summary, env, report) {
   const exports = new Map();
-  if (summary.suite === 'multi-user') {
-    console.warn('Public multi-user runs publish aggregate results only.');
+  if (summary.dataStatus !== 'complete' || env.PUBLIC_DEMO_APPROVED !== 'true') {
+    console.warn('Full public reports require a complete execution with approved demo inputs.');
     return exports;
   }
-  if (summary.dataStatus !== 'complete' || summary.status !== 'passed'
-    || env.GITHUB_ACTIONS === 'true' && env.PUBLIC_DEMO_APPROVED !== 'true') {
-    console.warn('Full public reports require a complete passing demo execution.');
+
+  let expectedAttempts;
+  try {
+    expectedAttempts = executionAttempts(report);
+  } catch {
+    console.warn('Full public reports require usable Playwright execution identities.');
     return exports;
   }
 
   for (const [name, folder, prepare] of [
-    ['playwright', 'html', preparePlaywright], ['allure', 'allure-report', prepareAllure],
+    ['playwright', 'html', root => preparePlaywright(root, summary, env, expectedAttempts)],
+    ['allure', 'allure-report', root => prepareAllure(root, summary, expectedAttempts)],
   ]) {
-    // Local Allure cannot prove which credentials were used without its companion Playwright report.
-    if (name === 'allure' && env.GITHUB_ACTIONS !== 'true' && !exports.has('playwright')) continue;
     try {
-      exports.set(name, await prepare(resolve(reportRoot, folder), summary, env));
+      exports.set(name, await prepare(resolve(reportRoot, folder)));
     } catch (error) {
       console.warn(name + ' public report unavailable: '
         + (error instanceof ReportBlocked ? error.message : 'The report was missing, unreadable, or malformed.'));

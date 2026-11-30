@@ -135,10 +135,7 @@ jobs:
           SECONDS=0
           trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
           # Detailed output can include credential fills, browser state and customer data.
-          approval=false
-          if [[ "$SELECTED_SUITE" == all ]]; then
-            approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './scripts/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
-          fi
+          approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './scripts/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
           printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
           if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
             npm run test:fresh -- "${args[@]}"
