@@ -11,9 +11,11 @@ import { ProductCataloguePage } from '../../pages/shop/product-catalogue.page';
 import { ShoppingCartPage } from '../../pages/shop/shopping-cart.page';
 import shoppingData from '../../test-data/shop/shopping.json';
 
+import type { OrderRuntimeData } from './order-runtime-data';
+
 type ShoppingCustomer = { firstName: string; lastName: string; email: string; password: string };
 
-export async function runShoppingJourney(page: Page, testInfo: TestInfo, customer: ShoppingCustomer): Promise<void> {
+export async function runShoppingJourney(page: Page, testInfo: TestInfo, customer: ShoppingCustomer): Promise<OrderRuntimeData> {
   // Test data
   const { email, password } = customer;
   const { products, coupon, shippingAddress, delivery, payment, orderConfirmation } = shoppingData;
@@ -208,7 +210,7 @@ export async function runShoppingJourney(page: Page, testInfo: TestInfo, custome
   };
 
   // Stage 5 - Order Confirmation
-  const { orderId, orderDate } = await test.step('Order Confirmation', async () => {
+  const orderData = await test.step('Order Confirmation', async () => {
     await orderConfirmationPage.verifyPageLoaded();
 
     // Capture the ID and the date as displayed for comparison with My Orders.
@@ -218,8 +220,9 @@ export async function runShoppingJourney(page: Page, testInfo: TestInfo, custome
     await orderConfirmationPage.verifyOrderIdInUrl(orderId);
     await header.verifyCartCount(0);
     await orderConfirmationPage.orderDetails.verifyDetails({ ...expectedOrder, orderId, orderDate });
-    return { orderId, orderDate };
+    return { orderNumber: orderId, orderDate, ...await orderConfirmationPage.orderDetails.readOrderAmounts() };
   });
+  const { orderNumber: orderId, orderDate } = orderData;
 
   // Stage 6 - Invoice Download
   await test.step('Invoice Download', async () => {
@@ -273,4 +276,6 @@ export async function runShoppingJourney(page: Page, testInfo: TestInfo, custome
     await authPage.verifyPageLoaded();
     await authPage.verifySignInTabIsSelected();
   });
+
+  return orderData;
 }

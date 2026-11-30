@@ -1,4 +1,5 @@
 import { expect, type Locator } from '@playwright/test';
+import type { OrderRuntimeData } from '../../workflows/shop/order-runtime-data';
 
 export class OrderDetailsComponent {
   // Locators
@@ -43,6 +44,38 @@ export class OrderDetailsComponent {
   async getOrderDate(): Promise<string> {
     await this.verifyOrderDateIsDisplayed();
     return (await this.orderDate.innerText()).trim();
+  }
+
+  async readOrderAmounts(): Promise<Omit<OrderRuntimeData, 'orderNumber' | 'orderDate'>> {
+    const rows = await this.orderedProducts.locator('tbody').getByRole('row').all();
+    const products = await Promise.all(rows.map(async (row) => {
+      const name = (await row.getByRole('rowheader').innerText()).trim();
+      const [unitPrice, quantityText, subtotal] = await row.getByRole('cell').allInnerTexts();
+      const quantity = Number(quantityText);
+      if (!name || !Number.isSafeInteger(quantity) || quantity < 1) throw new Error('Invalid ordered product details.');
+      return { name, quantity, unitPricePence: this.readGbpPence(unitPrice), subtotalPence: this.readGbpPence(subtotal) };
+    }));
+    return {
+      currency: 'GBP',
+      products,
+      subtotalPence: this.readGbpPence(await this.summaryValue('Product subtotal').innerText()),
+      couponCode: (await this.summaryValue('Applied coupon').innerText()).trim(),
+      discountPence: Math.abs(this.readGbpPence(await this.summaryValue('Discount').innerText())),
+      deliveryChargePence: this.readGbpPence(await this.summaryValue('Delivery charge').innerText()),
+      totalAmountPence: this.readGbpPence(await this.orderSummary.locator('[data-testid="order-grand-total"]').innerText()),
+    };
+  }
+
+  private summaryValue(label: string): Locator {
+    return this.orderSummary.locator('dt:text-is("' + label + '") + dd');
+  }
+
+  private readGbpPence(text: string | undefined): number {
+    const match = text?.trim().match(/^(-?)£(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})$/);
+    if (!match) throw new Error('Expected a GBP amount in the order details.');
+    const pence = Number(match[1] + match[2].replaceAll(',', '') + match[3]);
+    if (!Number.isSafeInteger(pence)) throw new Error('Order amount is outside the supported pence range.');
+    return pence;
   }
 
   // Verification methods
@@ -104,11 +137,11 @@ export class OrderDetailsComponent {
   }, soft = false): Promise<void> {
     const assertFinalAmount = soft ? expect.soft : expect;
     // Each definition follows its label in the summary markup.
-    await expect(this.orderSummary.locator('dt:text-is("Total items") + dd')).toHaveText(String(expected.totalItems));
-    await expect(this.orderSummary.locator('dt:text-is("Product subtotal") + dd')).toHaveText(this.formatPrice(expected.subtotalPence));
-    await expect(this.orderSummary.locator('dt:text-is("Applied coupon") + dd')).toHaveText(expected.couponCode);
-    await assertFinalAmount(this.orderSummary.locator('dt:text-is("Discount") + dd')).toHaveText(this.formatPrice(0 - expected.discountPence));
-    await assertFinalAmount(this.orderSummary.locator('dt:text-is("Delivery charge") + dd')).toHaveText(this.formatPrice(expected.deliveryPence));
+    await expect(this.summaryValue('Total items')).toHaveText(String(expected.totalItems));
+    await expect(this.summaryValue('Product subtotal')).toHaveText(this.formatPrice(expected.subtotalPence));
+    await expect(this.summaryValue('Applied coupon')).toHaveText(expected.couponCode);
+    await assertFinalAmount(this.summaryValue('Discount')).toHaveText(this.formatPrice(0 - expected.discountPence));
+    await assertFinalAmount(this.summaryValue('Delivery charge')).toHaveText(this.formatPrice(expected.deliveryPence));
     await assertFinalAmount(this.orderSummary.locator('[data-testid="order-grand-total"]')).toHaveText(this.formatPrice(expected.totalPaidPence));
   }
 

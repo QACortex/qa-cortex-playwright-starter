@@ -119,6 +119,7 @@ export default defineConfig({
   reporter: [
     // Print one terminal line per completed test. Replace List with an alternative terminal reporter if desired.
     ['list'],
+    ['./config/runtime-data.reporter.ts', { environment }],
     // ['list', { printSteps: true, printFailuresInline: true }],
 
     // Generate a browsable report without opening it automatically.
@@ -292,6 +293,7 @@ export default defineConfig({
   // 18. GLOBAL SETUP AND TEARDOWN
   // ==================================================
   // Each accepts a module path or an array of paths. Setup can return a cleanup function.
+  globalSetup: './config/runtime-data.setup.ts',
   // globalSetup: './setup/global-setup.ts',
   // globalTeardown: './setup/global-teardown.ts',
 

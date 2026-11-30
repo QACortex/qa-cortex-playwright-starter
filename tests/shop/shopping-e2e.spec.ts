@@ -4,6 +4,7 @@ import { AuthPage } from '../../pages/shop/auth.page';
 import { RegistrationPage } from '../../pages/shop/registration.page';
 import registration from '../../test-data/shop/registration.json';
 import shoppingData from '../../test-data/shop/shopping.json';
+import { stageRuntimeData } from '../../utils/runtime-data.utils.mjs';
 import { runShoppingJourney } from '../../workflows/shop/shopping.workflow';
 
 test.describe('End-to-End Shopping', () => {
@@ -12,7 +13,8 @@ test.describe('End-to-End Shopping', () => {
     if (!email || !password) throw new Error('Set QA_USERNAME and QA_PASSWORD before running E2E-001.');
 
     await new AuthPage(page).open();
-    await runShoppingJourney(page, testInfo, { ...shoppingData.customer, email, password });
+    const orderData = await runShoppingJourney(page, testInfo, { ...shoppingData.customer, email, password });
+    await stageRuntimeData(testInfo, orderData, 'E2E-001');
   });
 
   test('E2E-002 – Newly Registered User Shopping Journey', { tag: '@e2e' }, async ({ page }, testInfo) => {
@@ -29,6 +31,7 @@ test.describe('End-to-End Shopping', () => {
     });
 
     // Keep the browser-local account in this test's native context.
-    await runShoppingJourney(page, testInfo, customer);
+    const orderData = await runShoppingJourney(page, testInfo, customer);
+    await stageRuntimeData(testInfo, orderData, 'E2E-002');
   });
 });

@@ -17,11 +17,32 @@ A reusable Playwright and TypeScript starter for browser automation. Its working
 
 ## What is included
 
-- One TypeScript end-to-end scenario across Chromium, Firefox, and WebKit.
+- Two TypeScript shopping scenarios for existing and newly registered users.
 - Page objects, shared UI components, and nine named Playwright steps.
 - Environment selection, local credential loading, a production opt-in guard, and shared JSON fixtures.
 - HTML, JUnit, JSON, and Allure reports, plus terminal output and conditional GitHub Actions annotations.
 - Per-test invoice PDFs and retained failure screenshots, videos, and traces.
+
+## Framework feature catalogue
+
+| Feature | Description | Guide |
+| --- | --- | --- |
+| Environment management | Select environment settings and supply credentials locally. | [Configuration](docs/playwright-configuration.md) |
+| Page Object Model | Reuse typed page objects and UI components. | [Page objects](docs/page-object-model.md) |
+| Test data management | Keep static JSON inputs and environment settings separate. | [Test data](docs/test-data-management.md) |
+| Runtime Data Export & Reuse | Save approved business data from passing tests and read it in a later execution. | [Runtime data guide](docs/runtime-data-export.md) · [Synthetic JSON](docs/examples/runtime-data.sample.json) |
+| Parallel execution | Run isolated scenarios with Playwright workers. | [Configuration](docs/playwright-configuration.md) |
+| Assertions | Use native hard and soft assertions for different checkpoints. | [Coding standards](docs/coding-standards.md) |
+| Reporting and artifacts | Review Playwright HTML, Allure, machine-readable reports, and per-test artifacts. | [Reporting](docs/reporting.md) |
+| CI and public dashboard | Run automation through GitHub Actions and view eligible reports on GitHub Pages. | [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md) |
+
+In a spec under `tests/shop/`, stage a validated business reference using Playwright's `testInfo`. The runtime reporter saves eligible passing attempts under a separate local directory for each execution. The same utility works with other applications.
+
+```ts
+import { stageRuntimeData } from '../../utils/runtime-data.utils.mjs';
+
+await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
+```
 
 ## Prerequisites and verified versions
 

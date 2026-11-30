@@ -43,5 +43,8 @@ node_modules/
 /trace*.zip
 /*.har
 
+# Local runtime exports and staging
+/runtime-data/
+
 # Generated GitHub Pages dashboard
 /site/
