@@ -26,7 +26,7 @@ node scripts/build-dashboard.mjs
 node scripts/preview-dashboard.mjs
 ```
 
-Open [the local dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/). The Node.js preview serves the generated files under the GitHub Pages project path. Pass a JSON file path as the first argument to `build-dashboard.mjs` to preview another run. For a single-browser report, set `SELECTED_BROWSER` to that browser before building. The local defaults are QA, all browsers, and all tests. Press Ctrl+C to stop the server.
+Open [the local dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/). The Node.js preview serves the generated files under the GitHub Pages project path. Pass a JSON file path as the first argument to `build-dashboard.mjs` to preview another run. With an archived `<report-root>/json/results.json`, the builder validates companion reports from `<report-root>/html/` and `<report-root>/allure-report/`. A standalone JSON file outside that layout supplies statistics only. Keep the files from one fresh execution together. Reports on disk still have to pass the existing run and publication checks. For a single-browser report, set `SELECTED_BROWSER` to that browser before building. The local defaults are QA, all browsers, and all tests. Press Ctrl+C to stop the server.
 
 ## Data and safety
 

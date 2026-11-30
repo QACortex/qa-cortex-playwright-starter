@@ -4,7 +4,7 @@
 
 ## Reporting Configuration
 
-List, Playwright HTML, JUnit, JSON and Allure are enabled. When `GITHUB_ACTIONS=true`, the GitHub reporter also emits workflow annotations. The Playwright HTML report opens only on request. Use `--reporter=line` for a terminal-only run or `--list --reporter=list` to inspect discovery.
+List, Playwright HTML, JUnit, JSON and Allure are enabled. When `GITHUB_ACTIONS=true`, the GitHub reporter also emits workflow annotations. The Playwright HTML report opens only on request. Use `--list --reporter=list` to inspect discovery. A `--reporter` override replaces the entire configured list, so `--reporter=line` omits Playwright HTML, JSON, Allure, and the runtime data reporter. Keep the configured reporters when running tests that stage runtime data.
 
 | Built-in reporter | Purpose and optional settings |
 |---|---|
@@ -22,7 +22,7 @@ List, Playwright HTML, JUnit, JSON and Allure are enabled. When `GITHUB_ACTIONS=
 | `coverage` | Installed runtime supports it even though 1.65.1 omits it from the typed built-in list. It aggregates Istanbul data from retained coverage-enabled traces and writes to the configured `outputDir`. Plain test runs collect no coverage. |
 
 ```powershell
-npx playwright test --project=chromium --reporter=line
+npx playwright test --list --project=chromium --reporter=list
 npx playwright show-report reports/html
 # Collect shard ZIPs in reports/blob and enable HTML in the config before merging.
 npx playwright merge-reports --config=playwright.config.ts reports/blob
@@ -34,7 +34,7 @@ A custom reporter can be supplied as a module name or a relative path in the rep
 
 Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.
 
-A normal run (`npx playwright test`) updates Playwright reports and clears the configured test-results directory. Allure appends raw results to `reports/allure-results`. A fresh run removes the entire generated `reports/` directory before executing tests, including previous invoices and failure artifacts. Use `npm run reports:clean` to clean without running tests. A failed run can still produce Allure raw results.
+A normal run (`npx playwright test`) updates Playwright reports and clears the configured test-results directory. Allure appends raw results to `reports/allure-results`. A fresh run removes the entire generated `reports/` directory before executing tests, including previous invoices and failure artifacts. Use `npm run reports:clean` to clean without running tests. A failed run can still produce Allure raw results. `test:fresh` cleans only `reports/` and leaves historical `runtime-data/` exports intact. Use a separate checkout or workspace for simultaneous runs.
 
 ```powershell
 npm run test:fresh
@@ -45,7 +45,9 @@ npm run report:allure:open
 npm run test:fresh -- --project=chromium
 ```
 
-Generate the Allure HTML report after either type of run and open it with the next command. Allure uses `detail: false` to omit automatic Playwright action and hook detail while preserving native `test.step()` stages. With `suiteTitle: true`, it includes the spec file in the suite hierarchy.
+For a **single-execution** report, start with `test:fresh` or run `reports:clean` before a native Playwright command. Forward any suite filter and browser selection to the fresh command. Generate Allure HTML before starting a different run. The generator's `--clean` flag replaces the HTML output only. A normal run can intentionally append raw Allure results across executions.
+
+In CI, run tests and Allure generation as separate steps. Run generation after a test failure when raw result files exist and preserve the test step's failure status. A cancelled run or an early startup error may leave no report to generate. Allure uses `detail: false` to omit automatic Playwright action and hook detail while preserving native `test.step()` stages. With `suiteTitle: true`, it includes the spec file in the suite hierarchy.
 
 ## Artifact Management
 
@@ -100,7 +102,7 @@ The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. 
 
 On GitHub Actions, the manual workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure kept the workflow failed and uploaded its available reports, screenshots, videos, and traces.
 
-Separately, a local Chromium run deliberately failed sign-in using synthetic invalid credentials. It produced a nonempty `test-failed-1.png`, `video.webm`, and `trace.zip` under `reports/docs-artifact-check/`. The command used the Line reporter and a separate per-run output folder to preserve the successful reports. This check uses the existing spec and leaves the test source unchanged.
+Separately, a local Chromium run deliberately failed sign-in using synthetic invalid credentials. It produced a nonempty `test-failed-1.png`, `video.webm`, and `trace.zip` under `reports/docs-artifact-check/`. The command used the Line reporter and a separate per-run output folder to preserve the successful reports. This check deliberately fails before runtime staging. Keep the configured reporter list for a successful shopping run or to produce matching HTML, JSON, and Allure reports.
 
 To reproduce it, use a dedicated PowerShell session. Expect a nonzero exit code, then close the session to discard its temporary environment overrides.
 

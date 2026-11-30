@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports } from './public-reports.mjs';
-import { createSummary } from './build-dashboard.mjs';
+import { createSummary, resolveDashboardReportInputs } from './build-dashboard.mjs';
+import { resolve } from 'node:path';
 
 const env = {
   GITHUB_ACTIONS: 'true',
@@ -92,4 +93,15 @@ test('multi-scenario dashboard summary includes counts but omits credentials, cu
   assert.equal(summary.statistics.passed, 6);
   assert.deepEqual(summary.browsers.map(item => item.status), ['passed', 'passed', 'passed']);
   assert.doesNotMatch(JSON.stringify(summary), /unapproved-user|private-invoice/);
+});
+
+test('dashboard uses companion reports from the selected JSON report root only', () => {
+  const archived = resolve('archived-run');
+  const input = resolve(archived, 'json', 'results.json');
+  assert.deepEqual(resolveDashboardReportInputs(input), { reportPath: input, reportRoot: archived });
+  const standalone = resolve(archived, 'results.json');
+  assert.deepEqual(resolveDashboardReportInputs(standalone), { reportPath: standalone, reportRoot: null });
+  const renamed = resolve(archived, 'json', 'other.json');
+  assert.deepEqual(resolveDashboardReportInputs(renamed), { reportPath: renamed, reportRoot: null });
+  assert.equal(resolveDashboardReportInputs().reportRoot, resolve('reports'));
 });

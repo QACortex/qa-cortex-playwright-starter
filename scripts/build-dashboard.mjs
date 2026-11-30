@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { isReportOutputFile, preparePublicReports } from './public-reports.mjs';
 
 const browsers = ['chromium', 'firefox', 'webkit'];
@@ -122,8 +122,17 @@ const source = resolve(projectRoot, 'dashboard');
 const output = resolve(projectRoot, 'site');
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js'];
 
+export function resolveDashboardReportInputs(jsonPath = resolve(projectRoot, 'reports/json/results.json')) {
+  const reportPath = resolve(jsonPath);
+  const jsonDirectory = dirname(reportPath);
+  // Pair a report only with siblings from the same standard report layout.
+  const reportRoot = basename(reportPath) === 'results.json' && basename(jsonDirectory) === 'json'
+    ? dirname(jsonDirectory) : null;
+  return { reportPath, reportRoot };
+}
+
 async function generate() {
-  const reportPath = process.argv[2] ?? resolve(projectRoot, 'reports/json/results.json');
+  const { reportPath, reportRoot } = resolveDashboardReportInputs(process.argv[2]);
   let report;
   try {
     report = JSON.parse(readFileSync(reportPath, 'utf8'));
@@ -142,7 +151,8 @@ async function generate() {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');
   }
 
-  const reports = await preparePublicReports(resolve(projectRoot, 'reports'), summary, env);
+  const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env) : new Map();
+  if (!reportRoot) console.warn('A standalone Playwright JSON file can provide dashboard statistics only.');
   const files = new Map(staticFiles.map(file => [file, readFileSync(resolve(source, file))]));
   const unavailable = readFileSync(resolve(source, 'report-unavailable.html'), 'utf8');
   for (const [name, title] of [['playwright', 'Playwright HTML Report'], ['allure', 'Allure Report']]) {
