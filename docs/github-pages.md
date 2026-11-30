@@ -36,7 +36,7 @@ One Playwright test entry per browser project is one logical test, irrespective 
 
 ## Interactive report safety
 
-Full reports require a complete passing run with the approved QA Cortex Shop demo account. The workflow records whether the test used that account without printing its values. A local build verifies the recorded Playwright demo fill actions before trusting the corresponding local Allure run.
+Full reports require a complete passing default-suite run with the approved QA Cortex Shop demo account. The multi-user suite publishes aggregate results only, including on passing runs. Registration credentials, customer details, and invoice contents stay outside the public Pages payload. The workflow records whether the test used that account without printing its values. A local build verifies the recorded Playwright demo fill actions before trusting the corresponding local Allure run.
 
 The Playwright HTML shell is checked against the reviewed reporter version. The exporter decompresses its embedded ZIP, checks that it matches the selected run, scans its recorded steps and attachments, and preserves the original HTML and approved invoice files. Allure retains its interactive client, browser results, steps, history, data, and approved invoices. Its public copy omits runner host/thread labels, replaces their names in Timeline with neutral labels, and omits the analytics bootstrap and auxiliary mail and metrics exports. The Playwright viewer retains its assertion details. The Allure viewer retains the detail produced by the existing Allure reporter configuration.
 
@@ -44,7 +44,7 @@ The validator rejects unknown reporter assets, non-demo fill values, unexpected 
 
 ## Deployment and freshness
 
-The existing [manual workflow](../.github/workflows/automation.yml) continues to execute tests and upload their usual artifacts. Only manual runs on `main` in `QACortex/qa-cortex-playwright-starter` can build and upload the public Pages artifact. A failed test can still produce a publishable summary, and the original test step preserves its failure outcome.
+The existing [manual workflow](../.github/workflows/automation.yml) generates reports for test execution. Raw diagnostic uploads require an explicit opt-in in a private repository. Runtime JSON and staging files stay outside both artifact and Pages upload paths. Only manual runs on `main` in `QACortex/qa-cortex-playwright-starter` can build and upload the public Pages artifact. A failed test can still produce a publishable summary, and the original test step preserves its failure outcome.
 
 A separate deployment job uses the `github-pages` environment. It serializes deployments and checks GitHub's latest manual `main` run and attempt while holding the deployment lock. An older run or attempt skips deployment. A newer dispatch supersedes older pending work even if the newer run later fails setup, in which case the existing published dashboard stays in place. Rerun all jobs if a new deployment attempt needs a fresh Pages artifact.
 
@@ -58,4 +58,4 @@ The workflow defaults to `contents: read`. Only the deployment job gets `pages: 
 - If deployment fails, inspect the artifact upload, freshness check, and deployment step logs. A freshness API error blocks deployment.
 - If a card is unavailable, check the Build public dashboard warning for the reason. A hosted pass alone does not approve an export. Build from matching JSON, Playwright HTML, and Allure HTML output from a fresh passing demo execution.
 
-Hosted deployment has not yet been validated for this implementation. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+Hosted deployment of the updated suite selection and publication policy is pending. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)

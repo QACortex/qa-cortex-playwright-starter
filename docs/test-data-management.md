@@ -25,7 +25,7 @@ Fill both keys using the demo sign-in values displayed by the shop. The template
 
 The production guard is a configuration check. Production access controls belong to the target environment. Keep credentials in the shell environment, local `.env`, or your CI secret store, and leave [the tracked template](../.env.example) blank. [Git exclusions](../.gitignore) also cover environment variants and browser authentication state.
 
-## Static fixtures and runtime values
+## Static input data
 
 The TypeScript configuration enables `resolveJsonModule` and `esModuleInterop`. The package is CommonJS with NodeNext module resolution. The test imports fixture data directly:
 
@@ -34,3 +34,7 @@ import shoppingData from '../../test-data/shop/shopping.json';
 ```
 
 Page objects receive values as method parameters. Prices come from the catalogue's current selling-price elements, then the test converts them to integer pence before calculating subtotals and rounding the coupon discount. It builds the expiry month and year at runtime and reuses the captured ID and display date between confirmation, invoice, and history. Keep the fixture file limited to demo inputs and stable expectations. Store phone numbers, postcodes, card numbers, and CVV values as strings. Use the sample payment data only in the QA Cortex simulator.
+
+## Runtime output data
+
+Runtime exports record approved outputs produced during execution, such as order numbers, transaction references, financial values, booking references, and API resource identifiers. They live under the ignored repository-root `runtime-data/` directory and leave static fixtures under `test-data/` intact. See [Runtime data export](runtime-data-export.md) for the export and read APIs.

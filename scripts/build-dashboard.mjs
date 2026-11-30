@@ -97,7 +97,7 @@ export function createSummary(report, env = {}, now = new Date()) {
     status,
     environment: env.ENV === 'qa' ? 'qa' : null,
     browser,
-    suite: ['all', 'smoke', 'regression', 'e2e'].includes(env.SELECTED_SUITE) ? env.SELECTED_SUITE : null,
+    suite: ['all', 'smoke', 'regression', 'e2e', 'multi-user'].includes(env.SELECTED_SUITE) ? env.SELECTED_SUITE : null,
     startedAt,
     durationSeconds,
     runUrl: runId ? `https://github.com/QACortex/qa-cortex-playwright-starter/actions/runs/${runId}` : null,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPlaywrightRunMetadataApproved, isReportOutputFile } from './public-reports.mjs';
+import { isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports } from './public-reports.mjs';
+import { createSummary } from './build-dashboard.mjs';
 
 const env = {
   GITHUB_ACTIONS: 'true',
@@ -56,4 +57,39 @@ test('Allure invoice output rejects other lengths, traversal, uppercase and unsu
   ]) {
     assert.equal(isReportOutputFile('allure/data/attachments/' + file), false);
   }
+});
+
+test('multi-user executions never send interactive reports to Pages even with demo approval', async () => {
+  const originalWarn = console.warn;
+  try {
+    const messages = [];
+    console.warn = message => messages.push(message);
+    const summary = { suite: 'multi-user', status: 'passed', dataStatus: 'complete' };
+    const files = await preparePublicReports('unused', summary, { ...env, PUBLIC_DEMO_APPROVED: 'true' });
+    assert.equal(files.size, 0);
+    assert.deepEqual(messages, ['Public multi-user runs publish aggregate results only.']);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('multi-scenario dashboard summary includes counts but omits credentials, customer fields and attachments', () => {
+  const simulatedReport = {
+    stats: { expected: 6, unexpected: 0, flaky: 0, skipped: 0, startTime: '2026-11-30T12:00:00Z', duration: 1000 },
+    suites: [{ specs: ['existing', 'registration'].map(title => ({
+      title: title + '-unapproved-user',
+      tests: ['chromium', 'firefox', 'webkit'].map(projectName => ({
+        status: 'expected', projectName,
+        results: [{ duration: 300, attachments: [{ path: 'private-invoice.pdf' }] }],
+      })),
+    })) }],
+  };
+  const summary = createSummary(simulatedReport, {
+    ...env, ENV: 'qa', SELECTED_BROWSER: 'all', SELECTED_SUITE: 'multi-user', TEST_OUTCOME: 'success',
+  });
+  assert.equal(summary.suite, 'multi-user');
+  assert.equal(summary.dataStatus, 'complete');
+  assert.equal(summary.statistics.passed, 6);
+  assert.deepEqual(summary.browsers.map(item => item.status), ['passed', 'passed', 'passed']);
+  assert.doesNotMatch(JSON.stringify(summary), /unapproved-user|private-invoice/);
 });

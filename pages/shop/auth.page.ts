@@ -1,5 +1,6 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { assertApprovedShopUrl } from '../../config/shop-url';
 
 export class AuthPage {
   private readonly page: Page;
@@ -36,10 +37,12 @@ export class AuthPage {
 
   // Action methods
   async enterEmail(email: string): Promise<void> {
+    assertApprovedShopUrl(this.page.url(), '/shop/', '/shop/index.html');
     await this.emailInput.fill(email);
   }
 
   async enterPassword(password: string): Promise<void> {
+    assertApprovedShopUrl(this.page.url(), '/shop/', '/shop/index.html');
     await this.passwordInput.fill(password);
   }
 

@@ -355,6 +355,10 @@ function prepareAllure(root, summary) {
 
 export async function preparePublicReports(reportRoot, summary, env) {
   const exports = new Map();
+  if (summary.suite === 'multi-user') {
+    console.warn('Public multi-user runs publish aggregate results only.');
+    return exports;
+  }
   if (summary.dataStatus !== 'complete' || summary.status !== 'passed'
     || env.GITHUB_ACTIONS === 'true' && env.PUBLIC_DEMO_APPROVED !== 'true') {
     console.warn('Full public reports require a complete passing demo execution.');

@@ -8,6 +8,8 @@
     "report:allure:generate": "allure generate reports/allure-results --clean --output reports/allure-report",
     "report:allure:open": "allure open reports/allure-report",
     "reports:clean": "node -e \"require('node:fs').rmSync('reports', { recursive: true, force: true })\"",
+    "test:runtime-data": "node --test utils/runtime-data.test.cjs utils/runtime-data.lifecycle.test.cjs",
+    "test:multi-user": "node scripts/test-multi-user.cjs",
     "test:fresh": "npm run reports:clean && playwright test"
   },
   "keywords": [],

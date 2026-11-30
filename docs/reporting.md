@@ -86,7 +86,7 @@ Directories are created when their output is generated. Keep report destinations
 
 ## GitHub Actions artifacts
 
-The [manual CI workflow](github-actions.md) generates Allure HTML and uploads available Playwright HTML, Allure HTML and raw results, JUnit and JSON, and per-test artifacts. CI attaches them to the workflow run for 14 days. Use the run summary or Artifacts section to download them. Review reports, traces, and invoices before sharing.
+The [manual CI workflow](github-actions.md) generates Playwright and Allure reports. It uploads raw HTML, Allure results, JUnit, JSON, and per-test artifacts for 14 days only when private diagnostics are enabled in a private repository. Public runs use the aggregate summary and the separate Pages validation policy. Multi-user runs are summary-only on Pages.
 
 ## Public report policy
 
