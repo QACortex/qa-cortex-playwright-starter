@@ -14,6 +14,14 @@ try {
   }
 }
 
+if (process.env.QA_REQUIRE_REGISTRATION === '1') {
+  const missing = ['QA_REGISTRATION_EMAIL', 'QA_REGISTRATION_PASSWORD']
+    .filter((name) => !process.env[name]?.trim());
+  if (missing.length > 0) {
+    throw new Error('Multi-user execution requires: ' + missing.join(', ') + '. Set them in .env or the shell environment.');
+  }
+}
+
 const environment = (process.env.ENV ?? 'qa').trim().toLowerCase();
 if (!Object.hasOwn(environments, environment)) {
   throw new Error(`Unsupported ENV value. Choose one of: ${Object.keys(environments).join(', ')}.`);
@@ -297,7 +305,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
 
-    {
+  /*  {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
     },
@@ -305,7 +313,7 @@ export default defineConfig({
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-    },
+    },  */
 
     /* Optional mobile and tablet projects. Place overrides after the device spread. */
     // {

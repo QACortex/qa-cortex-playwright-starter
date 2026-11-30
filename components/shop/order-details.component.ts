@@ -56,17 +56,17 @@ export class OrderDetailsComponent {
     paymentStatus: string;
     summary: Parameters<OrderDetailsComponent['verifyOrderSummary']>[0];
     products: readonly { name: string; unitPence: number; quantity: number; subtotalPence: number }[];
-  }): Promise<void> {
+  }, softDetails = false): Promise<void> {
     await expect(this.orderId).toHaveText(expected.orderId);
     await this.verifyOrderStatus(expected.orderStatus);
     await expect(this.orderDate).toHaveText(expected.orderDate);
-    await this.verifyShippingAddress(expected.shippingAddress);
+    await this.verifyShippingAddress(expected.shippingAddress, softDetails);
     await this.verifyDeliveryMethod(expected.deliveryMethod);
     await this.verifyPayment(expected.paymentMethod, expected.paymentStatus);
-    await this.verifyOrderSummary(expected.summary);
+    await this.verifyOrderSummary(expected.summary, softDetails);
     await this.verifyOrderedProductCount(expected.products.length);
     for (const product of expected.products) {
-      await this.verifyOrderedProduct(product.name, product.unitPence, product.quantity, product.subtotalPence);
+      await this.verifyOrderedProduct(product.name, product.unitPence, product.quantity, product.subtotalPence, softDetails);
     }
   }
 
@@ -79,9 +79,10 @@ export class OrderDetailsComponent {
     await expect(this.orderDate).toHaveText(/\S/);
   }
 
-  async verifyShippingAddress(expectedLines: readonly string[]): Promise<void> {
+  async verifyShippingAddress(expectedLines: readonly string[], soft = false): Promise<void> {
+    const assertAddress = soft ? expect.soft : expect;
     // innerText keeps line breaks from the address markup and toHaveText normalises whitespace.
-    await expect(this.shippingAddress).toContainText(['Shipping Address', ...expectedLines].join(' '), { useInnerText: true });
+    await assertAddress(this.shippingAddress, 'Shipping address matches checkout').toContainText(['Shipping Address', ...expectedLines].join(' '), { useInnerText: true });
   }
 
   async verifyDeliveryMethod(expectedMethod: string): Promise<void> {
@@ -100,25 +101,26 @@ export class OrderDetailsComponent {
     discountPence: number;
     deliveryPence: number;
     totalPaidPence: number;
-  }): Promise<void> {
+  }, soft = false): Promise<void> {
+    const assertFinalAmount = soft ? expect.soft : expect;
     // Each definition follows its label in the summary markup.
     await expect(this.orderSummary.locator('dt:text-is("Total items") + dd')).toHaveText(String(expected.totalItems));
     await expect(this.orderSummary.locator('dt:text-is("Product subtotal") + dd')).toHaveText(this.formatPrice(expected.subtotalPence));
     await expect(this.orderSummary.locator('dt:text-is("Applied coupon") + dd')).toHaveText(expected.couponCode);
-    await expect(this.orderSummary.locator('dt:text-is("Discount") + dd')).toHaveText(this.formatPrice(0 - expected.discountPence));
-    await expect(this.orderSummary.locator('dt:text-is("Delivery charge") + dd')).toHaveText(this.formatPrice(expected.deliveryPence));
-    await expect(this.orderSummary.locator('[data-testid="order-grand-total"]')).toHaveText(this.formatPrice(expected.totalPaidPence));
+    await assertFinalAmount(this.orderSummary.locator('dt:text-is("Discount") + dd')).toHaveText(this.formatPrice(0 - expected.discountPence));
+    await assertFinalAmount(this.orderSummary.locator('dt:text-is("Delivery charge") + dd')).toHaveText(this.formatPrice(expected.deliveryPence));
+    await assertFinalAmount(this.orderSummary.locator('[data-testid="order-grand-total"]')).toHaveText(this.formatPrice(expected.totalPaidPence));
   }
 
   async verifyOrderedProductCount(expectedCount: number): Promise<void> {
     await expect(this.orderedProducts.locator('tbody').getByRole('row')).toHaveCount(expectedCount);
   }
 
-  async verifyOrderedProduct(productName: string, unitPence: number, quantity: number, subtotalPence: number): Promise<void> {
-    const row = this.getOrderedProductRow(productName);
-    await expect(row).toBeVisible();
+  async verifyOrderedProduct(productName: string, unitPence: number, quantity: number, subtotalPence: number, soft = false): Promise<void> {
+    const assertProduct = soft ? expect.soft : expect;
+    const cells = this.getOrderedProductRow(productName).filter({ visible: true }).getByRole('cell');
     // The cells have no distinct attributes. Assert the full sequence in published column order.
-    await expect(row.getByRole('cell')).toHaveText([
+    await assertProduct(cells, 'Visible product row with expected unit price, quantity, and subtotal for ' + productName).toHaveText([
       this.formatPrice(unitPence),
       String(quantity),
       this.formatPrice(subtotalPence),
