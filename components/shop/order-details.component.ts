@@ -10,7 +10,7 @@ export class OrderDetailsComponent {
   private readonly deliveryMethod: Locator;
   private readonly paymentInformation: Locator;
   private readonly orderSummary: Locator;
-  private readonly orderedProducts: Locator;
+  private readonly orderedProductRows: Locator;
 
   // Constructor
   constructor(root: Locator) {
@@ -23,14 +23,15 @@ export class OrderDetailsComponent {
     this.deliveryMethod = root.locator('.order-info-section').filter({ has: page.getByRole('heading', { name: 'Delivery Method', exact: true }) });
     this.paymentInformation = root.locator('section').filter({ has: page.getByRole('heading', { name: 'Payment Information', exact: true }) });
     this.orderSummary = root.locator('.order-totals');
-    this.orderedProducts = root.getByRole('region', { name: 'Ordered products', exact: true }).getByRole('table');
+    this.orderedProductRows = root.getByRole('region', { name: 'Ordered products', exact: true })
+      .getByRole('table').locator('tbody').getByRole('row');
   }
 
   // Dynamic locator methods
   private getOrderedProductRow(productName: string): Locator {
     // The exact row heading identifies the product even when the sort order changes.
-    return this.orderedProducts.getByRole('row').filter({
-      has: this.orderedProducts.page().getByRole('rowheader', { name: productName, exact: true }),
+    return this.orderedProductRows.filter({
+      has: this.orderedProductRows.page().getByRole('rowheader', { name: productName, exact: true }),
     });
   }
 
@@ -46,15 +47,23 @@ export class OrderDetailsComponent {
     return (await this.orderDate.innerText()).trim();
   }
 
-  async readOrderAmounts(): Promise<Omit<OrderRuntimeData, 'orderNumber' | 'orderDate'>> {
-    const rows = await this.orderedProducts.locator('tbody').getByRole('row').all();
-    const products = await Promise.all(rows.map(async (row) => {
+  async readOrderAmounts(expectedProductCount: number): Promise<Omit<OrderRuntimeData, 'orderNumber' | 'orderDate'>> {
+    await this.verifyOrderedProductCount(expectedProductCount);
+    const products: OrderRuntimeData['products'] = [];
+    for (let index = 0; index < expectedProductCount; index++) {
+      const row = this.orderedProductRows.nth(index);
+      const cells = row.getByRole('cell');
+      await expect(row).toBeVisible();
+      await expect(cells).toHaveCount(3);
+
+      // Read each field in column order without overlapping locator calls on the same page.
       const name = (await row.getByRole('rowheader').innerText()).trim();
-      const [unitPrice, quantityText, subtotal] = await row.getByRole('cell').allInnerTexts();
-      const quantity = Number(quantityText);
+      const unitPricePence = this.readGbpPence(await cells.nth(0).innerText());
+      const quantity = Number(await cells.nth(1).innerText());
+      const subtotalPence = this.readGbpPence(await cells.nth(2).innerText());
       if (!name || !Number.isSafeInteger(quantity) || quantity < 1) throw new Error('Invalid ordered product details.');
-      return { name, quantity, unitPricePence: this.readGbpPence(unitPrice), subtotalPence: this.readGbpPence(subtotal) };
-    }));
+      products.push({ name, quantity, unitPricePence, subtotalPence });
+    }
     return {
       currency: 'GBP',
       products,
@@ -70,8 +79,8 @@ export class OrderDetailsComponent {
     return this.orderSummary.locator('dt:text-is("' + label + '") + dd');
   }
 
-  private readGbpPence(text: string | undefined): number {
-    const match = text?.trim().match(/^(-?)£(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})$/);
+  private readGbpPence(text: string): number {
+    const match = text.trim().match(/^(-?)£(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})$/);
     if (!match) throw new Error('Expected a GBP amount in the order details.');
     const pence = Number(match[1] + match[2].replaceAll(',', '') + match[3]);
     if (!Number.isSafeInteger(pence)) throw new Error('Order amount is outside the supported pence range.');
@@ -146,7 +155,7 @@ export class OrderDetailsComponent {
   }
 
   async verifyOrderedProductCount(expectedCount: number): Promise<void> {
-    await expect(this.orderedProducts.locator('tbody').getByRole('row')).toHaveCount(expectedCount);
+    await expect(this.orderedProductRows).toHaveCount(expectedCount);
   }
 
   async verifyOrderedProduct(productName: string, unitPence: number, quantity: number, subtotalPence: number, soft = false): Promise<void> {

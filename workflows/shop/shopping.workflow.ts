@@ -220,7 +220,8 @@ export async function runShoppingJourney(page: Page, testInfo: TestInfo, custome
     await orderConfirmationPage.verifyOrderIdInUrl(orderId);
     await header.verifyCartCount(0);
     await orderConfirmationPage.orderDetails.verifyDetails({ ...expectedOrder, orderId, orderDate });
-    return { orderNumber: orderId, orderDate, ...await orderConfirmationPage.orderDetails.readOrderAmounts() };
+    const amounts = await orderConfirmationPage.orderDetails.readOrderAmounts(expectedOrder.products.length);
+    return { orderNumber: orderId, orderDate, ...amounts };
   });
   const { orderNumber: orderId, orderDate } = orderData;
 
