@@ -18,11 +18,16 @@ const allureAssets = new Map([
   ['assets/index-DNFr1qcs.js', '8da2cc17d6258b60c73ca71af9375c0650f6d7e6769fe8b25e1035663eb9d0b7'],
   ['assets/favicon-BDLHVmV7.ico', '4ad711c50b7f12a981f768129681062503812b6d09b81f5f77a76a159b7d2030'],
 ]);
-const allureData = /^(?:summary\.json|data\/(?:attachments\/[\da-f]{16}\.pdf|test-cases\/[\da-f]{16}\.json|(?:behaviors|categories|packages|suites|timeline)\.json|(?:behaviors|categories|suites)\.csv)|history\/(?:history|categories-trend|duration-trend|history-trend|retry-trend)\.json|widgets\/(?:behaviors|categories|categories-trend|duration|duration-trend|environment|executors|globals|history-trend|launch|retry-trend|severity|status-chart|suites|summary)\.json)$/;
+const allureData = /^(?:summary\.json|data\/(?:test-cases\/[\da-f]{16}\.json|(?:behaviors|categories|packages|suites|timeline)\.json|(?:behaviors|categories|suites)\.csv)|history\/(?:history|categories-trend|duration-trend|history-trend|retry-trend)\.json|widgets\/(?:behaviors|categories|categories-trend|duration|duration-trend|environment|executors|globals|history-trend|launch|retry-trend|severity|status-chart|suites|summary)\.json)$/;
 const omittedExports = new Set(['export/influxDbData.txt', 'export/mail.html', 'export/prometheusData.txt']);
 const allureDirs = new Set(['assets', 'data', 'data/attachments', 'data/test-cases', 'export', 'history', 'widgets']);
 const playwrightPdf = /^data\/[\da-f]{40}\.pdf$/;
-const allurePdf = /^[\da-f]{16}\.pdf$/;
+const allurePdf = /^[\da-f]{15,16}\.pdf$/;
+
+function isAllureReportData(name) {
+  const prefix = 'data/attachments/';
+  return name.startsWith(prefix) ? allurePdf.test(name.slice(prefix.length)) : allureData.test(name);
+}
 
 export function demoCredentialsApproved(env) {
   return env.QA_USERNAME === demoEmail && env.QA_PASSWORD === demoPassword;
@@ -35,7 +40,7 @@ export function isReportOutputFile(name) {
   }
   if (/^allure\//.test(name)) {
     const relative = name.slice('allure/'.length);
-    return relative === 'index.html' || allureAssets.has(relative) || allureData.test(relative);
+    return relative === 'index.html' || allureAssets.has(relative) || isAllureReportData(relative);
   }
   return false;
 }
@@ -181,7 +186,28 @@ async function readPlaywrightZip(bytes) {
   });
 }
 
-async function preparePlaywright(root, summary) {
+export function isPlaywrightRunMetadataApproved(metadata, env) {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)
+    || !Object.keys(metadata).every(key => ['framework', 'environment', 'actualWorkers', 'ci'].includes(key))) {
+    return false;
+  }
+  if (!Object.hasOwn(metadata, 'ci')) return true;
+
+  const ci = metadata.ci;
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_SERVER_URL !== 'https://github.com'
+    || env.GITHUB_REPOSITORY?.toLowerCase() !== 'qacortex/qa-cortex-playwright-starter'
+    || !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '') || !/^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '')
+    || !ci || typeof ci !== 'object' || Array.isArray(ci) || Object.keys(ci).length !== 3) {
+    return false;
+  }
+
+  const repository = env.GITHUB_SERVER_URL + '/' + env.GITHUB_REPOSITORY;
+  return ci.commitHash === env.GITHUB_SHA
+    && ci.commitHref === repository + '/commit/' + env.GITHUB_SHA
+    && ci.buildHref === repository + '/actions/runs/' + env.GITHUB_RUN_ID;
+}
+
+async function preparePlaywright(root, summary, env) {
   const files = readTree(root, new Set(['data']));
   const html = files.get('index.html')?.toString('utf8');
   const match = html?.match(embeddedZip);
@@ -200,7 +226,7 @@ async function preparePlaywright(root, summary) {
         && data.stats?.unexpected === 0 && data.stats?.flaky === 0,
       'Playwright HTML does not match the selected execution.');
       check(Array.isArray(data.machines) && data.machines.length === 0
-        && Object.keys(data.metadata ?? {}).every(key => ['framework', 'environment', 'actualWorkers'].includes(key)),
+        && isPlaywrightRunMetadataApproved(data.metadata ?? {}, env),
       'Unexpected Playwright machine or run metadata.');
     }
     scanJson(data, object => {
@@ -260,7 +286,7 @@ function prepareAllure(root, summary) {
     if (allureAssets.has(name)) {
       check(sha(bytes) === allureAssets.get(name), 'An Allure UI asset did not match the reviewed version.');
     } else {
-      check(allureData.test(name), 'An unsupported Allure report file was detected.');
+      check(isAllureReportData(name), 'An unsupported Allure report file was detected.');
       if (name.endsWith('.pdf')) {
         validateInvoice(bytes);
         invoices.add(name.slice('data/attachments/'.length));
@@ -341,7 +367,7 @@ export async function preparePublicReports(reportRoot, summary, env) {
     // Local Allure cannot prove which credentials were used without its companion Playwright report.
     if (name === 'allure' && env.GITHUB_ACTIONS !== 'true' && !exports.has('playwright')) continue;
     try {
-      exports.set(name, await prepare(resolve(reportRoot, folder), summary));
+      exports.set(name, await prepare(resolve(reportRoot, folder), summary, env));
     } catch (error) {
       console.warn(name + ' public report unavailable: '
         + (error instanceof ReportBlocked ? error.message : 'The report was missing, unreadable, or malformed.'));
