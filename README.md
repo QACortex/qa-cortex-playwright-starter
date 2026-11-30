@@ -101,9 +101,9 @@ The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21
 
 1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
 2. Open **Actions → QA Cortex Automation → Run workflow**, select the branch and inputs, then start the run.
-3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Download report ZIPs from **Artifacts** within 14 days.
+3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
 
-The inputs currently offer `qa` for environment, `all`, `chromium`, `firefox`, and `webkit` for browser, and `all` for test suite. The checked-in shopping spec has no tags. See the [CI workflow guide](docs/github-actions.md) for architecture, adding tagged suites, report handling, and troubleshooting.
+Select `qa`, a browser or `all`, and either the default suite or `multi-user`. The default excludes registration. The multi-user suite requires two registration secrets and publishes aggregate results only. See the [CI workflow guide](docs/github-actions.md) for the secret names and report policy.
 
 ## Repository structure
 

@@ -20,8 +20,11 @@ on:
         type: choice
         required: true
         default: all
-        # Add a suite here only after discovery confirms its tag matches tests.
-        options: [all]
+        options: [all, multi-user]
+      private_diagnostics:
+        description: Upload raw diagnostic artifacts in a private repository
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +43,7 @@ jobs:
       ENV: ${{ inputs.environment }}
       SELECTED_BROWSER: ${{ inputs.browser }}
       SELECTED_SUITE: ${{ inputs.suite }}
+      PRIVATE_DIAGNOSTICS: ${{ inputs.private_diagnostics && github.event.repository.private == true && github.event.repository.visibility == 'private' && 'true' || 'false' }}
 
     steps:
       - name: Checkout repository
@@ -79,6 +83,8 @@ jobs:
         env:
           QA_USERNAME: ${{ secrets.QA_USERNAME }}
           QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
+          QA_REGISTRATION_EMAIL: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_EMAIL || '' }}
+          QA_REGISTRATION_PASSWORD: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_PASSWORD || '' }}
         run: |
           case "$ENV" in
             qa) ;;
@@ -92,13 +98,13 @@ jobs:
 
           case "$SELECTED_SUITE" in
             all) ;;
-            smoke|regression|e2e)
-              args=(--grep "@${SELECTED_SUITE}\\b")
-              if [[ "$SELECTED_BROWSER" != all ]]; then
-                args+=("--project=$SELECTED_BROWSER")
+            multi-user)
+              if [[ ! "$QA_REGISTRATION_EMAIL" =~ [^[:space:]] || ! "$QA_REGISTRATION_PASSWORD" =~ [^[:space:]] ]]; then
+                echo "::error::Set both QA_REGISTRATION_EMAIL and QA_REGISTRATION_PASSWORD repository secrets."
+                exit 1
               fi
-              if ! npx --no-install playwright test --list --reporter=list "${args[@]}"; then
-                echo "::error::The selected suite could not be discovered in this browser selection."
+              if [[ "${QA_REGISTRATION_EMAIL,,}" == "${QA_USERNAME,,}" ]]; then
+                echo "::error::Use a separate demo email for registration."
                 exit 1
               fi
               ;;
@@ -110,30 +116,49 @@ jobs:
         env:
           QA_USERNAME: ${{ secrets.QA_USERNAME }}
           QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
+          QA_REGISTRATION_EMAIL: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_EMAIL || '' }}
+          QA_REGISTRATION_PASSWORD: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_PASSWORD || '' }}
+          QA_REQUIRE_REGISTRATION: ${{ inputs.suite == 'multi-user' && '1' || '0' }}
         run: |
           args=()
           if [[ "$SELECTED_BROWSER" != all ]]; then
             args+=("--project=$SELECTED_BROWSER")
           fi
-          if [[ "$SELECTED_SUITE" != all ]]; then
-            args+=(--grep "@${SELECTED_SUITE}\\b")
-          fi
+          case "$SELECTED_SUITE" in
+            all) args+=(--grep-invert '@registration\b') ;;
+            multi-user) args+=(tests/shop/shopping-e2e.spec.ts --workers=2) ;;
+            *) echo "::error::Unsupported test suite selection."; exit 1 ;;
+          esac
 
           # Keep the test exit code and record a fallback duration for interrupted runs.
           SECONDS=0
           trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
-          # Publish full reports only when the test used the approved simulator credentials.
-          approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './scripts/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
+          # Detailed output can include credential fills, browser state and customer data.
+          approval=false
+          if [[ "$SELECTED_SUITE" == all ]]; then
+            approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './scripts/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
+          fi
           printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
-          npm run test:fresh -- "${args[@]}"
+          if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
+            npm run test:fresh -- "${args[@]}"
+          elif ! npm run test:fresh -- "${args[@]}" >/dev/null 2>&1; then
+            echo "::error::Playwright execution failed. See the aggregate summary and reproduce locally for detailed diagnostics."
+            exit 1
+          fi
 
       - name: Generate Allure HTML report
         if: ${{ !cancelled() && hashFiles('reports/allure-results/*-result.json') != '' }}
-        run: npm run report:allure:generate
+        run: |
+          if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
+            npm run report:allure:generate
+          elif ! npm run report:allure:generate >/dev/null 2>&1; then
+            echo "::error::Allure report generation failed. Reproduce locally for detailed diagnostics."
+            exit 1
+          fi
 
       - name: Upload Playwright HTML report
         id: playwright_html
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-html-${{ github.run_attempt }}
@@ -143,7 +168,7 @@ jobs:
 
       - name: Upload Allure HTML report
         id: allure_html
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: allure-html-${{ github.run_attempt }}
@@ -153,7 +178,7 @@ jobs:
 
       - name: Upload Allure raw results
         id: allure_raw
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: allure-raw-results-${{ github.run_attempt }}
@@ -163,7 +188,7 @@ jobs:
 
       - name: Upload JUnit and JSON reports
         id: machine_reports
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: junit-and-json-${{ github.run_attempt }}
@@ -175,7 +200,7 @@ jobs:
 
       - name: Upload test execution artifacts
         id: test_artifacts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-test-artifacts-${{ github.run_attempt }}
@@ -244,7 +269,7 @@ jobs:
           ].filter(([, url]) => url);
 
           if (artifacts.length === 0) {
-            lines.push('No artifacts were uploaded.');
+            lines.push('No raw diagnostic artifacts were uploaded. Raw uploads require an explicit opt-in in a private repository.');
           } else {
             for (const [label, url] of artifacts) lines.push(`- [${label}](${url})`);
             lines.push('', 'Artifact retention is 14 days.');

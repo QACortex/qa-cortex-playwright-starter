@@ -17,7 +17,7 @@ test.describe('End-to-End Shopping', () => {
     await stageRuntimeData(testInfo, orderData, 'E2E-001');
   });
 
-  test('E2E-002 – Newly Registered User Shopping Journey', { tag: '@e2e' }, async ({ page }, testInfo) => {
+  test('E2E-002 – Newly Registered User Shopping Journey', { tag: ['@e2e', '@registration'] }, async ({ page }, testInfo) => {
     const { QA_REGISTRATION_EMAIL: email, QA_REGISTRATION_PASSWORD: password } = process.env;
     if (!email?.trim() || !password?.trim()) {
       test.skip(true, 'E2E-002 requires QA_REGISTRATION_EMAIL and QA_REGISTRATION_PASSWORD in the local environment.');
