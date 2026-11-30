@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { FullResult, Reporter, TestCase, TestResult } from '@playwright/test/reporter';
 import { cleanRuntimeStaging, persistRuntimeData, type RuntimeAttempt } from '../utils/runtime-data.utils.mjs';
 
@@ -26,20 +28,47 @@ export default class RuntimeDataReporter implements Reporter {
     });
   }
 
+  private async writeDiagnostics(
+    status: 'completed' | 'failed' | 'not-finalized' | 'unavailable',
+    attempts: Record<string, 'persisted' | 'not-staged' | 'failed' | 'not-finalized'> = {},
+  ): Promise<void> {
+    if (process.env.QA_CI_RUNTIME_DIAGNOSTICS !== '1') return;
+
+    try {
+      const directory = resolve(__dirname, '..', 'reports');
+      await mkdir(directory, { recursive: true });
+      await writeFile(resolve(directory, 'runtime-diagnostics.json'), JSON.stringify({ status, attempts }));
+    } catch {
+      console.warn('Runtime persistence diagnostics could not be written.');
+    }
+  }
+
   async onEnd(result: FullResult): Promise<{ status: 'failed' } | void> {
     const runId = process.env.QA_CORTEX_RUNTIME_RUN_ID;
     const root = process.env.QA_CORTEX_RUNTIME_ROOT;
-    if (!runId || !root) return;
+    if (!runId || !root) {
+      await this.writeDiagnostics('unavailable');
+      return;
+    }
+
     let failed = false;
+    const finalized = result.status !== 'interrupted' && result.status !== 'timedout';
+    const attempts: Record<string, 'persisted' | 'not-staged' | 'failed' | 'not-finalized'> = {};
     try {
-      if (result.status !== 'interrupted' && result.status !== 'timedout') {
-        for (const attempt of this.passedAttempts) {
-          try {
-            await persistRuntimeData(root, attempt, { status: 'passed', expectedStatus: 'passed' });
-          } catch (error) {
-            failed = true;
-            console.error('Runtime data export failed:', error instanceof Error ? error.message : 'unknown error');
-          }
+      for (const attempt of this.passedAttempts) {
+        const key = attempt.identity + ':' + attempt.retry;
+        if (!finalized) {
+          attempts[key] = 'not-finalized';
+          continue;
+        }
+
+        try {
+          const path = await persistRuntimeData(root, attempt, { status: 'passed', expectedStatus: 'passed' });
+          attempts[key] = path ? 'persisted' : 'not-staged';
+        } catch (error) {
+          attempts[key] = 'failed';
+          failed = true;
+          console.error('Runtime data export failed:', error instanceof Error ? error.message : 'unknown error');
         }
       }
     } finally {
@@ -50,6 +79,7 @@ export default class RuntimeDataReporter implements Reporter {
         console.error('Could not clean the runtime data staging directory.');
       }
     }
+    await this.writeDiagnostics(failed ? 'failed' : finalized ? 'completed' : 'not-finalized', attempts);
     if (failed) return { status: 'failed' };
   }
 }

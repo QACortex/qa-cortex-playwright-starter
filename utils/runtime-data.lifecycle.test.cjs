@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } = require('node:fs/promises');
+const { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { test } = require('node:test');
@@ -42,7 +42,7 @@ ${body}
 function run(root, ...args) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, 'test', '--project=chromium', '--workers=2', ...args], {
-      cwd: root, env: { ...process.env, FORCE_COLOR: '0' }, timeout: 60000,
+      cwd: root, env: { ...process.env, FORCE_COLOR: '0', QA_CI_RUNTIME_DIAGNOSTICS: '1' }, timeout: 60000,
     });
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });
@@ -113,6 +113,10 @@ test('persist', async ({}, info) => {
   assert.equal(failure.code, 1, failure.output);
   assert.match(failure.output, /Runtime data export failed: Could not read staged runtime data: ENOENT/);
   assert.deepEqual((await readExports(root)).files, []);
+  const diagnostic = JSON.parse(await readFile(join(root, 'reports', 'runtime-diagnostics.json'), 'utf8'));
+  assert.equal(diagnostic.status, 'failed');
+  assert.deepEqual(Object.values(diagnostic.attempts), ['failed']);
+  assert.doesNotMatch(JSON.stringify(diagnostic), /ENOENT|payload|synthetic/);
   const override = await run(root, '--reporter=list');
   assert.equal(override.code, 1, override.output);
   assert.match(override.output, /requires the configured runtime reporter/);

@@ -24,7 +24,7 @@ The default suite excludes the registration-tagged scenario. Select `multi-user`
 
 The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci` and TypeScript validation, then installs Playwright browsers with Linux system dependencies. With an individual browser selected, it installs only that browser and passes its project to `npm run test:fresh`. The QA secrets are scoped to the validation and test steps. The workflow validates their presence and passes the selected environment through `ENV` without creating a local environment file.
 
-Playwright's exit status determines whether the test step fails. On failure, report generation still runs where inputs exist. Raw artifact upload is available only when a private repository explicitly enables private diagnostics. A setup failure can leave all report paths empty. The summary distinguishes the job result from the test step outcome, uses Playwright JSON statistics when valid, and reports unavailable counts without substituting zero. If JSON duration is unavailable, it uses the test step duration when recorded. Outside private diagnostics, the test step suppresses raw terminal output and detailed annotations. It reports failure with a fixed message and exposes aggregate counts in the summary.
+Playwright's exit status determines whether the test step fails. On failure, report generation still runs where inputs exist. Raw artifact upload is available only when a private repository explicitly enables private diagnostics. A setup failure can leave all report paths empty. The summary distinguishes the job result from the test step outcome, uses Playwright JSON statistics when valid, and reports unavailable counts without substituting zero. If JSON duration is unavailable, it uses the test step duration when recorded. Outside private diagnostics, the test step suppresses raw terminal output and detailed annotations. It reports failure with a fixed message. The summary shows aggregate counts and allowlisted per-attempt details for E2E-001 and E2E-002, including browser, retry number, status, duration, failure category, and runtime persistence status. A passing test can still fail the job if runtime persistence fails. Categories describe observable symptoms and narrow the next investigation.
 
 ## Download and open reports
 
@@ -40,7 +40,7 @@ For a private run with diagnostics enabled, download the relevant ZIP under **Ar
 
 Extract the full report ZIP, including its data and attachment files. For Playwright HTML, run `npx playwright show-report <extracted-report-folder>` from a checkout with dependencies installed. For Allure HTML, run `npx allure open <extracted-report-folder>` with Java available. Use the [reporting guide](reporting.md) for local generation and cleanup.
 
-Raw reports can contain credentials, signed-in screenshots, DOM or network details, and invoice content. Review historical artifacts before changing repository visibility. Runtime JSON and its staging files remain outside report and site upload paths. See the [public report policy](reporting.md#public-report-policy).
+Raw reports can contain credentials, signed-in screenshots, DOM or network details, and invoice content. The public diagnostic summary never copies raw messages, assertion values, URLs, stacks, attachment paths, or report contents. Review historical artifacts before changing repository visibility. Runtime JSON and its staging files remain outside report and site upload paths. See the [public report policy](reporting.md#public-report-policy).
 
 ## Troubleshooting
 

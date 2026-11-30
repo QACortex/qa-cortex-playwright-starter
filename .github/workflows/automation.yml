@@ -118,6 +118,7 @@ jobs:
           QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
           QA_REGISTRATION_EMAIL: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_EMAIL || '' }}
           QA_REGISTRATION_PASSWORD: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_PASSWORD || '' }}
+          QA_CI_RUNTIME_DIAGNOSTICS: '1'
           QA_REQUIRE_REGISTRATION: ${{ inputs.suite == 'multi-user' && '1' || '0' }}
         run: |
           args=()
@@ -142,7 +143,7 @@ jobs:
           if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
             npm run test:fresh -- "${args[@]}"
           elif ! npm run test:fresh -- "${args[@]}" >/dev/null 2>&1; then
-            echo "::error::Playwright execution failed. See the aggregate summary and reproduce locally for detailed diagnostics."
+            echo "::error::Playwright execution failed. See the run summary for allowlisted diagnostics."
             exit 1
           fi
 
@@ -277,6 +278,7 @@ jobs:
 
           appendFileSync(env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
           NODE
+          node scripts/ci-diagnostics.mjs
 
       - name: Build public dashboard
         if: ${{ !cancelled() && github.repository == 'QACortex/qa-cortex-playwright-starter' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
