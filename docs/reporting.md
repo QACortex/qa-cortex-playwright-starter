@@ -136,3 +136,5 @@ Public runtime downloads include validated synthetic Shop order exports for TC-0
 When a report is missing, check the dashboard status and regenerate it from the same execution. A validation rejection leaves aggregate results available and gives a non-sensitive reason. Failed or partial runs can expose whichever reports were generated and reconcile with the available execution evidence. A hard-cancelled Actions job can stop before report generation or upload. Allure raw data appends across runs, so clean reports before starting the next execution.
 
 Each report is validated independently. Playwright records exact form entries, so the reviewed Lab fixtures use synthetic identities and reserved email addresses. Additional public fixture values require explicit approval. The dashboard overview displays the active reporting mode.
+
+Run `npm run test:validation` to check diagnostics, report security, artifact matching, runtime persistence, and the reviewed application publication policy. The framework validation suites use a temporary synthetic project. The application policy regression lives in `automation/publication-policy.test.mjs`.
