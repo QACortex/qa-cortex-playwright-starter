@@ -41,11 +41,11 @@ npm run test:fresh
 npm run report:html
 npm run report:allure:generate
 npm run report:allure:open
-# Forward Playwright flags to a fresh run when needed.
-npm run test:fresh -- --project=chromium
+# Discover All without running browser tests.
+npm run test:all -- --list --reporter=list
 ```
 
-For a **single-execution** report, start with `test:fresh` or run `reports:clean` before a native Playwright command. Forward any suite filter and browser selection to the fresh command. Generate Allure HTML before starting a different run. The generator's `--clean` flag replaces the HTML output only. A normal run can intentionally append raw Allure results across executions.
+For a **single-execution** report, start with `test:fresh` or run `reports:clean` before a native Playwright command. For a different suite, run `npm run reports:clean` before its npm command. Use native Playwright flags when you need custom project or test selection. Generate Allure HTML before starting a different run. The generator's `--clean` flag replaces the HTML output only. A normal run can intentionally append raw Allure results across executions.
 
 In CI, run tests and Allure generation as separate steps. Run generation after a test failure when raw result files exist and preserve the test step's failure status. A cancelled run or an early startup error may leave no report to generate. Allure uses `detail: false` to omit automatic Playwright action and hook detail while preserving native `test.step()` stages. With `suiteTitle: true`, it includes the spec file in the suite hierarchy.
 
@@ -115,3 +115,23 @@ Get-ChildItem reports/docs-artifact-check -Recurse -File
 ```
 
 For a normal successful run, the invoice PDF is saved with the order ID in its filename using Playwright's per-attempt output path. It is attached as `Order Invoice` to both HTML reports. The successful test verifies the file exists and has a nonzero size.
+
+## Dashboard modes
+
+Build after a fresh execution and after generating Allure HTML. The builder uses `reports/json/results.json` by default and discovers its native report siblings. Use one workspace per execution. Use `--list --reporter=list` for discovery to avoid overwriting reports. Generate Allure from that execution's raw results before rebuilding the dashboard.
+
+| `REPORT_MODE` | Output | Access |
+| --- | --- | --- |
+| `local` (default) | `reports/dashboard-local/` | Node preview on loopback. Displays available native reports and diagnostic files. |
+| `internal` | `reports/dashboard-internal/` | Download only through a private repository with private diagnostics enabled, or serve behind authenticated internal hosting. |
+| `public` | `site/` | Eligible main-branch GitHub Actions runs only. Each native report must match the execution and pass content validation. |
+
+Run `node scripts/build-dashboard.mjs`, followed by `node scripts/preview-dashboard.mjs` with the same mode. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Set `SELECTED_SUITE` when building after an individual suite command so the overview displays the chosen suite. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
+
+Under **Dynamic Runtime Data**, filter by browser, test case, or repeat and retry. View and copy JSON or download one export or all permitted exports as a ZIP. Files match one Playwright execution by test, browser, start time and retry. The builder leaves historical exports untouched. Other automation can use the downloaded schema through the [runtime data guide](runtime-data-export.md). Order amounts remain integer pence.
+
+Public runtime downloads include validated synthetic Shop order exports for TC-02 and TC-03 and the reviewed QA Lab invoice from TC-05. The public copy replaces the Lab invoice customer with a fixed synthetic name after validating the exact source fixture. Local and internal copies preserve the original data. Public invoices must pass the native report's PDF and reference checks. Raw traces, screenshots, video, JUnit, Playwright JSON and staging files stay outside the Pages bundle.
+
+When a report is missing, check the dashboard status and regenerate it from the same execution. A validation rejection leaves aggregate results available and gives a non-sensitive reason. Failed or partial runs can expose whichever reports were generated and reconcile with the available execution evidence. A hard-cancelled Actions job can stop before report generation or upload. Allure raw data appends across runs, so clean reports before starting the next execution.
+
+Each report is validated independently. Playwright records exact form entries, so the reviewed Lab fixtures use synthetic identities and reserved email addresses. Additional public fixture values require explicit approval. The dashboard overview displays the active reporting mode.

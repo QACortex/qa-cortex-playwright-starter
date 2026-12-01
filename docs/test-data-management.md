@@ -6,9 +6,10 @@ The project separates browser configuration, credentials, and scenario inputs. Q
 
 | Source | Contents |
 | --- | --- |
-| [Environment map](../config/environments.json) | Base URLs for `dev`, `qa`, `uat`, `staging`, and `prod`. All currently point to the simulated shop at `https://qacortex.com/shop/`. |
+| [Environment map](../config/environments.json) | Base URLs for `dev`, `qa`, `uat`, `staging`, and `prod`. Each profile maps the Shop and Lab base URLs separately. |
 | [.env.example](../.env.example) | Credential keys with blank values and a QA default. Copy to an ignored local `.env` and fill in the QA keys. |
 | [shopping.json](../test-data/shop/shopping.json) | Demo customer and shipping data, product selection and quantities, coupon rate, delivery methods and charges, simulated payment inputs, and expected statuses. |
+| [Lab fixtures](../test-data/lab/) | Form fields and independently verified alert expectations. |
 | [Shopping spec](../tests/shop/shopping-e2e.spec.ts) | Runtime prices, computed pence totals, generated expiry, order ID, order date, and invoice path. |
 
 ## Environment and credentials

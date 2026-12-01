@@ -5,7 +5,7 @@ import { renderAttemptDiagnostics } from './ci-diagnostics.mjs';
 function spec(projectName, results, overrides = {}) {
   return {
     id: 'opaque-internal-id',
-    title: 'E2E-001 – Existing User Shopping Journey',
+    title: 'TC-02 – Existing User Shopping End-to-End',
     file: 'shop/shopping-e2e.spec.ts',
     tests: [{ projectName, results }],
     ...overrides,
@@ -24,15 +24,15 @@ test('renders retry status and browser failure category without any raw diagnost
         { status: 'passed', retry: 1, duration: 2150 },
       ]),
       spec('unknown-browser|' + secret, [{ status: 'passed', retry: 0 }]),
-      spec('chromium', [{ status: 'passed', retry: 0 }], { title: 'E2E-001 – ' + secret }),
+      spec('chromium', [{ status: 'passed', retry: 0 }], { title: 'TC-02 – ' + secret }),
       spec('webkit', [{ status: 'passed', retry: 0 }], { file: 'unapproved.spec.ts' }),
     ] }] }],
   };
   const markdown = renderAttemptDiagnostics(report, {
     status: 'completed', attempts: { 'opaque-internal-id:1': 'persisted' },
   });
-  assert.match(markdown, /firefox \| E2E-001 \| 0 \| failed \| 1.90 s \| browser crash \| not eligible/);
-  assert.match(markdown, /firefox \| E2E-001 \| 1 \| passed \| 2.15 s \| — \| persisted/);
+  assert.match(markdown, /firefox \| TC-02 \| 0 \| failed \| 1.90 s \| browser crash \| not eligible/);
+  assert.match(markdown, /firefox \| TC-02 \| 1 \| passed \| 2.15 s \| — \| persisted/);
   assert.doesNotMatch(markdown, /private@|private-invoice|internal-stack|locator\.|opaque-internal-id|unknown-browser|webkit|chromium/);
 });
 
@@ -64,4 +64,23 @@ test('reports timeouts and fails closed on invalid data', () => {
   assert.match(markdown, /passed \| Unavailable \| — \| unavailable/);
   assert.doesNotMatch(markdown, /unsafe\||private detail|failed\|invalid/);
   assert.match(renderAttemptDiagnostics(null, null), /No approved test attempts were recorded/);
+});
+
+test('allows new Lab diagnostics only for the expected spec and title pairs', () => {
+  const cases = [
+    ['TC-06 – Handling Iframes', 'lab/frames-iframes.spec.ts'],
+    ['TC-07 – Handling Dynamic Web Tables', 'lab/dynamic-web-tables.spec.ts'],
+    ['TC-08 – Handling Dynamic Element States', 'lab/dynamic-element-states.spec.ts'],
+    ['TC-09 – Handling Dynamic Text', 'lab/dynamic-text-attributes.spec.ts'],
+  ];
+  const attempt = [{ status: 'passed', retry: 0, duration: 25 }];
+  const markdown = renderAttemptDiagnostics({ suites: [{ specs: cases.map(([title, file]) =>
+    spec('chromium', attempt, { title, file })) }] });
+  for (const [title] of cases) {
+    assert(markdown.includes('| chromium | ' + title.slice(0, 5) + ' |'));
+  }
+  const mismatched = renderAttemptDiagnostics({ suites: [{ specs: [
+    spec('chromium', attempt, { title: cases[3][0], file: cases[1][1] }),
+  ] }] });
+  assert.doesNotMatch(mismatched, /TC-09/);
 });

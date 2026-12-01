@@ -68,14 +68,14 @@ function slug(value: string): string {
 
 export async function stageRuntimeData<T extends object>(
   testInfo: TestInfo, data: T, testId = testInfo.testId,
-): Promise<void> {
+): Promise<string> {
   const root = process.env.QA_CORTEX_RUNTIME_ROOT;
   if (!root) throw new Error('Runtime data setup did not initialize the export directory.');
   const runId = process.env.QA_CORTEX_RUNTIME_RUN_ID;
   if (!runId || process.env.QA_CORTEX_RUNTIME_REPORTER_RUN_ID !== runId) {
     throw new Error('Runtime data export requires the configured runtime reporter. Remove the CLI reporter override and use the configured reporter list.');
   }
-  await stageRuntimeAttempt(root, runId, {
+  return stageRuntimeAttempt(root, runId, {
     identity: testInfo.testId,
     project: testInfo.project.name || 'default',
     retry: testInfo.retry,
@@ -86,9 +86,10 @@ export async function stageRuntimeData<T extends object>(
 export async function stageRuntimeAttempt(
   root: string, runId: string, attempt: Pick<RuntimeAttempt, 'identity' | 'project' | 'retry' | 'repeatIndex'>,
   payload: { testId: string; data: object },
-): Promise<void> {
+): Promise<string> {
   const directory = join(runDirectory(root, runId), '.staging');
   const receipt = join(directory, attemptKey(attempt));
+  const filePath = join(receipt, 'payload.json');
   if (!isText(payload.testId) || !isObject(payload.data)) throw new Error('Expected a test ID and a JSON object payload.');
   assertJsonValue(payload.data);
   const json = JSON.stringify(payload);
@@ -96,10 +97,21 @@ export async function stageRuntimeAttempt(
     await mkdir(directory, { recursive: true });
     // An exclusive directory records that this attempt requires an export.
     await mkdir(receipt, { mode: 0o700 });
-    await writeFile(join(receipt, 'payload.json'), json, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    await writeFile(filePath, json, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    return filePath;
   } catch (cause) {
     throw new Error('Could not stage runtime data: ' + errorCode(cause), { cause });
   }
+}
+
+export async function readStagedRuntimeData<T extends object>(
+  filePath: string, testId: string, validateData: (value: unknown) => value is T,
+): Promise<T> {
+  const value = parseJson(await readFile(filePath, 'utf8'));
+  if (value.testId !== testId || !validateData(value.data)) {
+    throw new Error('Staged runtime JSON does not match the expected test or data structure.');
+  }
+  return value.data;
 }
 
 function assertJsonValue(value: unknown, ancestors = new Set<object>()): void {

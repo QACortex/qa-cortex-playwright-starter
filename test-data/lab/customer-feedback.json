@@ -1,0 +1,7 @@
+{
+  "customerName": "Synthetic Lab Customer",
+  "email": "lab-feedback@example.invalid",
+  "rating": "Excellent",
+  "comments": "Synthetic feedback for automation.",
+  "expectedSuccessMessage": "Thank you! Your feedback has been submitted successfully."
+}

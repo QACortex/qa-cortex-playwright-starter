@@ -6,7 +6,7 @@ Static input fixtures under `test-data/` define what a scenario uses and expects
 
 ## Quick start
 
-Keep [global setup](../config/runtime-data.setup.ts) and the [runtime reporter](../config/runtime-data.reporter.ts) registered in [Playwright configuration](../playwright.config.ts). Run a spec with `npx playwright test path/to/example.spec.ts`, or use `npm run test:multi-user` for the shop demonstration. On the first staged export, Playwright creates the output directory automatically.
+Keep [global setup](../config/runtime-data.setup.ts) and the [runtime reporter](../config/runtime-data.reporter.ts) registered in [Playwright configuration](../playwright.config.ts). Run a spec with `npx playwright test path/to/example.spec.ts --project=chromium --workers=1`, or use `npm run test:regression` for the shop demonstration. On the first staged export, Playwright creates the output directory automatically.
 
 ## Capture and export
 
@@ -18,7 +18,7 @@ Use a plain object with enumerable string-keyed properties. Values can be string
 import { stageRuntimeData } from '../../utils/runtime-data.utils.mjs';
 
 // UI scenario - use values already captured and validated from the order page.
-await stageRuntimeData(testInfo, orderData, 'E2E-001');
+await stageRuntimeData(testInfo, orderData, 'TC-02');
 
 // API scenario - extract and validate these fields from the response first.
 await stageRuntimeData(testInfo, { receiptId, settledAmountPence, currency }, 'API-001');
@@ -63,20 +63,20 @@ QA Cortex Shop stores orders in browser-local storage. Reading a saved order num
 
 ## Execution directories and test outcomes
 
-Each Playwright invocation creates one timestamped UUID and passes it to its workers through global setup. A run with staged data writes under `runtime-data/run-<timestamp>-<uuid>/`. An export has a name such as `E2E-001-chromium-repeat0-retry0-<hash>.json`. The hash includes Playwright's stable test identity, project, repeat index and retry index, so matching titles in separate specs remain independent.
+Each Playwright invocation creates one timestamped UUID and passes it to its workers through global setup. A run with staged data writes under `runtime-data/run-<timestamp>-<uuid>/`. An export has a name such as `TC-02-chromium-repeat0-retry0-<hash>.json`. The hash includes Playwright's stable test identity, project, repeat index and retry index, so matching titles in separate specs remain independent.
 
 ```text
 runtime-data/
 ├── run-<timestamp>-<uuid>/
-│   ├── E2E-001-chromium-repeat0-retry0-<hash>.json
-│   └── E2E-002-chromium-repeat0-retry0-<hash>.json
+│   ├── TC-02-chromium-repeat0-retry0-<hash>.json
+│   └── TC-03-chromium-repeat0-retry0-<hash>.json
 └── run-<timestamp>-<another-uuid>/
-    └── E2E-001-chromium-repeat0-retry0-<hash>.json
+    └── TC-02-chromium-repeat0-retry0-<hash>.json
 ```
 
 Each file contains a versioned envelope with `runId`, `testId`, `testTitle`, `project`, `environment`, `repeatIndex`, `retry`, `executedAt`, `status`, and the business object under `data`. The runtime reporter sees the completed attempt after hooks and fixture teardown. It finalizes staged data only for attempts that were expected to pass and actually passed. Skips, expected failures, and unexpected passes are excluded. A successful retry exports with that retry's index. Interrupted or globally timed-out runs skip finalization. Each file is finalized atomically on the local filesystem, using a hard link that fails if the destination exists. Export errors fail the Playwright command.
 
-Keep the configured runtime reporter and global setup enabled when running tests that stage data. Direct Playwright CLI and existing npm commands use both by default. A CLI `--reporter` override that excludes the runtime reporter makes staging fail before writing. Use the configured reporter list when exports are needed. An abrupt process termination can also leave a hidden `.staging` directory. The reader accepts finalized exports only.
+Keep the configured runtime reporter and global setup enabled when running tests that stage data. Direct Playwright CLI and existing npm commands use both by default. A CLI `--reporter` override that excludes the runtime reporter makes staging fail before writing. Use the configured reporter list when exports are needed. An abrupt process termination can also leave a hidden `.staging` directory. The finalized reader accepts only successful exports. TC-05 uses the staged reader within the current attempt to compare the child invoice JSON with the parent tab. The runtime reporter promotes it only after the test passes.
 
 ## Security and cleanup
 

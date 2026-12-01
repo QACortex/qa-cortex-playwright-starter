@@ -71,18 +71,26 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 On Linux, use `npx playwright install --with-deps` if the browser system packages are missing. To create the local file in a POSIX shell, use `test -f .env || cp .env.example .env`.
 
-Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` with the demo sign-in values displayed by the shop. Keep `.env` local. All current environment keys map to the same shop URL, and the scenario reads the QA credential keys explicitly. See [test data and environment setup](docs/test-data-management.md) for details.
+Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` with the demo sign-in values displayed by the shop. Keep `.env` local. Each environment profile maps both the Shop and Lab base URLs. The Shop scenarios read the QA credential keys explicitly. See [test data and environment setup](docs/test-data-management.md) for details.
 
 ## Run the tests
 
+| Command | Batch 3 cases | Browser | Workers |
+| --- | --- | --- | ---: |
+| `npm run test:smoke` | TC-01 | Chromium | 1 |
+| `npm run test:sanity` | TC-02 | Chromium | 1 |
+| `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
+| `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
+
+Firefox and WebKit remain configured for later cross-browser execution. Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
+
 ```powershell
 npx tsc --noEmit
-npx playwright test --list
-npx playwright test
-npx playwright test tests/shop/shopping-e2e.spec.ts --project=chromium --headed
+npm run test:regression -- --list --reporter=list
+npx playwright test --project=chromium --workers=1 --grep TC-05
 ```
 
-Discovery lists one scenario for each of the three browser projects. The scenario signs in, adds two products, checks a coupon and totals, completes a simulated payment, verifies confirmation, downloads the invoice, finds the order in My Orders, checks its details, and logs out. See the [nine-stage walkthrough](docs/e2e-scenario.md).
+Each Lab test opens the configured Lab home page and uses the sidebar to select its scenario. TC-09 checks the shipment status in order from Pending through Delivered. TC-02 and TC-03 share the [shopping workflow](docs/e2e-scenario.md) and run in separate browser contexts.
 
 ## Generate and open reports
 
@@ -95,15 +103,26 @@ npm run report:allure:open
 
 Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs remove the entire `reports/` directory first, including previous invoices and failure artifacts. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
 
+Generate and preview the local dashboard after a fresh run.
+
+```powershell
+npm run test:fresh
+npm run report:allure:generate
+node scripts/build-dashboard.mjs
+node scripts/preview-dashboard.mjs
+```
+
+The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
+
 ## Run in GitHub Actions
 
-The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs only the selected Playwright browser when you choose an individual browser. The workflow must be on the repository's default branch before normal manual dispatch is available.
+The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
 1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
 2. Open **Actions → QA Cortex Automation → Run workflow**, select the branch and inputs, then start the run.
 3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
 
-Select `qa`, a browser or `all`, and either the default suite or `multi-user`. The default excludes registration. The multi-user suite requires two registration secrets. Its reports can appear on Pages when the synthetic inputs and report contents pass public validation. See the [CI workflow guide](docs/github-actions.md) for the secret names and report policy.
+Select `qa` and one of the four suites. Regression and All include registration. See the [CI workflow guide](docs/github-actions.md) for credential and publication rules.
 
 ## Repository structure
 
@@ -113,11 +132,13 @@ qa-cortex-playwright-starter/
 ├── components/shop/
 │   ├── header.component.ts
 │   └── order-details.component.ts
+├── components/lab/side-navigation.component.ts
 ├── config/environments.json
 ├── dashboard/           # Static dashboard source
 ├── docs/
 ├── scripts/
 │   ├── build-dashboard.mjs
+│   ├── dashboard-artifacts.mjs
 │   ├── preview-dashboard.mjs
 │   └── public-reports.mjs
 ├── pages/shop/
@@ -127,8 +148,11 @@ qa-cortex-playwright-starter/
 │   ├── order-history.page.ts
 │   ├── product-catalogue.page.ts
 │   └── shopping-cart.page.ts
-├── test-data/shop/shopping.json
+├── pages/lab/           # Lab home and scenario page objects
+├── test-data/shop/
+├── test-data/lab/
 ├── tests/shop/shopping-e2e.spec.ts
+├── tests/lab/           # TC-01 and TC-04 through TC-09
 ├── .env.example
 ├── .gitignore
 ├── LICENSE
