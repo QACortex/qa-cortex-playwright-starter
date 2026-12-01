@@ -7,7 +7,7 @@
 ## Run the workflow manually
 
 1. Confirm that [the workflow file](../.github/workflows/automation.yml) exists on the repository's default branch. GitHub requires this before the manual trigger is available. You also need write access to the repository. [GitHub manual workflow documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
-2. In **Settings → Secrets and variables → Actions**, configure `QA_USERNAME` and `QA_PASSWORD` for the QA Cortex simulated shop. For Regression and All, also configure `QA_REGISTRATION_EMAIL` and `QA_REGISTRATION_PASSWORD` with a separate synthetic identity. Use credentials unique to this practice application.
+2. In **Settings → Secrets and variables → Actions**, configure `QA_USERNAME` and `QA_PASSWORD` for the QA Cortex simulated shop. For Regression and All outside the eligible main-branch public workflow, also configure `QA_REGISTRATION_EMAIL` and `QA_REGISTRATION_PASSWORD` with a separate synthetic identity. Use credentials unique to this practice application.
 3. Go to **Actions**, select **QA Cortex Automation**, choose **Run workflow**, and select the branch and inputs.
 4. Open the run's **Summary** for the test outcome, counts, duration, and artifact links.
 
@@ -17,7 +17,7 @@
 | Test suite | `smoke`, `sanity`, `regression`, `all` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 
-Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
+Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. For eligible QA runs on main with the approved public demo sign-in, the workflow generates the synthetic registration credentials in the test step. Other runs use the configured registration secrets. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
 
 ## Execution and failure handling
 

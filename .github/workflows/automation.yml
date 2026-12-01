@@ -90,6 +90,14 @@ jobs:
           SECONDS=0
           trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
           # Detailed output can include credential fills, browser state and customer data.
+          # Capture disposable registration inputs without echoing them to the job log.
+          set +x
+          registration="$(node --input-type=module -e "import { publicRegistrationInputs } from './scripts/public-reports.mjs'; const inputs = publicRegistrationInputs(process.env); if (inputs) console.log(inputs.email + ' ' + inputs.password)")"
+          if [[ -n "$registration" ]]; then
+            read -r QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD <<< "$registration"
+            export QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD
+            unset registration
+          fi
           approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './scripts/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
           printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
           npm run reports:clean

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demoCredentialsApproved, isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports } from './public-reports.mjs';
+import { demoCredentialsApproved, isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports, publicRegistrationInputs } from './public-reports.mjs';
 import { createSummary, resolveDashboardReportInputs } from './build-dashboard.mjs';
 import { resolve } from 'node:path';
 
@@ -44,15 +44,15 @@ test('rejects incorrect commits, runs and report-supplied URL variations', () =>
   }
 });
 
-test('Allure invoice output recognizes the observed 15 and 16 hexadecimal ID lengths', () => {
-  for (const file of ['4da4962ee3df343.pdf', '8b69ca8c3b57578e.pdf']) {
+test('Allure invoice output recognizes canonical unpadded hexadecimal IDs', () => {
+  for (const file of ['0.pdf', 'a.pdf', '4da4962ee3df34.pdf', '4da4962ee3df343.pdf', '8b69ca8c3b57578e.pdf']) {
     assert.equal(isReportOutputFile('allure/data/attachments/' + file), true);
   }
 });
 
 test('Allure invoice output rejects other lengths, traversal, uppercase and unsupported types', () => {
   for (const file of [
-    'a'.repeat(14) + '.pdf', 'a'.repeat(17) + '.pdf',
+    '0a.pdf', 'a'.repeat(17) + '.pdf',
     'ABCD12345678901.pdf', 'zzzzzzzzzzzzzzz.pdf', '4da4962ee3df343.png',
     'nested/4da4962ee3df343.pdf', '../4da4962ee3df343.pdf',
   ]) {
@@ -107,10 +107,10 @@ test('dashboard uses companion reports from the selected JSON report root only',
 });
 
 test('Allure case IDs accept observed short lowercase hex while rejecting unrelated paths', () => {
-  for (const id of ['a'.repeat(15), 'b'.repeat(16)]) {
+  for (const id of ['0', 'a', 'a'.repeat(14), 'a'.repeat(15), 'b'.repeat(16)]) {
     assert.equal(isReportOutputFile('allure/data/test-cases/' + id + '.json'), true);
   }
-  for (const id of ['a'.repeat(14), 'b'.repeat(17), 'C'.repeat(15), '../' + 'a'.repeat(15)]) {
+  for (const id of ['0a', 'b'.repeat(17), 'C'.repeat(15), '../' + 'a'.repeat(15)]) {
     assert.equal(isReportOutputFile('allure/data/test-cases/' + id + '.json'), false);
   }
 });
@@ -126,4 +126,31 @@ test('public credential approval rejects partial and unreviewed registration inp
   assert.equal(demoCredentialsApproved({ ...approvedDefault, QA_REGISTRATION_EMAIL: approvedRegistration.QA_REGISTRATION_EMAIL }), false);
   assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration, QA_REGISTRATION_PASSWORD: 'unreviewed' }), false);
   assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration, QA_REGISTRATION_EMAIL: 'unreviewed@example.invalid' }), false);
+});
+
+test('eligible hosted demo runs replace arbitrary registration secrets with approved disposable inputs', () => {
+  const env = {
+    GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'QACortex/qa-cortex-playwright-starter',
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
+    ENV: 'qa', SELECTED_SUITE: 'all', QA_USERNAME: 'demo@qacortex.com',
+    QA_PASSWORD: ['Test', '123'].join('@'),
+    QA_REGISTRATION_EMAIL: 'unreviewed@example.invalid', QA_REGISTRATION_PASSWORD: 'unreviewed',
+  };
+  assert.equal(demoCredentialsApproved(env), false);
+  assert.equal(demoCredentialsApproved({ ...env, QA_REGISTRATION_EMAIL: '', QA_REGISTRATION_PASSWORD: '' }), false);
+  const inputs = publicRegistrationInputs(env);
+  assert.ok(inputs);
+  assert.notEqual(inputs.password, publicRegistrationInputs(env).password);
+  assert.equal(demoCredentialsApproved({
+    ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password,
+  }), true);
+  assert.equal(demoCredentialsApproved({
+    ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password, QA_PASSWORD: 'unreviewed',
+  }), false);
+  for (const overrides of [
+    { GITHUB_ACTIONS: '' }, { GITHUB_REF: 'refs/heads/fix/public-report-publishing' },
+    { GITHUB_REPOSITORY: 'example/fork' }, { GITHUB_EVENT_NAME: 'push' },
+    { PRIVATE_DIAGNOSTICS: 'true' }, { SELECTED_SUITE: 'sanity' },
+    { QA_PASSWORD: 'unreviewed' }, { ENV: 'uat' },
+  ]) assert.equal(publicRegistrationInputs({ ...env, ...overrides }), null);
 });
