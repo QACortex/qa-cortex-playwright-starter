@@ -300,13 +300,13 @@ export default defineConfig({
 
     {
       name: 'firefox',
-      default: false,
+      default: true,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
-      default: false,
+      default: true,
       use: { ...devices['Desktop Safari'] },
     },
 

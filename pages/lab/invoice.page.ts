@@ -45,7 +45,27 @@ export class InvoicePage {
   }
 
   async close(): Promise<void> {
-    await this.page.waitForLoadState('load');
-    await Promise.all([this.page.waitForEvent('close'), this.closeButton.click()]);
+  await this.closeButton.click({ trial: true });
+
+  const closeEvent = this.page.waitForEvent('close', {
+    timeout: 5_000
+  });
+
+    await Promise.all([
+      closeEvent,
+      this.closeButton.click().catch((error: unknown) => {
+        const expectedClosure =
+          error instanceof Error &&
+          error.message.includes(
+            'Target page, context or browser has been closed'
+          ) &&
+          this.page.isClosed();
+
+        if (!expectedClosure) {
+          throw error;
+        }
+      })
+    ]);
   }
+
 }
