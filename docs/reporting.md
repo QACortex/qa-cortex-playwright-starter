@@ -41,8 +41,8 @@ npm run test:fresh
 npm run report:html
 npm run report:allure:generate
 npm run report:allure:open
-# Forward Playwright flags to a fresh run when needed.
-npm run test:fresh -- --project=chromium
+# Discover All without running browser tests.
+npm run test:all -- --list
 ```
 
 For a **single-execution** report, start with `test:fresh` or run `reports:clean` before a native Playwright command. Forward any suite filter and browser selection to the fresh command. Generate Allure HTML before starting a different run. The generator's `--clean` flag replaces the HTML output only. A normal run can intentionally append raw Allure results across executions.

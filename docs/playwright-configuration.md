@@ -92,7 +92,7 @@ Fixture setup and `beforeEach` normally share the test body's budget. After the 
 ```powershell
 npx playwright test --grep '@smoke\b' --list --reporter=list
 npx playwright test --grep '@smoke\b|@sanity\b'
-npx playwright test --grep '^(?=.*@smoke\b)(?=.*@e2e\b)'
+npx playwright test --grep '^(?=.*@smoke\b)(?=.*@regression\b)'
 npx playwright test --grep-invert '@wip\b'
 npx playwright test --grep '@regression\b' --grep-invert '@wip\b'
 ```

@@ -1,11 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 import { resolve } from 'node:path';
+import { resolveEnvironment } from './config/environment';
 
 // ==================================================
 // 01. ENVIRONMENT CONFIGURATION
 // ==================================================
-const environments: Record<string, { baseURL: string }> = require('./config/environments.json');
-
 try {
   process.loadEnvFile(resolve(__dirname, '.env'));
 } catch (error) {
@@ -14,27 +13,18 @@ try {
   }
 }
 
-if (process.env.QA_REQUIRE_REGISTRATION === '1') {
-  const missing = ['QA_REGISTRATION_EMAIL', 'QA_REGISTRATION_PASSWORD']
-    .filter((name) => !process.env[name]?.trim());
-  if (missing.length > 0) {
-    throw new Error('Multi-user execution requires: ' + missing.join(', ') + '. Set them in .env or the shell environment.');
+const suite = process.env.QA_TEST_SUITE;
+if (!process.argv.includes('--list') && (suite === 'sanity' || suite === 'regression' || suite === 'all')) {
+  const keys = ['QA_USERNAME', 'QA_PASSWORD'];
+  if (suite !== 'sanity') keys.push('QA_REGISTRATION_EMAIL', 'QA_REGISTRATION_PASSWORD');
+  const missing = keys.filter(key => !process.env[key]?.trim());
+  if (missing.length) throw new Error('Missing Shop credentials for ' + suite + ': ' + missing.join(', '));
+  if (suite !== 'sanity' && process.env.QA_USERNAME?.trim().toLowerCase() ===
+      process.env.QA_REGISTRATION_EMAIL?.trim().toLowerCase()) {
+    throw new Error('Use a distinct registration email for independent shopping scenarios.');
   }
 }
-
-const environment = (process.env.ENV ?? 'qa').trim().toLowerCase();
-if (!Object.hasOwn(environments, environment)) {
-  throw new Error(`Unsupported ENV value. Choose one of: ${Object.keys(environments).join(', ')}.`);
-}
-
-if (environment === 'prod' && process.env.ALLOW_PRODUCTION !== 'true') {
-  throw new Error('Production execution is blocked. Set ALLOW_PRODUCTION=true to explicitly allow it.');
-}
-
-const baseURL = environments[environment]?.baseURL;
-if (typeof baseURL !== 'string' || !/^https?:\/\//i.test(baseURL) || !URL.canParse(baseURL)) {
-  throw new Error(`Invalid base URL for ENV=${environment}. Set a valid HTTP or HTTPS URL in config/environments.json.`);
-}
+const { name: environment, baseURL } = resolveEnvironment();
 
 /**
  * See https://playwright.dev/docs/test-configuration.
@@ -69,7 +59,7 @@ export default defineConfig({
   fullyParallel: true,
   // Cap total concurrency: use 1 on CI and Playwright's default (50% of logical CPUs) locally.
   // Use a worker count or percentage, such as --workers=2 or --workers='50%'.
-  workers: process.env.CI ? 1 : undefined,
+  workers: 2,
 
   // ==================================================
   // 05. RETRY AND FAILURE MANAGEMENT
@@ -304,16 +294,19 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      default: true,
       use: { ...devices['Desktop Chrome'] },
     },
 
     {
       name: 'firefox',
+      default: false,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
+      default: false,
       use: { ...devices['Desktop Safari'] },
     },
 

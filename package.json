@@ -9,8 +9,11 @@
     "report:allure:open": "allure open reports/allure-report",
     "reports:clean": "node -e \"require('node:fs').rmSync('reports', { recursive: true, force: true })\"",
     "test:runtime-data": "node --test utils/runtime-data.test.cjs utils/runtime-data.lifecycle.test.cjs",
-    "test:multi-user": "node scripts/test-multi-user.cjs",
-    "test:fresh": "npm run reports:clean && playwright test"
+    "test:fresh": "npm run reports:clean && npm run test:all --",
+    "test:smoke": "node scripts/test-suite.cjs smoke",
+    "test:sanity": "node scripts/test-suite.cjs sanity",
+    "test:regression": "node scripts/test-suite.cjs regression",
+    "test:all": "node scripts/test-suite.cjs all"
   },
   "keywords": [],
   "author": "",

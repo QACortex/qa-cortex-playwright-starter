@@ -65,7 +65,7 @@ test('no suite can bypass the requirement for usable execution provenance', asyn
   try {
     const messages = [];
     console.warn = message => messages.push(message);
-    const summary = { suite: 'multi-user', status: 'passed', dataStatus: 'complete' };
+    const summary = { suite: 'regression', status: 'passed', dataStatus: 'complete' };
     const files = await preparePublicReports('unused', summary, { ...env, PUBLIC_DEMO_APPROVED: 'true' });
     assert.equal(files.size, 0);
     assert.deepEqual(messages, ['Full public reports require usable Playwright execution identities.']);

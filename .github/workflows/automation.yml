@@ -9,18 +9,12 @@ on:
         required: true
         default: qa
         options: [qa]
-      browser:
-        description: Browser
-        type: choice
-        required: true
-        default: all
-        options: [all, chromium, firefox, webkit]
       suite:
         description: Test suite
         type: choice
         required: true
         default: all
-        options: [all, multi-user]
+        options: [smoke, sanity, regression, all]
       private_diagnostics:
         description: Upload raw diagnostic artifacts in a private repository
         type: boolean
@@ -41,7 +35,7 @@ jobs:
         shell: bash
     env:
       ENV: ${{ inputs.environment }}
-      SELECTED_BROWSER: ${{ inputs.browser }}
+      SELECTED_BROWSER: chromium
       SELECTED_SUITE: ${{ inputs.suite }}
       PRIVATE_DIAGNOSTICS: ${{ inputs.private_diagnostics && github.event.repository.private == true && github.event.repository.visibility == 'private' && 'true' || 'false' }}
 
@@ -70,65 +64,21 @@ jobs:
       - name: Validate TypeScript
         run: npx --no-install tsc --noEmit
 
-      - name: Install selected Playwright browsers and system dependencies
-        run: |
-          case "$SELECTED_BROWSER" in
-            all) browsers=(chromium firefox webkit) ;;
-            chromium|firefox|webkit) browsers=("$SELECTED_BROWSER") ;;
-            *) echo "::error::Unsupported browser selection."; exit 1 ;;
-          esac
-          npx --no-install playwright install --with-deps "${browsers[@]}"
-
-      - name: Validate execution inputs and credentials
-        env:
-          QA_USERNAME: ${{ secrets.QA_USERNAME }}
-          QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
-          QA_REGISTRATION_EMAIL: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_EMAIL || '' }}
-          QA_REGISTRATION_PASSWORD: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_PASSWORD || '' }}
-        run: |
-          case "$ENV" in
-            qa) ;;
-            *) echo "::error::Only the QA environment is enabled."; exit 1 ;;
-          esac
-
-          if [[ ! "$QA_USERNAME" =~ [^[:space:]] || ! "$QA_PASSWORD" =~ [^[:space:]] ]]; then
-            echo "::error::Set both QA_USERNAME and QA_PASSWORD repository secrets."
-            exit 1
-          fi
-
-          case "$SELECTED_SUITE" in
-            all) ;;
-            multi-user)
-              if [[ ! "$QA_REGISTRATION_EMAIL" =~ [^[:space:]] || ! "$QA_REGISTRATION_PASSWORD" =~ [^[:space:]] ]]; then
-                echo "::error::Set both QA_REGISTRATION_EMAIL and QA_REGISTRATION_PASSWORD repository secrets."
-                exit 1
-              fi
-              if [[ "${QA_REGISTRATION_EMAIL,,}" == "${QA_USERNAME,,}" ]]; then
-                echo "::error::Use a separate demo email for registration."
-                exit 1
-              fi
-              ;;
-            *) echo "::error::Unsupported test suite selection."; exit 1 ;;
-          esac
+      - name: Install Chromium and system dependencies
+        run: npx --no-install playwright install --with-deps chromium
 
       - name: Execute Playwright automation
         id: tests
         env:
-          QA_USERNAME: ${{ secrets.QA_USERNAME }}
-          QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
-          QA_REGISTRATION_EMAIL: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_EMAIL || '' }}
-          QA_REGISTRATION_PASSWORD: ${{ inputs.suite == 'multi-user' && secrets.QA_REGISTRATION_PASSWORD || '' }}
+          QA_USERNAME: ${{ inputs.suite != 'smoke' && secrets.QA_USERNAME || '' }}
+          QA_PASSWORD: ${{ inputs.suite != 'smoke' && secrets.QA_PASSWORD || '' }}
+          QA_REGISTRATION_EMAIL: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_EMAIL || '' }}
+          QA_REGISTRATION_PASSWORD: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_PASSWORD || '' }}
           QA_CI_RUNTIME_DIAGNOSTICS: '1'
-          QA_REQUIRE_REGISTRATION: ${{ inputs.suite == 'multi-user' && '1' || '0' }}
         run: |
-          args=()
-          if [[ "$SELECTED_BROWSER" != all ]]; then
-            args+=("--project=$SELECTED_BROWSER")
-          fi
-          case "$SELECTED_SUITE" in
-            all) args+=(--grep-invert '@registration\b') ;;
-            multi-user) args+=(tests/shop/shopping-e2e.spec.ts --workers=2) ;;
-            *) echo "::error::Unsupported test suite selection."; exit 1 ;;
+          case "$ENV:$SELECTED_SUITE" in
+            qa:smoke|qa:sanity|qa:regression|qa:all) ;;
+            *) echo "::error::Unsupported environment or suite."; exit 1 ;;
           esac
 
           # Keep the test exit code and record a fallback duration for interrupted runs.
@@ -137,9 +87,10 @@ jobs:
           # Detailed output can include credential fills, browser state and customer data.
           approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './scripts/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
           printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
+          npm run reports:clean
           if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
-            npm run test:fresh -- "${args[@]}"
-          elif ! npm run test:fresh -- "${args[@]}" >/dev/null 2>&1; then
+            npm run "test:$SELECTED_SUITE"
+          elif ! npm run "test:$SELECTED_SUITE" >/dev/null 2>&1; then
             echo "::error::Playwright execution failed. See the run summary for allowlisted diagnostics."
             exit 1
           fi

@@ -3,8 +3,11 @@ import { stripVTControlCharacters } from 'node:util';
 
 const projects = new Set(['chromium', 'firefox', 'webkit']);
 const tests = new Map([
-  ['E2E-001 – Existing User Shopping Journey', 'E2E-001'],
-  ['E2E-002 – Newly Registered User Shopping Journey', 'E2E-002'],
+  ['TC-01 – User Information Form', 'lab/user-information.spec.ts'],
+  ['TC-04 – Handling Alert Popups', 'lab/javascript-alerts.spec.ts'],
+  ['TC-05 – Handling Multiple Windows', 'lab/browser-windows.spec.ts'],
+  ['TC-02 – Existing User Shopping End-to-End', 'shop/shopping-e2e.spec.ts'],
+  ['TC-03 – Newly Registered User Shopping End-to-End', 'shop/shopping-e2e.spec.ts'],
 ]);
 const attemptStatuses = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
 const persistenceStatuses = new Set(['persisted', 'not-staged', 'failed', 'not-finalized']);
@@ -47,8 +50,8 @@ export function renderAttemptDiagnostics(report, runtime) {
   ];
   const rows = [];
   for (const spec of specs(report?.suites)) {
-    const id = tests.get(spec?.title);
-    if (!id || spec.file !== 'shop/shopping-e2e.spec.ts' || !Array.isArray(spec.tests)) continue;
+    const file = tests.get(spec?.title);
+    if (!file || spec.file !== file || !Array.isArray(spec.tests)) continue;
 
     for (const test of spec.tests) {
       if (!projects.has(test?.projectName) || !Array.isArray(test.results)) continue;
@@ -62,7 +65,7 @@ export function renderAttemptDiagnostics(report, runtime) {
         const persistence = persistenceStatuses.has(recorded) ? recorded
           : attempt.status === 'passed' ? 'unavailable' : category === 'runtime staging' ? 'staging failed' : 'not eligible';
         const diagnosis = persistence === 'failed' ? 'runtime persistence' : category;
-        rows.push('| ' + [test.projectName, id, attempt.retry, attempt.status, duration, diagnosis, persistence].join(' | ') + ' |');
+        rows.push('| ' + [test.projectName, spec.title.slice(0, 5), attempt.retry, attempt.status, duration, diagnosis, persistence].join(' | ') + ' |');
       }
     }
   }

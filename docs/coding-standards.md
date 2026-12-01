@@ -22,10 +22,10 @@ Run `npx tsc --noEmit` and `npx playwright test --list` before executing a chang
 
 The current shopping spec has no tags. The following is a reference for suites that adopt tags.
 
-Use lowercase tags beginning with `@`. Use `@smoke` for critical paths, `@sanity` for targeted checks, `@regression` for broader coverage, `@e2e` for complete workflows, `@negative` for rejection and error handling, and `@wip` for work in progress. A test can have several tags and inherits its suite's tags.
+Use lowercase tags beginning with `@`. Use `@smoke` for critical paths, `@sanity` for targeted checks, `@regression` for broader coverage, `@negative` for rejection and error handling, and `@wip` for work in progress. A test can have several tags and inherits its suite's tags.
 
 ```typescript
-test.describe('Checkout', { tag: '@e2e' }, () => {
+test.describe('Checkout', { tag: '@regression' }, () => {
   test('accepts valid payment', { tag: ['@smoke', '@sanity'] }, async () => {
     // Exercise the critical checkout path.
   });

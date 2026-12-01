@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-[shopping-e2e.spec.ts](../tests/shop/shopping-e2e.spec.ts) contains one test named **Verify complete end-to-end shopping journey with coupon discount and order confirmation**. Each browser project runs it in a fresh Playwright context. All nine stages run in that context and share only test-local values.
+[shopping-e2e.spec.ts](../tests/shop/shopping-e2e.spec.ts) contains TC-02 for the existing user and TC-03 for a newly registered user. Both call the shared shopping workflow in separate Playwright contexts. All nine shopping stages share only test-local values. Batch 1 runs both cases on Chromium.
 
 | Stage | Actions and checks |
 | --- | --- |

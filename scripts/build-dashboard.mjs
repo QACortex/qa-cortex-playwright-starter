@@ -141,7 +141,7 @@ async function generate() {
   }
 
   const env = process.env.GITHUB_ACTIONS === 'true' ? process.env : {
-    ENV: 'qa', SELECTED_BROWSER: 'all', SELECTED_SUITE: 'all', ...process.env,
+    ENV: 'qa', SELECTED_BROWSER: 'chromium', SELECTED_SUITE: 'all', ...process.env,
   };
   const summary = createSummary(report, env);
   if (process.env.GITHUB_ACTIONS === 'true' && (
