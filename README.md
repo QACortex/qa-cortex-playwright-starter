@@ -75,12 +75,12 @@ Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` w
 
 ## Run the tests
 
-| Command | Batch 1 cases | Browser | Workers |
+| Command | Batch 2 cases | Browser | Workers |
 | --- | --- | --- | ---: |
 | `npm run test:smoke` | TC-01 | Chromium | 1 |
 | `npm run test:sanity` | TC-02 | Chromium | 1 |
-| `npm run test:regression` | TC-01 through TC-05 | Chromium | 2 |
-| `npm run test:all` | TC-01 through TC-05 | Chromium | 2 |
+| `npm run test:regression` | TC-01 through TC-08 | Chromium | 2 |
+| `npm run test:all` | TC-01 through TC-08 | Chromium | 2 |
 
 Firefox and WebKit remain configured for later cross-browser execution. Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
 
@@ -105,7 +105,7 @@ Run `npm run reports:clean` to delete generated reports without running tests. N
 
 ## Run in GitHub Actions
 
-The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for all Batch 1 suites. The workflow must be on the repository's default branch before normal manual dispatch is available.
+The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for all Batch 2 suites. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
 1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
 2. Open **Actions → QA Cortex Automation → Run workflow**, select the branch and inputs, then start the run.
@@ -136,11 +136,11 @@ qa-cortex-playwright-starter/
 │   ├── order-history.page.ts
 │   ├── product-catalogue.page.ts
 │   └── shopping-cart.page.ts
-├── pages/lab/           # Lab home, form, alerts, windows and invoice
+├── pages/lab/           # Lab home and scenario page objects
 ├── test-data/shop/
 ├── test-data/lab/
 ├── tests/shop/shopping-e2e.spec.ts
-├── tests/lab/           # TC-01, TC-04 and TC-05
+├── tests/lab/           # TC-01 and TC-04 through TC-08
 ├── .env.example
 ├── .gitignore
 ├── LICENSE

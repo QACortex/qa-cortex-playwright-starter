@@ -1,0 +1,7 @@
+{
+  "customerName": "Vinoth",
+  "email": "vinoth@cortex.com",
+  "rating": "Excellent",
+  "comments": "Good",
+  "expectedSuccessMessage": "Thank you! Your feedback has been submitted successfully."
+}

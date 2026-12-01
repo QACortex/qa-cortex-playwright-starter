@@ -6,6 +6,9 @@ const tests = new Map([
   ['TC-01 – User Information Form', 'lab/user-information.spec.ts'],
   ['TC-04 – Handling Alert Popups', 'lab/javascript-alerts.spec.ts'],
   ['TC-05 – Handling Multiple Windows', 'lab/browser-windows.spec.ts'],
+  ['TC-06 – Handling Iframes', 'lab/frames-iframes.spec.ts'],
+  ['TC-07 – Handling Dynamic Web Tables', 'lab/dynamic-web-tables.spec.ts'],
+  ['TC-08 – Handling Dynamic Element States', 'lab/dynamic-element-states.spec.ts'],
   ['TC-02 – Existing User Shopping End-to-End', 'shop/shopping-e2e.spec.ts'],
   ['TC-03 – Newly Registered User Shopping End-to-End', 'shop/shopping-e2e.spec.ts'],
 ]);
