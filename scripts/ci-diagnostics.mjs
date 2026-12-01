@@ -9,6 +9,7 @@ const tests = new Map([
   ['TC-06 – Handling Iframes', 'lab/frames-iframes.spec.ts'],
   ['TC-07 – Handling Dynamic Web Tables', 'lab/dynamic-web-tables.spec.ts'],
   ['TC-08 – Handling Dynamic Element States', 'lab/dynamic-element-states.spec.ts'],
+  ['TC-09 – Handling Dynamic Text', 'lab/dynamic-text-attributes.spec.ts'],
   ['TC-02 – Existing User Shopping End-to-End', 'shop/shopping-e2e.spec.ts'],
   ['TC-03 – Newly Registered User Shopping End-to-End', 'shop/shopping-e2e.spec.ts'],
 ]);

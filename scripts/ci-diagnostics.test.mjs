@@ -66,11 +66,12 @@ test('reports timeouts and fails closed on invalid data', () => {
   assert.match(renderAttemptDiagnostics(null, null), /No approved test attempts were recorded/);
 });
 
-test('allows Batch 2 diagnostics only for the expected spec and title pairs', () => {
+test('allows new Lab diagnostics only for the expected spec and title pairs', () => {
   const cases = [
     ['TC-06 – Handling Iframes', 'lab/frames-iframes.spec.ts'],
     ['TC-07 – Handling Dynamic Web Tables', 'lab/dynamic-web-tables.spec.ts'],
     ['TC-08 – Handling Dynamic Element States', 'lab/dynamic-element-states.spec.ts'],
+    ['TC-09 – Handling Dynamic Text', 'lab/dynamic-text-attributes.spec.ts'],
   ];
   const attempt = [{ status: 'passed', retry: 0, duration: 25 }];
   const markdown = renderAttemptDiagnostics({ suites: [{ specs: cases.map(([title, file]) =>
@@ -79,7 +80,7 @@ test('allows Batch 2 diagnostics only for the expected spec and title pairs', ()
     assert(markdown.includes('| chromium | ' + title.slice(0, 5) + ' |'));
   }
   const mismatched = renderAttemptDiagnostics({ suites: [{ specs: [
-    spec('chromium', attempt, { title: cases[0][0], file: cases[1][1] }),
+    spec('chromium', attempt, { title: cases[3][0], file: cases[1][1] }),
   ] }] });
-  assert.doesNotMatch(mismatched, /TC-06/);
+  assert.doesNotMatch(mismatched, /TC-09/);
 });
