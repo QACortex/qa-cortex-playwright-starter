@@ -1,7 +1,7 @@
 # QA Cortex Playwright Starter
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![QA Cortex Automation](https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/automation.yml/badge.svg?branch=main)](https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/automation.yml)
+[![QA Cortex Test Automation](https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/test-automation.yml/badge.svg?branch=main)](https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/test-automation.yml)
 
 A reusable Playwright and TypeScript starter for browser automation. Its working example exercises a complete purchase in [QA Cortex Shop](https://qacortex.com/shop/), a public automation practice application with demo accounts, sample orders, and simulated payments. The scenario runs from sign-in through invoice download, order history, and logout.
 
@@ -36,10 +36,10 @@ A reusable Playwright and TypeScript starter for browser automation. Its working
 | Reporting and artifacts | Review Playwright HTML, Allure, machine-readable reports, and per-test artifacts. | [Reporting](docs/reporting.md) |
 | CI and public dashboard | Run automation through GitHub Actions and view eligible reports on GitHub Pages. | [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md) |
 
-In a spec under `tests/shop/`, stage a validated business reference using Playwright's `testInfo`. The runtime reporter saves eligible passing attempts under a separate local directory for each execution. The same utility works with other applications.
+In a spec under `automation/tests/shop/`, stage a validated business reference using Playwright's `testInfo`. The runtime reporter saves eligible passing attempts under a separate local directory for each execution. The same utility works with other applications.
 
 ```ts
-import { stageRuntimeData } from '../../utils/runtime-data.utils.mjs';
+import { stageRuntimeData } from '../../../framework/utilities/data-export.mjs';
 
 await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 ```
@@ -82,7 +82,7 @@ Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` w
 | `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 | `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 
-Firefox and WebKit remain configured for later cross-browser execution. Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
+Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
 
 ```powershell
 npx tsc --noEmit
@@ -101,15 +101,15 @@ npm run report:allure:generate
 npm run report:allure:open
 ```
 
-Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs remove the entire `reports/` directory first, including previous invoices and failure artifacts. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
+Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs replace per-execution reports, dashboards, and failure artifacts. Historical runtime exports and legacy output are preserved. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
 
 Generate and preview the local dashboard after a fresh run.
 
 ```powershell
 npm run test:fresh
 npm run report:allure:generate
-node scripts/build-dashboard.mjs
-node scripts/preview-dashboard.mjs
+node framework/dashboard/build-dashboard.mjs
+node framework/dashboard/preview-dashboard.mjs
 ```
 
 The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
@@ -119,7 +119,7 @@ The loopback preview opens the native reports and gives access to matching runti
 The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
 1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
-2. Open **Actions → QA Cortex Automation → Run workflow**, select the branch and inputs, then start the run.
+2. Open **Actions → QA Cortex Test Automation → Run workflow**, select the branch and inputs, then start the run.
 3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
 
 Select `qa` and one of the four suites. Regression and All include registration. See the [CI workflow guide](docs/github-actions.md) for credential and publication rules.
@@ -128,42 +128,26 @@ Select `qa` and one of the four suites. Regression and All include registration.
 
 ```text
 qa-cortex-playwright-starter/
-├── .github/workflows/automation.yml
-├── components/shop/
-│   ├── header.component.ts
-│   └── order-details.component.ts
-├── components/lab/side-navigation.component.ts
-├── config/environments.json
-├── dashboard/           # Static dashboard source
+├── automation/
+│   ├── tests/                # Lab and Shop specs
+│   ├── pages/                # App page objects
+│   ├── components/           # Shared UI within each app
+│   ├── test-data/            # Static fixtures
+│   ├── business-flows/       # Shared Shop journey
+│   └── publication-policy.mjs
+├── config/                   # Environment and project settings
+├── framework/
+│   ├── configuration/
+│   ├── dashboard/
+│   ├── reporting/
+│   ├── security/
+│   └── utilities/
+├── artifacts/                # Generated reports, evidence, exports, and dashboards
 ├── docs/
-├── scripts/
-│   ├── build-dashboard.mjs
-│   ├── dashboard-artifacts.mjs
-│   ├── preview-dashboard.mjs
-│   └── public-reports.mjs
-├── pages/shop/
-│   ├── auth.page.ts
-│   ├── checkout.page.ts
-│   ├── order-confirmation.page.ts
-│   ├── order-history.page.ts
-│   ├── product-catalogue.page.ts
-│   └── shopping-cart.page.ts
-├── pages/lab/           # Lab home and scenario page objects
-├── test-data/shop/
-├── test-data/lab/
-├── tests/shop/shopping-e2e.spec.ts
-├── tests/lab/           # TC-01 and TC-04 through TC-09
-├── .env.example
-├── .gitignore
-├── LICENSE
-├── package.json
-├── package-lock.json
-├── playwright.config.ts
-├── tsconfig.json
-└── README.md
+└── .github/workflows/test-automation.yml
 ```
 
-Local dependencies, `.env`, and generated `reports/` are ignored. The npm package retains the manifest name `qa-cortex-starter`.
+Develop tests in `automation/`, configure targets and project identity in `config/`, and open outputs from `artifacts/`. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm package retains the manifest name `qa-cortex-starter`.
 
 ## Documentation
 

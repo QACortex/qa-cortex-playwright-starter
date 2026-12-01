@@ -24,7 +24,7 @@ Mobile emulation, stored authentication, setup and teardown dependencies, local 
 
 The [public dashboard and Pages workflow](github-pages.md) are implemented locally, with hosted deployment validation pending. Interactive Playwright and Allure exports for approved demo runs have passed local validation. Automatic triggers remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations.
 
-Regression Batch 3 completes TC-01 through TC-09 on Chromium. TC-09 validates the shipment lifecycle using sequential Playwright locator assertions. Hosted and cross-browser validation of the nine cases remains pending. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
+Regression and All cover TC-01 through TC-09 across Chromium, Firefox, and WebKit. TC-09 validates the shipment lifecycle using sequential Playwright locator assertions. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
 
 ## Recreating the initial scaffold
 

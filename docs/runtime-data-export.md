@@ -2,11 +2,11 @@
 
 [Back to test data management](test-data-management.md)
 
-Static input fixtures under `test-data/` define what a scenario uses and expects. Runtime exports under `runtime-data/` preserve selected values that the application returned during a passing test. Use them to reconcile a transaction with another system, investigate changes across executions, or provide an explicit input for a later reconciliation task.
+Static input fixtures under `test-data/` define what a scenario uses and expects. Runtime exports under `artifacts/runtime-exports/` preserve selected values that the application returned during a passing test. Use them to reconcile a transaction with another system, investigate changes across executions, or provide an explicit input for a later reconciliation task.
 
 ## Quick start
 
-Keep [global setup](../config/runtime-data.setup.ts) and the [runtime reporter](../config/runtime-data.reporter.ts) registered in [Playwright configuration](../playwright.config.ts). Run a spec with `npx playwright test path/to/example.spec.ts --project=chromium --workers=1`, or use `npm run test:regression` for the shop demonstration. On the first staged export, Playwright creates the output directory automatically.
+Keep [global setup](../framework/reporting/runtime-data.setup.ts) and the [runtime reporter](../framework/reporting/runtime-data.reporter.ts) registered in [Playwright configuration](../playwright.config.ts). Run a spec with `npx playwright test path/to/example.spec.ts --project=chromium --workers=1`, or use `npm run test:regression` for the shop demonstration. On the first staged export, Playwright creates the output directory automatically.
 
 ## Capture and export
 
@@ -15,7 +15,7 @@ Add `stageRuntimeData` after the business assertions in a UI or API test. It acc
 Use a plain object with enumerable string-keyed properties. Values can be strings, booleans, finite numbers other than negative zero, null, nested plain objects, or dense arrays. Encode dates as strings and large integer identifiers as strings. Values such as undefined, NaN, Infinity, BigInt, functions, class instances, accessors, and circular references are rejected before anything is written.
 
 ```ts
-import { stageRuntimeData } from '../../utils/runtime-data.utils.mjs';
+import { stageRuntimeData } from '../../../framework/utilities/data-export.mjs';
 
 // UI scenario - use values already captured and validated from the order page.
 await stageRuntimeData(testInfo, orderData, 'TC-02');
@@ -41,7 +41,7 @@ await stageRuntimeData(testInfo, { resourceId: 'RESOURCE-SAMPLE-001', statusCode
 ## Read and reuse
 
 ```ts
-import { readRuntimeData } from '../../utils/runtime-data.utils.mjs';
+import { readRuntimeData } from '../../../framework/utilities/data-export.mjs';
 
 type Receipt = { receiptId: string; settledAmountPence: number; currency: string };
 
@@ -63,10 +63,10 @@ QA Cortex Shop stores orders in browser-local storage. Reading a saved order num
 
 ## Execution directories and test outcomes
 
-Each Playwright invocation creates one timestamped UUID and passes it to its workers through global setup. A run with staged data writes under `runtime-data/run-<timestamp>-<uuid>/`. An export has a name such as `TC-02-chromium-repeat0-retry0-<hash>.json`. The hash includes Playwright's stable test identity, project, repeat index and retry index, so matching titles in separate specs remain independent.
+Each Playwright invocation creates one timestamped UUID and passes it to its workers through global setup. A run with staged data writes under `artifacts/runtime-exports/run-<timestamp>-<uuid>/`. An export has a name such as `TC-02-chromium-repeat0-retry0-<hash>.json`. The hash includes Playwright's stable test identity, project, repeat index and retry index, so matching titles in separate specs remain independent.
 
 ```text
-runtime-data/
+artifacts/runtime-exports/
 ├── run-<timestamp>-<uuid>/
 │   ├── TC-02-chromium-repeat0-retry0-<hash>.json
 │   └── TC-03-chromium-repeat0-retry0-<hash>.json
@@ -80,7 +80,7 @@ Keep the configured runtime reporter and global setup enabled when running tests
 
 ## Security and cleanup
 
-Pass an explicit allowlist of reusable business fields. Keep credentials, tokens, cookies, card data, personal details, headers, browser state and raw responses out of payloads and test titles. Git ignores generated files and staging. They remain readable locally and can be archived securely if approved. The utility cannot identify every sensitive field, and Git ignore rules provide no access control. The utility creates no attachments, and the existing CI uploads target `reports/` and `site/`. Review the approved fields before sharing files manually.
+Pass an explicit allowlist of reusable business fields. Keep credentials, tokens, cookies, card data, personal details, headers, browser state and raw responses out of payloads and test titles. Git ignores generated files and staging. They remain readable locally and can be archived securely if approved. The utility cannot identify every sensitive field, and Git ignore rules provide no access control. The utility creates no attachments, and the existing CI uploads target restricted report paths under `artifacts/` and `artifacts/dashboard/public/`. Review the approved fields before sharing files manually.
 
 ## Troubleshooting
 
@@ -92,4 +92,4 @@ Pass an explicit allowlist of reusable business fields. Keep credentials, tokens
 
 ## Manual cleanup
 
-`test:fresh` clears the report directory and keeps historical runtime exports. To remove expired runs, stop the relevant Playwright processes and delete the corresponding folders in `runtime-data/`. Remove stale `.staging` directories only after their executions have stopped. There is no automatic retention policy.
+`test:fresh` clears the report directory and keeps historical runtime exports. To remove expired runs, stop the relevant Playwright processes and delete the corresponding folders in `artifacts/runtime-exports/`. Remove stale `.staging` directories only after their executions have stopped. There is no automatic retention policy.
