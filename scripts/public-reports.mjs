@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -24,17 +24,29 @@ const allureAssets = new Map([
   ['assets/index-DNFr1qcs.js', '8da2cc17d6258b60c73ca71af9375c0650f6d7e6769fe8b25e1035663eb9d0b7'],
   ['assets/favicon-BDLHVmV7.ico', '4ad711c50b7f12a981f768129681062503812b6d09b81f5f77a76a159b7d2030'],
 ]);
-const allureData = /^(?:summary\.json|data\/(?:test-cases\/[\da-f]{15,16}\.json|(?:behaviors|categories|packages|suites|timeline)\.json|(?:behaviors|categories|suites)\.csv)|history\/(?:history|categories-trend|duration-trend|history-trend|retry-trend)\.json|widgets\/(?:behaviors|categories|categories-trend|duration|duration-trend|environment|executors|globals|history-trend|launch|retry-trend|severity|status-chart|suites|summary)\.json)$/;
+const allureData = /^(?:summary\.json|data\/(?:(?:behaviors|categories|packages|suites|timeline)\.json|(?:behaviors|categories|suites)\.csv)|history\/(?:history|categories-trend|duration-trend|history-trend|retry-trend)\.json|widgets\/(?:behaviors|categories|categories-trend|duration|duration-trend|environment|executors|globals|history-trend|launch|retry-trend|severity|status-chart|suites|summary)\.json)$/;
 const omittedExports = new Set(['export/influxDbData.txt', 'export/mail.html', 'export/prometheusData.txt']);
 const allureDirs = new Set(['assets', 'data', 'data/attachments', 'data/test-cases', 'export', 'history', 'widgets']);
 const playwrightPdf = /^data\/[\da-f]{40}\.pdf$/;
-const allurePdf = /^[\da-f]{15,16}\.pdf$/;
+// Allure 2 generates IDs from eight random bytes formatted as unpadded lowercase hex.
+const allureId = '(?:0|[1-9a-f][0-9a-f]{0,15})';
+const allureCase = new RegExp('^data/test-cases/' + allureId + '\\.json$');
+const allurePdf = new RegExp('^' + allureId + '\\.pdf$');
 const playwrightContext = /^data\/[\da-f]{40}\.md$/;
-const allureContext = /^data\/attachments\/[\da-f]{15,16}\.md$/;
+const allureContext = new RegExp('^data/attachments/' + allureId + '\\.md$');
 
 function isAllureReportData(name) {
   const prefix = 'data/attachments/';
-  return name.startsWith(prefix) ? allurePdf.test(name.slice(prefix.length)) : allureData.test(name);
+  return name.startsWith(prefix) ? allurePdf.test(name.slice(prefix.length)) : allureCase.test(name) || allureData.test(name);
+}
+
+export function publicRegistrationInputs(env) {
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== 'QACortex/qa-cortex-playwright-starter' ||
+      env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+      env.ENV !== 'qa' || env.PRIVATE_DIAGNOSTICS === 'true' ||
+      !['all', 'regression'].includes(env.SELECTED_SUITE) ||
+      env.QA_USERNAME !== demoEmail || env.QA_PASSWORD !== demoPassword) return null;
+  return { email: registrationEmail, password: 'QaSynthetic-' + randomBytes(16).toString('hex') + '!' };
 }
 
 export function demoCredentialsApproved(env) {
@@ -42,7 +54,8 @@ export function demoCredentialsApproved(env) {
       !env.QA_REGISTRATION_EMAIL && !env.QA_REGISTRATION_PASSWORD) return true;
   if (env.QA_USERNAME !== demoEmail || env.QA_PASSWORD !== demoPassword) return false;
   const { QA_REGISTRATION_EMAIL: email, QA_REGISTRATION_PASSWORD: password } = env;
-  return !email && !password || email === registrationEmail &&
+  const needsRegistration = ['all', 'regression'].includes(env.SELECTED_SUITE);
+  return !needsRegistration && !email && !password || email === registrationEmail &&
     /^QaSynthetic-[a-f0-9]{32}!$/.test(password ?? '');
 }
 
