@@ -1,6 +1,5 @@
-import { test } from '@playwright/test';
+import { test } from '../../fixtures/shop/shop.fixture';
 import { assertApprovedShopUrl } from '../../pages/shop/shop-url';
-import { AuthPage } from '../../pages/shop/auth.page';
 import { RegistrationPage } from '../../pages/shop/registration.page';
 import registration from '../../test-data/shop/registration.json';
 import shoppingData from '../../test-data/shop/shopping.json';
@@ -8,16 +7,16 @@ import { stageRuntimeData } from '../../../framework/utilities/data-export.mjs';
 import { runShoppingJourney } from '../../business-flows/shop/shopping.flow';
 
 test.describe('End-to-End Shopping', () => {
-  test('TC-02 – Existing User Shopping End-to-End', { tag: ['@sanity', '@regression'] }, async ({ page }, testInfo) => {
+  test('TC-02 – Existing User Shopping End-to-End', { tag: ['@sanity', '@regression'] }, async ({ page, authPage }, testInfo) => {
     const { QA_USERNAME: email, QA_PASSWORD: password } = process.env;
     if (!email?.trim() || !password?.trim()) throw new Error('Set QA_USERNAME and QA_PASSWORD before running TC-02.');
 
-    await new AuthPage(page).open();
-    const orderData = await runShoppingJourney(page, testInfo, { ...shoppingData.customer, email, password });
+    await authPage.open();
+    const orderData = await runShoppingJourney(page, testInfo, { ...shoppingData.customer, email, password }, authPage);
     await stageRuntimeData(testInfo, orderData, 'TC-02');
   });
 
-  test('TC-03 – Newly Registered User Shopping End-to-End', { tag: '@regression' }, async ({ page }, testInfo) => {
+  test('TC-03 – Newly Registered User Shopping End-to-End', { tag: '@regression' }, async ({ page, authPage }, testInfo) => {
     const { QA_REGISTRATION_EMAIL: email, QA_REGISTRATION_PASSWORD: password } = process.env;
     if (!email?.trim() || !password?.trim()) {
       throw new Error('Set QA_REGISTRATION_EMAIL and QA_REGISTRATION_PASSWORD before running TC-03.');
@@ -30,7 +29,7 @@ test.describe('End-to-End Shopping', () => {
     });
 
     // Keep the browser-local account in this test's native context.
-    const orderData = await runShoppingJourney(page, testInfo, customer);
+    const orderData = await runShoppingJourney(page, testInfo, customer, authPage);
     await stageRuntimeData(testInfo, orderData, 'TC-03');
   });
 });

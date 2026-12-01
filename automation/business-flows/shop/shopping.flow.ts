@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { HeaderComponent } from '../../components/shop/header.component';
-import { AuthPage } from '../../pages/shop/auth.page';
+import type { AuthPage } from '../../pages/shop/auth.page';
 import { assertApprovedShopUrl } from '../../pages/shop/shop-url';
 import { CheckoutPage } from '../../pages/shop/checkout.page';
 import { OrderConfirmationPage } from '../../pages/shop/order-confirmation.page';
@@ -15,7 +15,12 @@ import type { OrderRuntimeData } from './order-runtime-data';
 
 type ShoppingCustomer = { firstName: string; lastName: string; email: string; password: string };
 
-export async function runShoppingJourney(page: Page, testInfo: TestInfo, customer: ShoppingCustomer): Promise<OrderRuntimeData> {
+export async function runShoppingJourney(
+  page: Page,
+  testInfo: TestInfo,
+  customer: ShoppingCustomer,
+  authPage: AuthPage,
+): Promise<OrderRuntimeData> {
   // Test data
   const { email, password } = customer;
   const { products, coupon, shippingAddress, delivery, payment, orderConfirmation } = shoppingData;
@@ -30,7 +35,6 @@ export async function runShoppingJourney(page: Page, testInfo: TestInfo, custome
   const expiryDate = expiryMonth + '/' + expiryYear;
 
   // Page objects
-  const authPage = new AuthPage(page);
   const productCataloguePage = new ProductCataloguePage(page);
   const shoppingCartPage = new ShoppingCartPage(page);
   const checkoutPage = new CheckoutPage(page);

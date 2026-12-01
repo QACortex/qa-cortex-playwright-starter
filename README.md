@@ -28,7 +28,7 @@ A reusable Playwright and TypeScript starter for browser automation. Its working
 | Feature | Description | Guide |
 | --- | --- | --- |
 | Environment management | Select environment settings and supply credentials locally. | [Configuration](docs/playwright-configuration.md) |
-| Page Object Model | Reuse typed page objects and UI components. | [Page objects](docs/page-object-model.md) |
+| Page Object Model | Reuse typed page objects and UI components with direct construction or Playwright fixtures. | [Page objects](docs/page-object-model.md) · [Custom fixtures](docs/fixtures.md) |
 | Test data management | Keep static JSON inputs and environment settings separate. | [Test data](docs/test-data-management.md) |
 | Runtime Data Export & Reuse | Save approved business data from passing tests and read it in a later execution. | [Runtime data guide](docs/runtime-data-export.md) · [Synthetic JSON](docs/examples/runtime-data.sample.json) |
 | Parallel execution | Run isolated scenarios with Playwright workers. | [Configuration](docs/playwright-configuration.md) |
@@ -132,6 +132,7 @@ qa-cortex-playwright-starter/
 │   ├── tests/                # Lab and Shop specs
 │   ├── pages/                # App page objects
 │   ├── components/           # Shared UI within each app
+│   ├── fixtures/             # Test-scoped Lab and Shop page objects
 │   ├── test-data/            # Static fixtures
 │   ├── business-flows/       # Shared Shop journey
 │   └── publication-policy.mjs
@@ -156,6 +157,7 @@ Develop tests in `automation/`, configure targets and project identity in `confi
 | [Playwright configuration](docs/playwright-configuration.md) | Runner settings, browser projects, and optional reference configurations |
 | [Coding standards](docs/coding-standards.md) | Naming, locators, assertions, and test tags |
 | [Page Object Model](docs/page-object-model.md) | Page and component responsibilities with source examples |
+| [Custom fixtures](docs/fixtures.md) | Native fixtures and traditional versus fixture-based POM |
 | [Test data management](docs/test-data-management.md) | Environment values, fixtures, and runtime data |
 | [End-to-end scenario](docs/e2e-scenario.md) | Nine stages and their assertions |
 | [Reporting](docs/reporting.md) | Commands, outputs, retention, and validation |

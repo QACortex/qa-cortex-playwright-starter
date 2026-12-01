@@ -1,11 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { LabHomePage } from '../../pages/lab/lab-home.page';
-import { UserInformationPage } from '../../pages/lab/user-information.page';
+import { expect, test } from '../../fixtures/lab/lab.fixture';
 import data from '../../test-data/lab/user-information.json';
 
-test('TC-01 – User Information Form', { tag: ['@smoke', '@regression'] }, async ({ page }) => {
-  const lab = new LabHomePage(page);
-  const form = new UserInformationPage(page);
+test('TC-01 – User Information Form', { tag: ['@smoke', '@regression'] }, async ({ page, lab, form }) => {
   await test.step('Open the Lab and select Elements → Text Box', async () => {
     await lab.open();
     await expect(lab.heading).toBeVisible();

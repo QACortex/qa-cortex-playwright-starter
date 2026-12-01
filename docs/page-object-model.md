@@ -53,3 +53,7 @@ The catalogue matches exact product headings and allows for changing counts in f
 - **Business flow** composes actions. [AuthPage](../automation/pages/shop/auth.page.ts) exposes `signIn(email, password, rememberMe)`. The current spec calls the individual sign-in methods so it can assert Remember me before submitting.
 
 The [shopping spec](../automation/tests/shop/shopping-e2e.spec.ts) imports its [external data](test-data-management.md), computes expected totals, owns filesystem assertions, and passes values to the page methods. Pages handle UI assertions such as `toHaveText()`. The spec keeps cross-view expectations and download filename validation. Native `test.step()` groups the nine business stages, and steps return values such as prices or order ID for later stages within the same test.
+
+## Fixture-based page objects
+
+The Lab user information test requests `lab` and `form` from its extended `test`. The Shop scenarios request `authPage` and pass it into the shopping flow so each scenario reuses a single authentication object. The other Lab specs still construct their page objects directly. See the [fixture guide](fixtures.md) for actual examples and fixture lifecycle details.
