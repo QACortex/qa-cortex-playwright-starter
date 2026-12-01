@@ -17,17 +17,17 @@
 | Test suite | `smoke`, `sanity`, `regression`, `all` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 
-All Batch 3 selections use Chromium. Smoke and Sanity run with one worker, and Regression and All run with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
+Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
 
 ## Execution and failure handling
 
-The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci` and TypeScript validation, then installs Playwright browsers with Linux system dependencies. It installs Chromium and invokes the corresponding npm suite command. The QA secrets are scoped to the validation and test steps. The workflow validates their presence and passes the selected environment through `ENV` without creating a local environment file.
+The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci` and TypeScript validation, then installs Playwright browsers with Linux system dependencies. It installs the browsers required for the selected suite and invokes its npm command. The QA secrets are scoped to the test step. The workflow validates their presence and passes the selected environment through `ENV` without creating a local environment file.
 
 Playwright's exit status determines whether the test step fails. On failure, report generation still runs where inputs exist. Raw artifact upload is available only when a private repository explicitly enables private diagnostics. A setup failure can leave all report paths empty. The summary distinguishes the job result from the test step outcome, uses Playwright JSON statistics when valid, and reports unavailable counts without substituting zero. If JSON duration is unavailable, it uses the test step duration when recorded. Outside private diagnostics, the test step suppresses raw terminal output and detailed annotations. It reports failure with a fixed message. The summary shows aggregate counts and allowlisted per-attempt details for TC-01 through TC-09, including browser, retry number, status, duration, failure category, and runtime persistence status. A passing test can still fail the job if runtime persistence fails. Categories describe observable symptoms and narrow the next investigation.
 
 ## Download and open reports
 
-For a private run with diagnostics enabled, download the relevant ZIP under **Artifacts** or use the summary links. Public runs expose aggregate results and, for eligible demo runs of either suite, the validated interactive reports on Pages. Each artifact name ends in the workflow attempt number. GitHub retains these uploads for 14 days.
+For a private run with diagnostics enabled, download the relevant ZIP under **Artifacts** or use the summary links. Public runs expose aggregate results and, for eligible demo executions, the validated interactive reports on Pages. The report artifact names end in the workflow attempt number. GitHub retains these uploads for 14 days. To preview a downloaded internal dashboard, extract its contents into `reports/dashboard-internal/`, set `REPORT_MODE=internal`, and start the Node preview. GitHub allows signed-in users with repository read access to download workflow artifacts. This repository is public, so the internal artifact and raw diagnostics stay disabled here. [GitHub artifact access documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 
 | Artifact name prefix | Contents |
 | --- | --- |
@@ -35,17 +35,18 @@ For a private run with diagnostics enabled, download the relevant ZIP under **Ar
 | `allure-html` | Generated Allure report |
 | `allure-raw-results` | Raw Allure results and attachment files for regeneration |
 | `junit-and-json` | Playwright JUnit XML and JSON results |
+| `internal-dashboard` | Dashboard, available native reports, permitted execution artifacts and matching runtime downloads |
 | `playwright-test-artifacts` | Per-test invoices and retained failure screenshots, videos, and traces |
 
 Extract the full report ZIP, including its data and attachment files. For Playwright HTML, run `npx playwright show-report <extracted-report-folder>` from a checkout with dependencies installed. For Allure HTML, run `npx allure open <extracted-report-folder>` with Java available. Use the [reporting guide](reporting.md) for local generation and cleanup.
 
-Raw reports can contain credentials, signed-in screenshots, DOM or network details, and invoice content. The public diagnostic summary never copies raw messages, assertion values, URLs, stacks, attachment paths, or report contents. Review historical artifacts before changing repository visibility. Runtime JSON and its staging files remain outside report and site upload paths. See the [public report policy](reporting.md#public-report-policy).
+Raw reports can contain credentials, signed-in screenshots, DOM or network details, and invoice content. The public diagnostic summary never copies raw messages, assertion values, URLs, stacks, attachment paths, or report contents. Review historical artifacts before changing repository visibility. Raw runtime JSON and staging remain outside the raw report uploads. The dashboard packages matched finalized exports. Public runtime copies must meet the stricter public schema. See the [public report policy](reporting.md#public-report-policy).
 
 ## Troubleshooting
 
 - **Run workflow is missing.** Check that the workflow exists on the default branch, Actions is enabled, and your account has write access.
 - **Credential validation fails.** Check the existing-user secrets and, for Regression and All, both registration secrets in GitHub settings. The workflow prints the required names without displaying values.
-- **Browser installation or tests fail.** Start with the corresponding step log. If private diagnostics are unavailable, reproduce the selected Chromium run locally to inspect the first failed step and trace.
+- **Browser installation or tests fail.** Start with the corresponding step log. If private diagnostics are unavailable, reproduce the selected suite locally to inspect the first failed step and trace.
 - **Allure or summary data is missing.** Check whether the test step ran and produced raw results and Playwright JSON. Failed setup can leave no reports to upload. Allure generation also requires a working Java installation.
 
 The earlier single-user workflow passed on Chromium, Firefox, and WebKit. A separate intentional GitHub Actions failure kept the workflow failed and uploaded the available reports, screenshots, videos, and traces. Push, pull request, and scheduled triggers remain out of scope. The [Pages publishing flow](github-pages.md) adds a separate deployment job for eligible manual runs on `main`. It publishes the dashboard and includes interactive reports only after demo-account and report validation. Hosted validation of the Batch 3 suites is pending.

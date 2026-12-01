@@ -79,14 +79,14 @@ Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` w
 | --- | --- | --- | ---: |
 | `npm run test:smoke` | TC-01 | Chromium | 1 |
 | `npm run test:sanity` | TC-02 | Chromium | 1 |
-| `npm run test:regression` | TC-01 through TC-09 | Chromium | 2 |
-| `npm run test:all` | TC-01 through TC-09 | Chromium | 2 |
+| `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
+| `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 
 Firefox and WebKit remain configured for later cross-browser execution. Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
 
 ```powershell
 npx tsc --noEmit
-npm run test:regression -- --list
+npm run test:regression -- --list --reporter=list
 npx playwright test --project=chromium --workers=1 --grep TC-05
 ```
 
@@ -103,9 +103,20 @@ npm run report:allure:open
 
 Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs remove the entire `reports/` directory first, including previous invoices and failure artifacts. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
 
+Generate and preview the local dashboard after a fresh run.
+
+```powershell
+npm run test:fresh
+npm run report:allure:generate
+node scripts/build-dashboard.mjs
+node scripts/preview-dashboard.mjs
+```
+
+The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
+
 ## Run in GitHub Actions
 
-The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for all Batch 3 suites. The workflow must be on the repository's default branch before normal manual dispatch is available.
+The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
 1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
 2. Open **Actions → QA Cortex Automation → Run workflow**, select the branch and inputs, then start the run.
@@ -127,6 +138,7 @@ qa-cortex-playwright-starter/
 ├── docs/
 ├── scripts/
 │   ├── build-dashboard.mjs
+│   ├── dashboard-artifacts.mjs
 │   ├── preview-dashboard.mjs
 │   └── public-reports.mjs
 ├── pages/shop/

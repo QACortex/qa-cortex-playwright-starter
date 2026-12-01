@@ -1,7 +1,7 @@
 {
-  "customerName": "Vinoth",
-  "email": "vinoth@cortex.com",
+  "customerName": "Synthetic Lab Customer",
+  "email": "lab-feedback@example.invalid",
   "rating": "Excellent",
-  "comments": "Good",
+  "comments": "Synthetic feedback for automation.",
   "expectedSuccessMessage": "Thank you! Your feedback has been submitted successfully."
 }

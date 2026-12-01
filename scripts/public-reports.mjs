@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
@@ -10,7 +10,10 @@ const registrationEmail = 'registration-automation@example.invalid';
 const registrationPassword = /QaSynthetic-[a-f0-9]{32}!/;
 const demoPhone = '07700900123';
 const orderId = /^QA-[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}$/;
+const approvedLabEmails = ['lab-user@example.invalid', 'lab-feedback@example.invalid'];
 const approvedFill = new Set([
+  'Synthetic Lab User', 'Demo Address', 'Synthetic Lab Customer', 'Synthetic feedback for automation.',
+  ...approvedLabEmails,
   'Sample', 'Shopper', demoPhone, '25 Test Street', 'Flat 4', 'London', 'SW1A 1AA',
   'Apple', 'QA10', 'Test User', '4242424242424242', '123',
 ]);
@@ -35,6 +38,8 @@ function isAllureReportData(name) {
 }
 
 export function demoCredentialsApproved(env) {
+  if (env.SELECTED_SUITE === 'smoke' && !env.QA_USERNAME && !env.QA_PASSWORD &&
+      !env.QA_REGISTRATION_EMAIL && !env.QA_REGISTRATION_PASSWORD) return true;
   if (env.QA_USERNAME !== demoEmail || env.QA_PASSWORD !== demoPassword) return false;
   const { QA_REGISTRATION_EMAIL: email, QA_REGISTRATION_PASSWORD: password } = env;
   return !email && !password || email === registrationEmail &&
@@ -81,6 +86,10 @@ function readTree(root, allowedDirectory) {
   return files;
 }
 
+export function isPublicFillApproved(value) {
+  return approvedFill.has(value) || orderId.test(value ?? '') || /^(?:0[1-9]|1[0-2])\/\d{2}$/.test(value ?? '');
+}
+
 function scanCredentialValues(value) {
   check(!value.includes(demoPassword) && !registrationPassword.test(value), 'A demo credential value was recorded.');
 }
@@ -93,7 +102,7 @@ function scanText(value) {
   check(!/data:[^,\s]{0,120};base64,|(?:^|[^\w+/])[A-Za-z0-9+/]{512,}={0,2}(?:$|[^\w+/])/i.test(value),
     'Unexpected encoded content in report data.');
   for (const email of value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? []) {
-    check([demoEmail, registrationEmail].includes(email.toLowerCase()), 'An email address outside the approved demo account was detected.');
+    check([demoEmail, registrationEmail, ...approvedLabEmails].includes(email.toLowerCase()), 'An email address outside the approved demo account was detected.');
   }
   check(!/(?:[?&](?:token|session|secret|password|api[_-]?key|auth|signature)=|https?:\/\/[^/\s]+@)/i.test(value),
     'A credential-bearing URL was detected.');
@@ -254,6 +263,11 @@ function assertSameAttempts(expected, observed) {
 
 function safeFailure(value) {
   const message = stripVTControlCharacters(value).replaceAll('\r\n', '\n');
+  const closedTarget = /^Error: locator\.click: Target page, context or browser has been closed(?=\n|$)/.exec(message);
+  if (closedTarget) {
+    scanText(message);
+    return closedTarget[0];
+  }
   const approved = /^Error: expect\(received\)\.toBe\(expected\) \/\/ Object\.is equality\n\nExpected: (?:-?\d{1,6}|true|false)\nReceived: (?:-?\d{1,6}|true|false)(?=\n|$)/.exec(message);
   check(approved, 'Failure diagnostics are outside the reviewed public formats.');
   return approved[0];
@@ -332,7 +346,7 @@ async function preparePlaywright(root, summary, env, expectedAttempts) {
     scanJson(data, object => {
       if (typeof object.title === 'string' && object.title.startsWith('Fill ')) {
         const value = /^Fill "([^"]*)"$/.exec(object.title)?.[1];
-        check(approvedFill.has(value) || orderId.test(value ?? '') || /^(?:0[1-9]|1[0-2])\/\d{2}$/.test(value ?? ''),
+        check(isPublicFillApproved(value),
           'A recorded fill action contained an unapproved demo value.');
       }
       if ('attachments' in object) {
@@ -482,10 +496,12 @@ function prepareAllure(root, summary, expectedAttempts) {
   return exported;
 }
 
-export async function preparePublicReports(reportRoot, summary, env, report) {
+export async function preparePublicReports(reportRoot, summary, env, report, diagnostic = () => {}) {
   const exports = new Map();
-  if (summary.dataStatus !== 'complete' || env.PUBLIC_DEMO_APPROVED !== 'true') {
-    console.warn('Full public reports require a complete execution with approved demo inputs.');
+  if (env.PUBLIC_DEMO_APPROVED !== 'true' || (summary.dataStatus !== 'complete' && !summary.reportIntegrity)) {
+    const reason = env.PUBLIC_DEMO_APPROVED !== 'true' ? 'Synthetic inputs were not approved.' : 'Execution evidence could not be reconciled.';
+    for (const name of ['playwright', 'allure']) diagnostic(name, 'blocked-policy', reason);
+    console.warn('Full public reports require reconcilable execution evidence and approved synthetic inputs.');
     return exports;
   }
 
@@ -493,6 +509,7 @@ export async function preparePublicReports(reportRoot, summary, env, report) {
   try {
     expectedAttempts = executionAttempts(report);
   } catch {
+    for (const name of ['playwright', 'allure']) diagnostic(name, 'failed-validation', 'Execution attempts could not be verified.');
     console.warn('Full public reports require usable Playwright execution identities.');
     return exports;
   }
@@ -502,10 +519,15 @@ export async function preparePublicReports(reportRoot, summary, env, report) {
     ['allure', 'allure-report', root => prepareAllure(root, summary, expectedAttempts)],
   ]) {
     try {
+      if (!existsSync(resolve(reportRoot, folder, 'index.html'))) {
+        diagnostic(name, 'not-generated', 'No report index was found.');
+        continue;
+      }
       exports.set(name, await prepare(resolve(reportRoot, folder)));
     } catch (error) {
-      console.warn(name + ' public report unavailable: '
-        + (error instanceof ReportBlocked ? error.message : 'The report was missing, unreadable, or malformed.'));
+      const reason = error instanceof ReportBlocked ? error.message : 'The report was unreadable or malformed.';
+      diagnostic(name, 'failed-validation', reason);
+      console.warn(name + ' public report unavailable: ' + reason);
     }
   }
   return exports;

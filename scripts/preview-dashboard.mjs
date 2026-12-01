@@ -1,9 +1,12 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dashboardDestination } from './build-dashboard.mjs';
 
-const root = fileURLToPath(new URL('../site', import.meta.url));
+const root = dashboardDestination(process.env.REPORT_MODE ?? 'local');
+const port = Number(process.env.DASHBOARD_PORT ?? 8000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');
+const physicalRoot = await realpath(root);
 const prefix = '/qa-cortex-playwright-starter/';
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -12,11 +15,29 @@ const contentTypes = {
   '.json': 'application/json; charset=utf-8',
   '.csv': 'text/csv; charset=utf-8',
   '.ico': 'image/x-icon',
+  '.zip': 'application/zip',
+  '.xml': 'application/xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.webm': 'video/webm',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.webmanifest': 'application/manifest+json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8',
+  '.dat': 'application/octet-stream',
   '.pdf': 'application/pdf',
 };
 
 const server = createServer(async (request, response) => {
   try {
+    if (request.headers.host !== '127.0.0.1:' + port || !['GET', 'HEAD'].includes(request.method)) {
+      response.writeHead(403).end();
+      return;
+    }
     const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
     if (pathname === '/') {
       response.writeHead(302, { Location: prefix }).end();
@@ -33,14 +54,19 @@ const server = createServer(async (request, response) => {
       response.writeHead(404).end();
       return;
     }
-    const data = await readFile(filename);
-    response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(data);
+    const physicalFile = await realpath(filename);
+    if (!physicalFile.startsWith(physicalRoot + sep)) {
+      response.writeHead(404).end();
+      return;
+    }
+    const data = request.method === 'HEAD' ? undefined : await readFile(physicalFile);
+    response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(data);
   } catch {
     response.writeHead(404).end();
   }
 });
 
 await readFile(resolve(root, 'index.html'));
-server.listen(8000, '127.0.0.1', () => {
-  console.log('Dashboard preview: http://127.0.0.1:8000' + prefix);
+server.listen(port, '127.0.0.1', () => {
+  console.log('Dashboard preview: http://127.0.0.1:' + port + prefix);
 });

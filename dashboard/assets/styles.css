@@ -109,3 +109,15 @@ tbody tr:last-child > * { border-bottom: 0; }
   .report-grid { grid-template-columns: minmax(0, 1fr); }
   .report-card { min-height: auto; }
 }
+
+.exports { padding: 1rem; }
+.exports label { display: inline-flex; align-items: center; gap: .35rem; margin: .3rem .75rem .3rem 0; }
+.exports :is(select, button, dialog) { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: .4rem; padding: .35rem; }
+.export-table { overflow-x: auto; }
+.export-table td { min-width: 8rem; vertical-align: top; overflow-wrap: anywhere; }
+.export-table :is(button, a) { display: inline-block; margin: 0 .3rem .3rem 0; }
+.exports dialog { width: min(48rem, 90vw); padding: 1rem; }
+.exports dialog::backdrop { background: rgb(0 0 0 / .65); }
+.exports dialog pre { max-height: 55vh; overflow: auto; }
+.exports dialog form { display: inline; }
+.status[data-state='available'] { color: var(--positive); background: var(--good-bg); }

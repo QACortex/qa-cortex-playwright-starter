@@ -1,7 +1,8 @@
-import { lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { basename, dirname, resolve } from 'node:path';
+import { basename, dirname, resolve, sep } from 'node:path';
 import { isReportOutputFile, preparePublicReports } from './public-reports.mjs';
+import { collectPrivateReports, collectRuntimeData, regularFile } from './dashboard-artifacts.mjs';
 
 const browsers = ['chromium', 'firefox', 'webkit'];
 const resultKeys = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
@@ -86,7 +87,7 @@ export function createSummary(report, env = {}, now = new Date()) {
   const complete = reported > 0 && !incomplete && reconciled && startedAt !== null && durationSeconds !== null
     && selected.every(project => total(projects[project].counts) > 0);
   const dataStatus = complete ? 'complete' : reported > 0 ? 'partial' : 'unavailable';
-  const status = env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
+  const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
   const executed = counts.passed + counts.failed + counts.flaky;
   const runId = /^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '') ? env.GITHUB_RUN_ID : null;
 
@@ -94,8 +95,9 @@ export function createSummary(report, env = {}, now = new Date()) {
   return {
     schemaVersion: 1,
     dataStatus,
+    reportIntegrity: reported > 0 && !incomplete && reconciled && startedAt !== null && durationSeconds !== null,
     status,
-    environment: env.ENV === 'qa' ? 'qa' : null,
+    environment: ['dev', 'qa', 'uat', 'staging'].includes(env.ENV) ? env.ENV : null,
     browser,
     suite: /^[a-z][a-z0-9-]{0,39}$/.test(env.SELECTED_SUITE ?? '') ? env.SELECTED_SUITE : null,
     startedAt,
@@ -108,6 +110,7 @@ export function createSummary(report, env = {}, now = new Date()) {
       const entry = projects[project];
       return {
         name: project,
+        counts: entry.counts,
         status: !browser ? 'unavailable' : !selected.includes(project) ? 'not-run'
           : total(entry.counts) ? resultStatus(entry.counts) : 'unavailable',
         durationSeconds: entry.hasDuration && !entry.invalidDuration ? seconds(entry.duration) : null,
@@ -119,7 +122,38 @@ export function createSummary(report, env = {}, now = new Date()) {
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const source = resolve(projectRoot, 'dashboard');
-const output = resolve(projectRoot, 'site');
+export function dashboardDestination(mode) {
+  if (!['local', 'internal', 'public'].includes(mode)) throw new Error('REPORT_MODE must be local, internal or public.');
+  return resolve(projectRoot, mode === 'public' ? 'site' : 'reports/dashboard-' + mode);
+}
+
+function resetPrivateOutput(output) {
+  const reports = resolve(projectRoot, 'reports');
+  mkdirSync(reports, { recursive: true });
+  if (!lstatSync(reports).isDirectory() || realpathSync(reports) !== resolve(realpathSync(projectRoot), 'reports')) {
+    throw new Error('Report output root must be a real project directory.');
+  }
+  if (!existsSync(output)) return;
+  if (!lstatSync(output).isDirectory() || !realpathSync(output).startsWith(realpathSync(reports) + sep)) {
+    throw new Error('Private dashboard output must be a real reports subdirectory.');
+  }
+  rmSync(output, { recursive: true });
+}
+
+function selectBrowser(report, selection) {
+  if (selection) return selection;
+  const names = new Set();
+  function walk(suites) {
+    for (const suite of suites ?? []) {
+      for (const spec of suite.specs ?? []) {
+        for (const test of spec.tests ?? []) if (browsers.includes(test.projectName)) names.add(test.projectName);
+      }
+      walk(suite.suites);
+    }
+  }
+  if (Array.isArray(report?.suites)) walk(report.suites);
+  return names.size === 1 ? [...names][0] : 'all';
+}
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js'];
 
 export function resolveDashboardReportInputs(jsonPath = resolve(projectRoot, 'reports/json/results.json')) {
@@ -132,45 +166,71 @@ export function resolveDashboardReportInputs(jsonPath = resolve(projectRoot, 're
 }
 
 async function generate() {
+  const mode = process.env.REPORT_MODE ?? 'local';
+  const output = dashboardDestination(mode);
   const { reportPath, reportRoot } = resolveDashboardReportInputs(process.argv[2]);
   let report;
   try {
-    report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    if (regularFile(reportPath)) report = JSON.parse(readFileSync(reportPath, 'utf8'));
   } catch {
     console.warn('Playwright results are missing or unreadable.');
   }
 
-  const env = process.env.GITHUB_ACTIONS === 'true' ? process.env : {
-    ENV: 'qa', SELECTED_BROWSER: 'chromium', SELECTED_SUITE: 'all', ...process.env,
-  };
+  const env = { ENV: report?.config?.metadata?.environment ?? 'qa', SELECTED_SUITE: 'all', ...process.env };
+  env.SELECTED_BROWSER = selectBrowser(report, process.env.SELECTED_BROWSER);
   const summary = createSummary(report, env);
-  if (process.env.GITHUB_ACTIONS === 'true' && (
-    !['success', 'failure'].includes(env.TEST_OUTCOME) || summary.dataStatus === 'unavailable'
+  if (mode === 'public' && process.env.GITHUB_ACTIONS === 'true' && (
+    !['success', 'failure', 'cancelled', 'interrupted'].includes(env.TEST_OUTCOME) || summary.dataStatus === 'unavailable' || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || env.GITHUB_REPOSITORY !== 'QACortex/qa-cortex-playwright-starter'
     || !summary.runUrl || !summary.commit || !summary.environment || !summary.browser || !summary.suite
   )) {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');
   }
 
-  const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env, report) : new Map();
-  if (!reportRoot) console.warn('A standalone Playwright JSON file can provide dashboard statistics only.');
+  summary.mode = mode;
+  summary.runtime = [];
+  summary.artifacts = [];
+  summary.runtimeStatus = { state: 'not-generated', reason: 'No finalized runtime exports matched this execution.' };
+  summary.reportStatus = Object.fromEntries(['playwright', 'allure'].map(name => [
+    name, { state: reportRoot ? 'not-generated' : 'not-applicable', reason: reportRoot
+      ? 'No report index was found.' : 'A standalone JSON report supplies statistics only.' },
+  ]));
   const files = new Map(staticFiles.map(file => [file, readFileSync(resolve(source, file))]));
-  const unavailable = readFileSync(resolve(source, 'report-unavailable.html'), 'utf8');
-  for (const [name, title] of [['playwright', 'Playwright HTML Report'], ['allure', 'Allure Report']]) {
-    const report = reports.get(name);
-    summary.reports[name] = Boolean(report);
-    if (report) {
-      for (const [file, contents] of report) files.set(name + '/' + file, contents);
-    } else {
-      files.set(name + '/index.html', unavailable.replaceAll('{{REPORT}}', title));
+  if (mode === 'public') {
+    const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env, report,
+      (name, state, reason) => { summary.reportStatus[name] = { state, reason }; }) : new Map();
+    for (const [name, reportFiles] of reports) {
+      summary.reports[name] = true;
+      summary.reportStatus[name] = { state: 'available' };
+      for (const [file, bytes] of reportFiles) {
+        const path = name + '/' + file;
+        files.set(path, bytes);
+        if (file.endsWith('.pdf')) {
+          summary.artifacts.push({ path, name: basename(file), type: 'Approved invoice PDF', size: bytes.length });
+        }
+      }
     }
+    const unavailable = readFileSync(resolve(source, 'report-unavailable.html'), 'utf8');
+    for (const [name, title] of [['playwright', 'Playwright HTML Report'], ['allure', 'Allure Report']]) {
+      if (!summary.reports[name]) files.set(name + '/index.html', unavailable.replaceAll('{{REPORT}}', title));
+    }
+  } else {
+    collectPrivateReports(reportRoot, files, summary);
   }
+  await collectRuntimeData(resolve(projectRoot, 'runtime-data'), report, mode,
+    env.PUBLIC_DEMO_APPROVED === 'true' && summary.reportIntegrity, files, summary);
+  summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
+  if (mode !== 'public') resetPrivateOutput(output);
   files.set('data/execution-summary.json', JSON.stringify(summary, null, 2) + '\n');
 
   const reportDirectories = new Set([
     'allure/assets', 'allure/data', 'allure/data/attachments', 'allure/data/test-cases',
     'allure/history', 'allure/widgets', 'playwright/data',
   ]);
-  const directories = new Set(['assets', 'data', 'playwright', 'allure', ...reportDirectories]);
+  const directories = new Set(['assets', 'data', 'playwright', 'allure', 'runtime', ...reportDirectories]);
+  for (const name of files.keys()) {
+    const parts = name.split('/');
+    for (let i = 1; i < parts.length; i++) directories.add(parts.slice(0, i).join('/'));
+  }
   const staleFiles = [];
   const priorDirectories = [];
   function inspect(directory, prefix = '', final = false) {
@@ -181,7 +241,7 @@ async function generate() {
         inspect(path, relative + '/', final);
         if (!final && reportDirectories.has(relative)) priorDirectories.push(path);
       } else if (!entry.isFile() || lstatSync(path).nlink !== 1
-        || !(files.has(relative) || !final && isReportOutputFile(relative))) {
+        || !(files.has(relative) || !final && (isReportOutputFile(relative) || /^runtime\/(?:exports\.zip|TC-0[235]-(?:chromium|firefox|webkit)-repeat\d+-retry\d+-[a-f0-9]{24}\.json)$/.test(relative)))) {
         throw new Error('The site output contains an unexpected entry. Use a clean site directory.');
       } else if (!files.has(relative)) {
         staleFiles.push(path);
@@ -203,7 +263,7 @@ async function generate() {
     writeFileSync(destination, contents);
   }
   inspect(output, '', true);
-  console.log(`Generated dashboard (${summary.dataStatus}); public reports: ${[...reports.keys()].join(', ') || 'none'}.`);
+  console.log(`Generated ${mode} dashboard (${summary.dataStatus}) at ${output}.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await generate();

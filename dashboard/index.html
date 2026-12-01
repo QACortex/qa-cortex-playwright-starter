@@ -17,6 +17,7 @@
         <a href="#overview">Overview</a>
         <a href="#browsers">Browsers</a>
         <a href="#reports">Reports</a>
+        <a href="#runtime">Runtime data</a>
       </nav>
       <button type="button" id="theme" class="theme" aria-pressed="false">Light mode</button>
     </div>
@@ -25,7 +26,7 @@
     <section class="hero" aria-labelledby="title">
       <p class="subtitle">Automation Execution Dashboard</p>
       <h1 id="title">QA Cortex<br class="title-break"> Playwright Starter</h1>
-      <p class="hero-copy">The latest published results from the QA Cortex Shop automation suite.</p>
+      <p class="hero-copy">Browser automation results for the QA Cortex Shop and Test Automation Lab.</p>
     </section>
 
     <section class="panel overview" id="overview" aria-labelledby="overview-title">
@@ -34,6 +35,7 @@
         <span id="execution-status" class="status" data-state="unavailable" role="status">Unavailable</span>
       </div>
       <dl class="execution-grid">
+        <div><dt>Reporting mode</dt><dd id="report-mode">—</dd></div>
         <div><dt>Environment</dt><dd id="environment">—</dd></div>
         <div><dt>Browser selection</dt><dd id="browser">—</dd></div>
         <div><dt>Test suite</dt><dd id="suite">—</dd></div>
@@ -65,11 +67,11 @@
         <h2 id="browser-title">Cross-browser results</h2>
         <div class="panel browser-panel">
           <table aria-label="Browser execution results">
-            <thead><tr><th scope="col">Browser</th><th scope="col">Result</th><th scope="col">Time</th></tr></thead>
+            <thead><tr><th scope="col">Browser</th><th scope="col">Result</th><th scope="col">Time</th><th scope="col">Counts</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td></tr>
-              <tr><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td></tr>
-              <tr><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td></tr>
+              <tr><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td><td id="chromium-counts">—</td></tr>
+              <tr><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td><td id="firefox-counts">—</td></tr>
+              <tr><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td><td id="webkit-counts">—</td></tr>
             </tbody>
           </table>
         </div>
@@ -81,17 +83,51 @@
             <h3>Playwright HTML Report</h3>
             <p>Test outcomes, steps, and browser execution details.</p>
             <span id="playwright-unavailable" class="status" data-state="unavailable">Unavailable</span>
+            <p id="playwright-reason" class="hint" hidden></p>
             <a id="playwright-report" href="./playwright/" hidden>Open Playwright report <span aria-hidden="true">↗</span></a>
           </article>
           <article class="panel report-card">
             <h3>Allure Report</h3>
             <p>Test suites, execution summaries, and step breakdowns.</p>
             <span id="allure-unavailable" class="status" data-state="unavailable">Unavailable</span>
+            <p id="allure-reason" class="hint" hidden></p>
             <a id="allure-report" href="./allure/" hidden>Open Allure report <span aria-hidden="true">↗</span></a>
           </article>
         </div>
       </section>
     </div>
+    <section class="section" id="runtime" aria-labelledby="runtime-title">
+      <h2 id="runtime-title">Dynamic Runtime Data</h2>
+      <div class="panel exports">
+        <p id="runtime-status" role="status">Not generated</p>
+        <div id="runtime-controls" hidden>
+          <label>Browser <select id="filter-browser"><option value="">All</option></select></label>
+          <label>Test case <select id="filter-testId"><option value="">All</option></select></label>
+          <label>Attempt <select id="filter-attempt"><option value="">All</option></select></label>
+          <a id="runtime-zip" download hidden>Download all exports (ZIP)</a>
+        </div>
+        <div class="export-table" id="runtime-table" hidden>
+          <table>
+            <thead><tr><th scope="col">Test case</th><th scope="col">Browser and environment</th><th scope="col">Execution and attempt</th><th scope="col">Export</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="runtime-rows"></tbody>
+          </table>
+        </div>
+        <dialog id="json-dialog" aria-labelledby="json-title">
+          <h3 id="json-title">Runtime JSON</h3>
+          <pre id="json-content"></pre>
+          <button type="button" id="json-copy" disabled>Copy JSON</button>
+          <form method="dialog"><button>Close</button></form>
+          <p id="json-feedback" role="status"></p>
+        </dialog>
+      </div>
+    </section>
+    <section class="section" id="artifacts" aria-labelledby="artifacts-title">
+      <h2 id="artifacts-title">Execution artifacts</h2>
+      <div class="panel exports">
+        <p id="artifact-status" role="status">Not generated</p>
+        <ul id="artifact-list" hidden></ul>
+      </div>
+    </section>
     <section class="section quick-links" aria-labelledby="links-title">
       <h2 id="links-title">Quick links</h2>
       <ul>

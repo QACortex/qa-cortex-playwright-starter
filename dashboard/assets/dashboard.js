@@ -27,6 +27,10 @@ const labels = {
   passed: 'Passed', failed: 'Failed', flaky: 'Flaky', skipped: 'Skipped',
   'not-run': 'Not Run', unavailable: 'Unavailable', partial: 'Partial',
   all: 'All', chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit',
+  available: 'Available', 'not-generated': 'Not generated', 'not-applicable': 'Not applicable',
+  'blocked-policy': 'Blocked by reporting policy', 'failed-validation': 'Failed validation', interrupted: 'Interrupted',
+  local: 'Local', internal: 'Internal', public: 'Public',
+  sanity: 'Sanity', dev: 'Dev', uat: 'UAT', staging: 'Staging',
   smoke: 'Smoke', regression: 'Regression', e2e: 'End-to-end', qa: 'QA',
 };
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
@@ -54,6 +58,7 @@ function setStatus(id, value) {
 function render(summary) {
   if (!summary || summary.schemaVersion !== 1) throw new Error('Unexpected dashboard format.');
   setStatus('execution-status', summary.status);
+  text('report-mode', label(summary.mode));
   text('environment', label(summary.environment));
   text('browser', label(summary.browser));
   text('suite', label(summary.suite));
@@ -81,12 +86,18 @@ function render(summary) {
     const result = Array.isArray(summary.browsers) ? summary.browsers.find(browser => browser?.name === name) : null;
     setStatus(`${name}-status`, result?.status);
     text(`${name}-duration`, displayDuration(result?.durationSeconds));
+    text(`${name}-counts`, result?.counts && ['passed', 'failed', 'flaky', 'skipped'].map(key => `${label(key)} ${displayNumber(result.counts[key])}`).join(' · ') || '—');
   }
   for (const report of ['playwright', 'allure']) {
     const available = summary.reports?.[report] === true;
     byId(`${report}-report`).hidden = !available;
-    byId(`${report}-unavailable`).hidden = available;
+    const status = summary.reportStatus?.[report];
+    setStatus(`${report}-unavailable`, available ? 'available' : status?.state);
+    const reason = byId(`${report}-reason`);
+    reason.textContent = !available && status?.reason || '';
+    reason.hidden = !reason.textContent;
   }
+  renderDownloads(summary);
 }
 
 if (byId('execution-status')) {
@@ -97,4 +108,105 @@ if (byId('execution-status')) {
     })
     .then(render)
     .catch(() => text('data-note', 'No execution summary could be loaded.'));
+}
+
+function safeDownload(path) {
+  return typeof path === 'string' &&
+    /^(?:runtime|artifacts|playwright\/data|allure\/data\/attachments)\/[a-zA-Z0-9_./-]+$/.test(path) &&
+    path.split('/').every(segment => segment && segment !== '.' && segment !== '..');
+}
+
+function download(file, caption) {
+  const link = document.createElement('a');
+  link.href = './' + file.path;
+  link.download = file.name;
+  link.textContent = caption;
+  return link;
+}
+
+async function openJson(file) {
+  const copy = byId('json-copy');
+  copy.disabled = true;
+  text('json-title', file.name);
+  text('json-content', '');
+  text('json-feedback', 'Loading JSON…');
+  byId('json-dialog').showModal();
+  try {
+    const response = await fetch('./' + file.path);
+    if (!response.ok) throw new Error();
+    const source = await response.text();
+    if (byId('json-title').textContent !== file.name || !byId('json-dialog').open) return;
+    text('json-content', source);
+    text('json-feedback', '');
+    copy.disabled = false;
+  } catch {
+    if (byId('json-title').textContent === file.name) text('json-feedback', 'JSON is unavailable.');
+  }
+}
+
+function renderDownloads(summary) {
+  const status = summary.runtimeStatus;
+  const rows = (Array.isArray(summary.runtime) ? summary.runtime : [])
+    .filter(file => safeDownload(file?.path));
+  text('runtime-status', [label(status?.state), status?.reason,
+    status?.blocked ? 'Some exports were withheld by policy.' : ''].filter(Boolean).join(' '));
+  const zip = byId('runtime-zip');
+  if (rows.length && summary.runtimeZip === 'runtime/exports.zip') {
+    zip.href = './' + summary.runtimeZip;
+    zip.hidden = false;
+  }
+  byId('json-copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(byId('json-content').textContent);
+      text('json-feedback', 'JSON copied.');
+    } catch { text('json-feedback', 'Clipboard unavailable. Use Download JSON instead.'); }
+  };
+  byId('runtime-controls').hidden = !rows.length;
+  byId('runtime-table').hidden = !rows.length;
+  const filters = ['browser', 'testId', 'attempt'];
+  const value = (file, key) => key === 'attempt' ? 'Repeat ' + file.repeatIndex + ' / retry ' + file.retry : file[key];
+  function renderRows() {
+    const tbody = byId('runtime-rows');
+    tbody.replaceChildren();
+    for (const file of rows) {
+      if (filters.some(key => byId('filter-' + key).value && byId('filter-' + key).value !== value(file, key))) continue;
+      const row = tbody.insertRow();
+      const when = new Date(file.executedAt);
+      for (const cell of [file.title, label(file.browser) + ' / ' + label(file.environment),
+        file.runId + ' · ' + (Number.isFinite(when.getTime()) ? date.format(when) + ' UTC' : '—') + ' · ' + value(file, 'attempt'),
+        file.name + ' · ' + file.type + ' · ' + displayNumber(file.size) + ' bytes']) {
+        row.insertCell().textContent = cell;
+      }
+      const actions = row.insertCell();
+      const view = document.createElement('button');
+      view.type = 'button';
+      view.textContent = 'View JSON';
+      view.onclick = () => openJson(file);
+      actions.append(view, download(file, 'Download JSON'));
+    }
+    if (!tbody.rows.length) {
+      const empty = tbody.insertRow().insertCell();
+      empty.colSpan = 5;
+      empty.textContent = 'No exports match the selected filters.';
+    }
+  }
+  for (const key of filters) {
+    const select = byId('filter-' + key);
+    for (const entry of new Set(rows.map(file => value(file, key)))) {
+      select.add(new Option(key === 'browser' ? label(entry) : entry, entry));
+    }
+    select.onchange = renderRows;
+  }
+  if (rows.length) renderRows();
+
+  const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
+    .filter(file => safeDownload(file?.path));
+  text('artifact-status', label(summary.artifactStatus));
+  const list = byId('artifact-list');
+  list.hidden = !artifacts.length;
+  for (const file of artifacts) {
+    const item = document.createElement('li');
+    item.append(download(file, file.type + ' · ' + file.name + ' · ' + displayNumber(file.size) + ' bytes'));
+    list.append(item);
+  }
 }
