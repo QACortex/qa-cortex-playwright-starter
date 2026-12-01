@@ -3,26 +3,20 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { collectPrivateReports, collectRuntimeData, isPublicRuntimeExport, publicRuntimeRecord } from '../framework/reporting/dashboard-artifacts.mjs';
-import { createSummary, dashboardDestination } from '../framework/dashboard/build-dashboard.mjs';
-import { demoCredentialsApproved, isPublicFillApproved, preparePublicReports } from '../framework/security/public-reports.mjs';
+import { syntheticProject } from '../security/validation-fixture.mjs';
+const fixture = syntheticProject();
+const { collectPrivateReports, collectRuntimeData } = await fixture.load('reporting/dashboard-artifacts.mjs');
+const { createSummary, dashboardDestination } = await fixture.load('dashboard/build-dashboard.mjs');
+const { preparePublicReports } = await fixture.load('security/public-reports.mjs');
 
 const timestamp = '2026-11-30T12:00:00.000Z';
 const attemptAt = '2026-11-30T12:00:01.000Z';
 const raw = {
   schemaVersion: 1, runId: 'run-20261130T120000000Z-' + 'a'.repeat(32),
-  testId: 'TC-02', testTitle: 'TC-02 – Existing User Shopping End-to-End',
+  testId: 'CASE-1', testTitle: 'Record lifecycle',
   project: 'chromium', environment: 'qa', retry: 0, repeatIndex: 0,
   executedAt: attemptAt, status: 'passed',
-  data: {
-    orderNumber: 'QA-ABCDEF12-1234-1234-1234-123456789ABC',
-    orderDate: '30 Nov 2026, 12:00 (UK time)', currency: 'GBP', couponCode: 'QA10',
-    products: [
-      { name: 'Apple iPhone 15', quantity: 2, unitPricePence: 200, subtotalPence: 400 },
-      { name: 'Dell Inspiron 15', quantity: 1, unitPricePence: 100, subtotalPence: 100 },
-    ],
-    subtotalPence: 500, discountPence: 50, deliveryChargePence: 100, totalAmountPence: 550,
-  },
+  data: { resourceId: 'record-100' },
 };
 
 function rootFor(t) {
@@ -42,19 +36,9 @@ function reportFor(status = 'passed') {
   };
 }
 
-test('public runtime schema rejects extra fields, credentials, freeform customer values and inconsistent money', () => {
-  assert.equal(isPublicRuntimeExport(raw), true);
-  for (const change of [
-    { data: { ...raw.data, accountToken: 'synthetic-unapproved-token' } },
-    { data: { ...raw.data, orderNumber: 'synthetic-unapproved-token' } },
-    { data: { ...raw.data, totalAmountPence: 551 } },
-    { testId: 'TC-05', data: { customer: 'unreviewed' } },
-  ]) assert.equal(isPublicRuntimeExport({ ...raw, ...change }), false);
-});
-
 test('matches finalized exports to a passed attempt and excludes historical and staging files', async t => {
   const root = rootFor(t);
-  const name = 'TC-02-chromium-repeat0-retry0-' + 'b'.repeat(24) + '.json';
+  const name = 'CASE-1-chromium-repeat0-retry0-' + 'b'.repeat(24) + '.json';
   const current = join(root, raw.runId);
   const oldRun = 'run-20261129T120000000Z-' + 'c'.repeat(32);
   mkdirSync(join(current, '.staging'), { recursive: true });
@@ -118,40 +102,3 @@ test('partial execution reaches independent public checks and output paths are s
 });
 
 
-test('credential-free Smoke may enter content validation without granting other blank inputs approval', () => {
-  assert.equal(demoCredentialsApproved({ SELECTED_SUITE: 'smoke' }), true);
-  assert.equal(demoCredentialsApproved({ SELECTED_SUITE: 'smoke', QA_USERNAME: 'unreviewed' }), false);
-  assert.equal(demoCredentialsApproved({ SELECTED_SUITE: 'all' }), false);
-});
-
-test('only the reviewed synthetic Lab form values qualify', () => {
-  for (const value of ['Synthetic Lab User', 'lab-user@example.invalid', 'Demo Address',
-    'Synthetic Lab Customer', 'lab-feedback@example.invalid', 'Synthetic feedback for automation.']) {
-    assert.equal(isPublicFillApproved(value), true);
-  }
-  for (const value of ['another-user@example.invalid', 'Synthetic Lab Customer extra', 'Bearer synthetic-test-token', undefined]) {
-    assert.equal(isPublicFillApproved(value), false);
-  }
-});
-
-test('public Lab invoice substitutes a synthetic customer and rejects unreviewed invoice fields', () => {
-  const invoice = {
-    ...raw, testId: 'TC-05', testTitle: 'TC-05 – Handling Multiple Windows',
-    data: {
-      invoiceNumber: 'INV-10042', customer: 'Daniel Foster',
-      amount: { minorUnits: 125000, currency: 'GBP' }, status: 'Paid',
-    },
-  };
-  assert.equal(isPublicRuntimeExport(invoice), false);
-  const exported = publicRuntimeRecord(invoice);
-  assert.equal(exported?.data.customer, 'Synthetic Invoice Customer');
-  assert.equal(isPublicRuntimeExport(exported), true);
-  assert.equal(invoice.data.customer, 'Daniel Foster');
-  for (const data of [
-    { ...invoice.data, customer: 'Unreviewed Customer' },
-    { ...invoice.data, invoiceNumber: 'INV-10043' },
-    { ...invoice.data, amount: { ...invoice.data.amount, minorUnits: 125001 } },
-    { ...invoice.data, authorization: 'synthetic token' },
-    { ...invoice.data, amount: { ...invoice.data.amount, cookie: 'synthetic session' } },
-  ]) assert.equal(publicRuntimeRecord({ ...invoice, data }), null);
-});

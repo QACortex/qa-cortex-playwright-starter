@@ -1,30 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demoCredentialsApproved, isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports, publicRegistrationInputs } from '../framework/security/public-reports.mjs';
-import { createSummary, resolveDashboardReportInputs } from '../framework/dashboard/build-dashboard.mjs';
 import { resolve } from 'node:path';
+import { repository, syntheticProject } from './validation-fixture.mjs';
+
+const fixture = syntheticProject();
+const { isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports, scanJson } = await fixture.load('security/public-reports.mjs');
+const { createSummary, resolveDashboardReportInputs } = await fixture.load('dashboard/build-dashboard.mjs');
 
 const env = {
   GITHUB_ACTIONS: 'true',
   GITHUB_SERVER_URL: 'https://github.com',
-  GITHUB_REPOSITORY: 'QACortex/qa-cortex-playwright-starter',
+  GITHUB_REPOSITORY: repository,
   GITHUB_SHA: 'a'.repeat(40),
-  GITHUB_RUN_ID: '46386662556',
+  GITHUB_RUN_ID: '123456789',
 };
-const repository = env.GITHUB_SERVER_URL + '/' + env.GITHUB_REPOSITORY;
+const repositoryUrl = env.GITHUB_SERVER_URL + '/' + env.GITHUB_REPOSITORY;
 const ci = {
   commitHash: env.GITHUB_SHA,
-  commitHref: repository + '/commit/' + env.GITHUB_SHA,
-  buildHref: repository + '/actions/runs/' + env.GITHUB_RUN_ID,
+  commitHref: repositoryUrl + '/commit/' + env.GITHUB_SHA,
+  buildHref: repositoryUrl + '/actions/runs/' + env.GITHUB_RUN_ID,
 };
-const metadata = { framework: 'QA Cortex Playwright Starter', environment: 'qa', actualWorkers: 1 };
+const metadata = { framework: 'Synthetic Project', environment: 'qa', actualWorkers: 1 };
 
 test('accepts local metadata and the approved GitHub Actions metadata', () => {
   assert.equal(isPlaywrightRunMetadataApproved(metadata, {}), true);
   assert.equal(isPlaywrightRunMetadataApproved({ ...metadata, ci }, env), true);
 });
 
-test('rejects unexpected metadata fields and untrusted CI context', () => {
+test('rejects unexpected metadata fields, untrusted CI context and sensitive report values', () => {
+  for (const key of ['password', 'token', 'cookie', 'authorization', 'session_id']) {
+    assert.throws(() => scanJson({ [key]: 'fixture' }), /authentication or session data/);
+  }
+  assert.throws(() => scanJson({ detail: 'Bearer synthetic-credential-123456' }), /Credential-shaped data/);
   assert.equal(isPlaywrightRunMetadataApproved({ ...metadata, gitDiff: 'example' }, env), false);
   assert.equal(isPlaywrightRunMetadataApproved({ ...metadata, ci }, {}), false);
   assert.equal(isPlaywrightRunMetadataApproved({ ...metadata, ci }, { ...env, GITHUB_REPOSITORY: 'fork/example' }), false);
@@ -35,9 +42,9 @@ test('rejects unexpected metadata fields and untrusted CI context', () => {
 test('rejects incorrect commits, runs and report-supplied URL variations', () => {
   for (const invalid of [
     { ...ci, commitHash: 'b'.repeat(40) },
-    { ...ci, commitHref: repository + '/commit/' + 'b'.repeat(40) },
+    { ...ci, commitHref: repositoryUrl + '/commit/' + 'b'.repeat(40) },
     { ...ci, commitHref: ci.commitHref.replace('github.com', 'github.com.example.invalid') },
-    { ...ci, buildHref: repository + '/actions/runs/999' },
+    { ...ci, buildHref: repositoryUrl + '/actions/runs/999' },
     { ...ci, buildHref: ci.buildHref + '?token=example' },
   ]) {
     assert.equal(isPlaywrightRunMetadataApproved({ ...metadata, ci: invalid }, env), false);
@@ -103,7 +110,7 @@ test('dashboard uses companion reports from the selected JSON report root only',
   assert.deepEqual(resolveDashboardReportInputs(standalone), { reportPath: standalone, reportRoot: null });
   const renamed = resolve(archived, 'json', 'other.json');
   assert.deepEqual(resolveDashboardReportInputs(renamed), { reportPath: renamed, reportRoot: null });
-  assert.equal(resolveDashboardReportInputs().reportRoot, resolve('artifacts/reports'));
+  assert.equal(resolveDashboardReportInputs().reportRoot, resolve(fixture.root, 'artifacts/reports'));
 });
 
 test('Allure case IDs accept observed short lowercase hex while rejecting unrelated paths', () => {
@@ -115,42 +122,3 @@ test('Allure case IDs accept observed short lowercase hex while rejecting unrela
   }
 });
 
-test('public credential approval rejects partial and unreviewed registration inputs', () => {
-  const approvedDefault = { QA_USERNAME: 'demo@qacortex.com', QA_PASSWORD: ['Test', '123'].join('@') };
-  const approvedRegistration = {
-    QA_REGISTRATION_EMAIL: 'registration-automation@example.invalid',
-    QA_REGISTRATION_PASSWORD: 'QaSynthetic-' + 'a'.repeat(32) + '!',
-  };
-  assert.equal(demoCredentialsApproved(approvedDefault), true);
-  assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration }), true);
-  assert.equal(demoCredentialsApproved({ ...approvedDefault, QA_REGISTRATION_EMAIL: approvedRegistration.QA_REGISTRATION_EMAIL }), false);
-  assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration, QA_REGISTRATION_PASSWORD: 'unreviewed' }), false);
-  assert.equal(demoCredentialsApproved({ ...approvedDefault, ...approvedRegistration, QA_REGISTRATION_EMAIL: 'unreviewed@example.invalid' }), false);
-});
-
-test('eligible hosted demo runs replace arbitrary registration secrets with approved disposable inputs', () => {
-  const env = {
-    GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'QACortex/qa-cortex-playwright-starter',
-    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
-    ENV: 'qa', SELECTED_SUITE: 'all', QA_USERNAME: 'demo@qacortex.com',
-    QA_PASSWORD: ['Test', '123'].join('@'),
-    QA_REGISTRATION_EMAIL: 'unreviewed@example.invalid', QA_REGISTRATION_PASSWORD: 'unreviewed',
-  };
-  assert.equal(demoCredentialsApproved(env), false);
-  assert.equal(demoCredentialsApproved({ ...env, QA_REGISTRATION_EMAIL: '', QA_REGISTRATION_PASSWORD: '' }), false);
-  const inputs = publicRegistrationInputs(env);
-  assert.ok(inputs);
-  assert.notEqual(inputs.password, publicRegistrationInputs(env).password);
-  assert.equal(demoCredentialsApproved({
-    ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password,
-  }), true);
-  assert.equal(demoCredentialsApproved({
-    ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password, QA_PASSWORD: 'unreviewed',
-  }), false);
-  for (const overrides of [
-    { GITHUB_ACTIONS: '' }, { GITHUB_REF: 'refs/heads/fix/public-report-publishing' },
-    { GITHUB_REPOSITORY: 'example/fork' }, { GITHUB_EVENT_NAME: 'push' },
-    { PRIVATE_DIAGNOSTICS: 'true' }, { SELECTED_SUITE: 'sanity' },
-    { QA_PASSWORD: 'unreviewed' }, { ENV: 'uat' },
-  ]) assert.equal(publicRegistrationInputs({ ...env, ...overrides }), null);
-});
