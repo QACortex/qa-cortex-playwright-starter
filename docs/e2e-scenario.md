@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-[shopping-e2e.spec.ts](../tests/shop/shopping-e2e.spec.ts) contains TC-02 for the existing user and TC-03 for a newly registered user. Both call the shared shopping workflow in separate Playwright contexts. All nine shopping stages share only test-local values. Batch 1 runs both cases on Chromium.
+[shopping-e2e.spec.ts](../automation/tests/shop/shopping-e2e.spec.ts) contains TC-02 for the existing user and TC-03 for a newly registered user. Both call the shared shopping workflow in separate Playwright contexts. All nine shopping stages share only test-local values. Batch 1 runs both cases on Chromium.
 
 | Stage | Actions and checks |
 | --- | --- |
@@ -19,6 +19,6 @@
 The test derives totals in integer pence from catalogue prices and fixture quantities, discount rate, and delivery charges. Confirmation and My Orders both use `orders.html`. Confirmation has an `order` query parameter, and the listing has a My Orders heading without that parameter. Each run finds its own order and saves its own invoice. No storage or inventory resets are part of the suite.
 
 ```powershell
-npx playwright test tests/shop/shopping-e2e.spec.ts
-npx playwright test tests/shop/shopping-e2e.spec.ts --project=chromium --headed
+npx playwright test automation/tests/shop/shopping-e2e.spec.ts
+npx playwright test automation/tests/shop/shopping-e2e.spec.ts --project=chromium --headed
 ```

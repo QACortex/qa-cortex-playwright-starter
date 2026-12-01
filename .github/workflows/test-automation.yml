@@ -1,0 +1,328 @@
+name: QA Cortex Test Automation
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        required: true
+        default: qa
+        options: [qa]
+      suite:
+        description: Test suite
+        type: choice
+        required: true
+        default: all
+        options: [smoke, sanity, regression, all]
+      private_diagnostics:
+        description: Upload raw diagnostic artifacts in a private repository
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  automation:
+    name: Playwright automation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      pages_artifact: ${{ steps.upload_pages.outputs.artifact_id }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      ENV: ${{ inputs.environment }}
+      SELECTED_BROWSER: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && 'all' || 'chromium' }}
+      SELECTED_SUITE: ${{ inputs.suite }}
+      PRIVATE_DIAGNOSTICS: ${{ inputs.private_diagnostics && github.event.repository.private == true && github.event.repository.visibility == 'private' && 'true' || 'false' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '26.13.1'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Check public publication target
+        id: publication
+        run: |
+          eligible="$(node --input-type=module -e "import project from './framework/configuration/project.cjs'; import { publicationPolicy } from './framework/security/publication-policy.mjs'; console.log(Boolean(publicationPolicy) && project.isHostedPublication(process.env))")"
+          printf 'eligible=%s\n' "$eligible" >> "$GITHUB_OUTPUT"
+
+      - name: Validate TypeScript
+        run: npx --no-install tsc --noEmit
+
+      - name: Install browsers and system dependencies
+        run: |
+          if [[ "$SELECTED_BROWSER" == "all" ]]; then
+            npx --no-install playwright install --with-deps chromium firefox webkit
+          else
+            npx --no-install playwright install --with-deps chromium
+          fi
+
+      - name: Execute Playwright automation
+        id: tests
+        env:
+          QA_USERNAME: ${{ inputs.suite != 'smoke' && secrets.QA_USERNAME || '' }}
+          QA_PASSWORD: ${{ inputs.suite != 'smoke' && secrets.QA_PASSWORD || '' }}
+          QA_REGISTRATION_EMAIL: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_EMAIL || '' }}
+          QA_REGISTRATION_PASSWORD: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_PASSWORD || '' }}
+          QA_CI_RUNTIME_DIAGNOSTICS: '1'
+        run: |
+          case "$ENV:$SELECTED_SUITE" in
+            qa:smoke|qa:sanity|qa:regression|qa:all) ;;
+            *) echo "::error::Unsupported environment or suite."; exit 1 ;;
+          esac
+
+          # Keep the test exit code and record a fallback duration for interrupted runs.
+          SECONDS=0
+          trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
+          # Detailed output can include credential fills, browser state and customer data.
+          # Capture disposable registration inputs without echoing them to the job log.
+          set +x
+          registration="$(node --input-type=module -e "import { publicRegistrationInputs } from './framework/security/public-reports.mjs'; const inputs = publicRegistrationInputs(process.env); if (inputs) console.log(inputs.email + ' ' + inputs.password)")"
+          if [[ -n "$registration" ]]; then
+            read -r QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD <<< "$registration"
+            export QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD
+            unset registration
+          fi
+          approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './framework/security/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
+          printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
+          npm run reports:clean
+          if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
+            npm run "test:$SELECTED_SUITE"
+          elif ! npm run "test:$SELECTED_SUITE" >/dev/null 2>&1; then
+            echo "::error::Playwright execution failed. See the run summary for allowlisted diagnostics."
+            exit 1
+          fi
+
+      - name: Generate Allure HTML report
+        if: ${{ !cancelled() && hashFiles('artifacts/allure-results/*-result.json') != '' }}
+        run: |
+          if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
+            npm run report:allure:generate
+          elif ! npm run report:allure:generate >/dev/null 2>&1; then
+            echo "::error::Allure report generation failed. Reproduce locally for detailed diagnostics."
+            exit 1
+          fi
+
+      - name: Build internal dashboard
+        id: internal_dashboard
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        env:
+          REPORT_MODE: internal
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: node framework/dashboard/build-dashboard.mjs
+
+      - name: Upload internal dashboard
+        id: internal_dashboard_artifact
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' && steps.internal_dashboard.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: internal-dashboard-${{ github.run_attempt }}
+          path: artifacts/dashboard/internal/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Playwright HTML report
+        id: playwright_html
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-html-${{ github.run_attempt }}
+          path: artifacts/reports/playwright/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Allure HTML report
+        id: allure_html
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: allure-html-${{ github.run_attempt }}
+          path: artifacts/reports/allure/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Allure raw results
+        id: allure_raw
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: allure-raw-results-${{ github.run_attempt }}
+          path: artifacts/allure-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload JUnit and JSON reports
+        id: machine_reports
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: junit-and-json-${{ github.run_attempt }}
+          path: |
+            artifacts/reports/junit/results.xml
+            artifacts/reports/json/results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload test execution artifacts
+        id: test_artifacts
+        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-test-artifacts-${{ github.run_attempt }}
+          path: artifacts/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publish execution summary
+        if: ${{ always() }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          TEST_DURATION_SECONDS: ${{ steps.tests.outputs.duration_seconds }}
+          PLAYWRIGHT_HTML_URL: ${{ steps.playwright_html.outputs.artifact-url }}
+          ALLURE_HTML_URL: ${{ steps.allure_html.outputs.artifact-url }}
+          ALLURE_RAW_URL: ${{ steps.allure_raw.outputs.artifact-url }}
+          MACHINE_REPORTS_URL: ${{ steps.machine_reports.outputs.artifact-url }}
+          INTERNAL_DASHBOARD_URL: ${{ steps.internal_dashboard_artifact.outputs.artifact-url }}
+          TEST_ARTIFACTS_URL: ${{ steps.test_artifacts.outputs.artifact-url }}
+        run: |
+          node <<'NODE'
+          const { appendFileSync, readFileSync } = require('node:fs');
+          const env = process.env;
+
+          let stats;
+          try {
+            const report = JSON.parse(readFileSync('artifacts/reports/json/results.json', 'utf8'));
+            const counts = ['expected', 'unexpected', 'flaky', 'skipped'];
+            if (counts.every(key => Number.isSafeInteger(report.stats?.[key]) && report.stats[key] >= 0)) {
+              stats = report.stats;
+            }
+          } catch {
+            // An earlier setup failure or interrupted run can leave no readable report.
+          }
+
+          const fallback = env.TEST_DURATION_SECONDS;
+          const duration = Number.isFinite(stats?.duration) && stats.duration >= 0
+            ? `${(stats.duration / 1000).toFixed(1)} s (Playwright)`
+            : /^\d+$/.test(fallback ?? '') ? `${fallback} s (test step)` : 'Unavailable';
+
+          const lines = [
+            '## QA Cortex Test Automation',
+            '',
+            '| Selection or result | Value |',
+            '| --- | --- |',
+            `| Environment | ${env.ENV} |`,
+            `| Browser | ${env.SELECTED_BROWSER} |`,
+            `| Test suite | ${env.SELECTED_SUITE} |`,
+            `| Job status | ${env.JOB_STATUS} |`,
+            `| Test execution | ${env.TEST_OUTCOME || 'not run'} |`,
+            `| Execution duration | ${duration} |`,
+            `| Passed | ${stats?.expected ?? 'Unavailable'} |`,
+            `| Failed | ${stats?.unexpected ?? 'Unavailable'} |`,
+            `| Flaky | ${stats?.flaky ?? 'Unavailable'} |`,
+            `| Skipped | ${stats?.skipped ?? 'Unavailable'} |`,
+            '',
+            '### Available report artifacts',
+            '',
+          ];
+
+          const artifacts = [
+            ['Playwright HTML report', env.PLAYWRIGHT_HTML_URL],
+            ['Allure HTML report', env.ALLURE_HTML_URL],
+            ['Allure raw results', env.ALLURE_RAW_URL],
+            ['JUnit and JSON reports', env.MACHINE_REPORTS_URL],
+            ['Test execution artifacts', env.TEST_ARTIFACTS_URL],
+            ['Internal dashboard', env.INTERNAL_DASHBOARD_URL],
+          ].filter(([, url]) => url);
+
+          if (artifacts.length === 0) {
+            lines.push('No raw diagnostic artifacts were uploaded. Raw uploads require an explicit opt-in in a private repository.');
+          } else {
+            for (const [label, url] of artifacts) lines.push(`- [${label}](${url})`);
+            lines.push('', 'Artifact retention is 14 days.');
+          }
+
+          appendFileSync(env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          NODE
+          node framework/reporting/ci-diagnostics.mjs
+
+      - name: Build public dashboard
+        if: ${{ !cancelled() && steps.publication.outputs.eligible == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        id: public_dashboard
+        env:
+          REPORT_MODE: public
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          PUBLIC_DEMO_APPROVED: ${{ steps.tests.outputs.demo_report_approved }}
+        run: node framework/dashboard/build-dashboard.mjs
+
+      - name: Upload public Pages artifact
+        if: ${{ !cancelled() && steps.public_dashboard.outcome == 'success' }}
+        id: upload_pages
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: artifacts/dashboard/public
+
+  deploy_pages:
+    name: Deploy public dashboard
+    needs: automation
+    if: ${{ !cancelled() && github.repository == 'QACortex/qa-cortex-playwright-starter' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.automation.outputs.pages_artifact != '' }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: qa-cortex-pages
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check this is the latest main dispatch
+        id: freshness
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Check while holding the deployment lock. Queued runs are not guaranteed to start in order.
+          latest="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/test-automation.yml/runs" \
+            -f branch=main -f event=workflow_dispatch -F per_page=1 \
+            --jq '.workflow_runs[0] | select(. != null) | [.id, .run_attempt] | @tsv')"
+          if [[ -z "$latest" ]]; then
+            echo "::error::Could not verify the latest main dispatch."
+            exit 1
+          fi
+          if [[ "$latest" != "$GITHUB_RUN_ID"$'\t'"$GITHUB_RUN_ATTEMPT" ]]; then
+            echo "A newer main dispatch or attempt superseded this deployment."
+            exit 0
+          fi
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to GitHub Pages
+        if: ${{ steps.freshness.outputs.deploy == 'true' }}
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

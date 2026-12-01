@@ -8,9 +8,9 @@ The project separates browser configuration, credentials, and scenario inputs. Q
 | --- | --- |
 | [Environment map](../config/environments.json) | Base URLs for `dev`, `qa`, `uat`, `staging`, and `prod`. Each profile maps the Shop and Lab base URLs separately. |
 | [.env.example](../.env.example) | Credential keys with blank values and a QA default. Copy to an ignored local `.env` and fill in the QA keys. |
-| [shopping.json](../test-data/shop/shopping.json) | Demo customer and shipping data, product selection and quantities, coupon rate, delivery methods and charges, simulated payment inputs, and expected statuses. |
-| [Lab fixtures](../test-data/lab/) | Form fields and independently verified alert expectations. |
-| [Shopping spec](../tests/shop/shopping-e2e.spec.ts) | Runtime prices, computed pence totals, generated expiry, order ID, order date, and invoice path. |
+| [shopping.json](../automation/test-data/shop/shopping.json) | Demo customer and shipping data, product selection and quantities, coupon rate, delivery methods and charges, simulated payment inputs, and expected statuses. |
+| [Lab fixtures](../automation/test-data/lab/) | Form fields and independently verified alert expectations. |
+| [Shopping spec](../automation/tests/shop/shopping-e2e.spec.ts) | Runtime prices, computed pence totals, generated expiry, order ID, order date, and invoice path. |
 
 ## Environment and credentials
 
@@ -31,11 +31,11 @@ The production guard is a configuration check. Production access controls belong
 The TypeScript configuration enables `resolveJsonModule` and `esModuleInterop`. The package is CommonJS with NodeNext module resolution. The test imports fixture data directly:
 
 ```ts
-import shoppingData from '../../test-data/shop/shopping.json';
+import shoppingData from '../../automation/test-data/shop/shopping.json';
 ```
 
 Page objects receive values as method parameters. Prices come from the catalogue's current selling-price elements, then the test converts them to integer pence before calculating subtotals and rounding the coupon discount. It builds the expiry month and year at runtime and reuses the captured ID and display date between confirmation, invoice, and history. Keep the fixture file limited to demo inputs and stable expectations. Store phone numbers, postcodes, card numbers, and CVV values as strings. Use the sample payment data only in the QA Cortex simulator.
 
 ## Runtime output data
 
-Runtime exports record approved outputs produced during execution, such as order numbers, transaction references, financial values, booking references, and API resource identifiers. They live under the ignored repository-root `runtime-data/` directory and leave static fixtures under `test-data/` intact. See [Runtime data export](runtime-data-export.md) for the export and read APIs.
+Runtime exports record approved outputs produced during execution, such as order numbers, transaction references, financial values, booking references, and API resource identifiers. They live under the ignored repository-root `artifacts/runtime-exports/` directory and leave static fixtures under `test-data/` intact. See [Runtime data export](runtime-data-export.md) for the export and read APIs.

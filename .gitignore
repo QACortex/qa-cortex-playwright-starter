@@ -48,3 +48,6 @@ node_modules/
 
 # Generated GitHub Pages dashboard
 /site/
+
+# Framework execution output
+/artifacts/

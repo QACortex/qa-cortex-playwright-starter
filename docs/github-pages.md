@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-The public dashboard and validated interactive reports are generated from a fixed set of dashboard files in [dashboard/](../dashboard/) and an allowlisted summary built from the Playwright JSON report. It uses HTML, CSS, and vanilla JavaScript. The browser renders the summary as text, uses project-relative paths, and stores the selected light or dark theme locally.
+The public dashboard and validated interactive reports are generated from a fixed set of dashboard files in [framework/dashboard/](../framework/dashboard/) and an allowlisted summary built from the Playwright JSON report. It uses HTML, CSS, and vanilla JavaScript. The browser renders the summary as text, uses project-relative paths, and stores the selected light or dark theme locally.
 
 ## Public destinations
 
@@ -23,15 +23,15 @@ Use files from one Playwright execution with JSON and HTML reporting enabled. Ge
 ```powershell
 npm run report:allure:generate
 $env:REPORT_MODE = 'public'
-node scripts/build-dashboard.mjs
-node scripts/preview-dashboard.mjs
+node framework/dashboard/build-dashboard.mjs
+node framework/dashboard/preview-dashboard.mjs
 ```
 
-Open [the local dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/). The Node.js preview serves the generated files under the GitHub Pages project path. Pass a JSON file path as the first argument to `build-dashboard.mjs` to preview another run. With an archived `<report-root>/json/results.json`, the builder validates companion reports from `<report-root>/html/` and `<report-root>/allure-report/`. A standalone JSON file outside that layout supplies statistics only. Keep the files from one fresh execution together. Reports on disk still have to pass the existing run and publication checks. For a single-browser report, set `SELECTED_BROWSER` to that browser before building. Local builds infer the browser selection from Playwright JSON and use QA and All as fallbacks. Press Ctrl+C to stop the server.
+Open [the local dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/). The Node.js preview serves the generated files under the GitHub Pages project path. Pass a JSON file path as the first argument to `build-dashboard.mjs` to preview another run. With an archived `<report-root>/json/results.json`, the builder validates companion reports from `<report-root>/playwright/` and `<report-root>/allure/`. Legacy archives with `html/` and `allure-report/` also work. A standalone JSON file outside that layout supplies statistics only. Keep the files from one fresh execution together. Reports on disk still have to pass the existing run and publication checks. For a single-browser report, set `SELECTED_BROWSER` to that browser before building. Local builds infer the browser selection from Playwright JSON and use QA and All as fallbacks. Press Ctrl+C to stop the server.
 
 ## Data and safety
 
-The generator creates the dashboard and an allowlisted summary in the ignored `site/` directory. It can also include validated interactive reports under `playwright/` and `allure/`. Raw Playwright JSON, JUnit, raw Allure results, and diagnostic directories are excluded. The generator removes stale recognized files from previous public exports, refuses unexpected output entries, and leaves local reports and workflow artifacts intact.
+The generator creates the dashboard and an allowlisted summary in the ignored `artifacts/dashboard/public/` directory. It can also include validated interactive reports under `playwright/` and `allure/`. Raw Playwright JSON, JUnit, raw Allure results, and diagnostic directories are excluded. The generator removes stale recognized files from previous public exports, refuses unexpected output entries, and leaves local reports and workflow artifacts intact.
 
 One Playwright test entry per browser project is one logical test, irrespective of retry count. Pass rate is `passed / (passed + failed + flaky)`. Skipped tests are excluded, and an empty denominator displays as unavailable. Browser time is the sum of that browser's reported attempt durations. Overall time is Playwright's elapsed duration. A selected browser with no usable result is unavailable. An unselected browser is **Not Run**. An unreconciled report with usable outcomes is marked partial, with counts reflecting only those outcomes. A failed test step is shown as failed even if it produced partial data. An unreadable or missing report renders an unavailable local preview and blocks hosted publication.
 
@@ -47,7 +47,7 @@ The validator rejects unknown reporter assets, non-demo fill values, unexpected 
 
 ## Deployment and freshness
 
-The existing [manual workflow](../.github/workflows/automation.yml) generates reports for test execution. Raw diagnostic uploads require an explicit opt-in in a private repository. Runtime JSON and staging files stay outside both artifact and Pages upload paths. Only manual runs on `main` in `QACortex/qa-cortex-playwright-starter` can build and upload the public Pages artifact. A failed test can still produce a publishable summary, and the original test step preserves its failure outcome.
+The existing [manual workflow](../.github/workflows/test-automation.yml) generates reports for test execution. Raw diagnostic uploads require an explicit opt-in in a private repository. Raw runtime files and staging stay outside upload paths. Validated, finalized copies can appear in the public dashboard. Only manual runs on `main` in the trusted repository configured in `config/project.json` can build and upload the public Pages artifact. A failed test can still produce a publishable summary, and the original test step preserves its failure outcome.
 
 A separate deployment job uses the `github-pages` environment. It serializes deployments and checks GitHub's latest manual `main` run and attempt while holding the deployment lock. An older run or attempt skips deployment. A newer dispatch supersedes older pending work even if the newer run later fails setup, in which case the existing published dashboard stays in place. Rerun all jobs if a new deployment attempt needs a fresh Pages artifact.
 
@@ -57,10 +57,10 @@ The workflow defaults to `contents: read`. Only the deployment job gets `pages: 
 
 - Confirm **Settings → Pages → Source** is **GitHub Actions** and restrict the `github-pages` environment to `main` if it is not already restricted. Existing approval rules may require an authorized reviewer.
 - If deployment is skipped, check that the run was manual, started from `main` in the canonical repository, produced a valid summary, and was still the latest run attempt when the freshness check ran.
-- If artifact preparation reports an unexpected site entry, move that entry outside `site/` and rebuild. The generator preserves unknown files and fails closed.
+- If artifact preparation reports an unexpected site entry, move that entry outside `artifacts/dashboard/public/` and rebuild. The generator preserves unknown files and fails closed.
 - If deployment fails, inspect the artifact upload, freshness check, and deployment step logs. A freshness API error blocks deployment.
 - If a card is unavailable, check the Build public dashboard warning for the reason. A hosted pass alone does not approve an export. Build from matching JSON, Playwright HTML, and Allure HTML output from a fresh passing demo execution.
 
 Hosted deployment of the expanded publication policy is pending. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
-The default local build writes to `reports/dashboard-local/`. Internal output is a separate restricted artifact. The public bundle can also contain approved synthetic Shop order and Lab invoice exports. Missing or rejected reports leave dashboard counts available and display a non-sensitive reason.
+The default local build writes to `artifacts/dashboard/local/`. Internal output is a separate restricted artifact. The public bundle can also contain approved synthetic Shop order and Lab invoice exports. Missing or rejected reports leave dashboard counts available and display a non-sensitive reason.

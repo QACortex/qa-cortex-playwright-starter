@@ -21,7 +21,7 @@ Inspect a failing run in headed mode, open the [report](reporting.md), or use `-
 
 ## Allure generation fails or results look stale
 
-Check `java -version` and `npx allure --version`. Ensure the Java executable is on `PATH` or that `JAVA_HOME` names its installation directory. Verify raw results exist under `reports/allure-results` before running `npm run report:allure:generate`. Use a fresh run for a clean set of results. See [reporting commands and retention](reporting.md).
+Check `java -version` and `npx allure --version`. Ensure the Java executable is on `PATH` or that `JAVA_HOME` names its installation directory. Verify raw results exist under `artifacts/allure-results` before running `npm run report:allure:generate`. Use a fresh run for a clean set of results. See [reporting commands and retention](reporting.md).
 
 ## GitHub Actions run or artifacts are missing
 

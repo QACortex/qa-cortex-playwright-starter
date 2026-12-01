@@ -8,7 +8,7 @@ This reference follows the installed Playwright 1.65.1 and the 22 sections in [p
 
 ### Test Discovery Configuration
 
-Playwright scans `./tests` recursively, using a path relative to `playwright.config.ts`. The current scenario is [shopping-e2e.spec.ts](../tests/shop/shopping-e2e.spec.ts). New specs can use either `.spec.ts` or `.test.ts`. A helper without either suffix can be imported by tests and stays outside discovery.
+Playwright scans `./tests` recursively, using a path relative to `playwright.config.ts`. The current scenario is [shopping-e2e.spec.ts](../automation/tests/shop/shopping-e2e.spec.ts). New specs can use either `.spec.ts` or `.test.ts`. A helper without either suffix can be imported by tests and stays outside discovery.
 
 `testMatch` includes files and the optional `testIgnore` excludes them. Each accepts a glob string, a regular expression, or an array containing either. Uncomment `testIgnore` in the config to exclude tests under `experimental` and `deprecated` directories. Playwright also applies `.gitignore` rules in the scanned test tree because `respectGitIgnore` is enabled.
 
@@ -17,7 +17,7 @@ Playwright scans `./tests` recursively, using a path relative to `playwright.con
 npx playwright test --list
 
 # List discovered shop tests
-npx playwright test 'tests/shop/' --list
+npx playwright test 'automation/tests/shop/' --list
 ```
 
 ### Test Execution Configuration
@@ -284,7 +284,7 @@ The native context type also accepts the earlier device, region, appearance, net
 
 The active `baseURL` comes from the selected environment. Use `page.goto('/')` to visit the origin root or `page.goto('./')` to open the configured QA Cortex Shop under `/shop/`. Playwright resolves relative URLs with the standard URL constructor. With a base of `https://example.com/app/`, `./checkout` resolves to `/app/checkout`. Without the trailing slash on `/app`, it resolves to `/checkout`. A leading slash always starts at the origin root.
 
-The shared setting is `testIdAttribute: 'data-test'`. The shop flow mostly uses role and label locators. Where the rendered order details use `data-testid`, [OrderDetailsComponent](../components/shop/order-details.component.ts) selects the attribute explicitly. Playwright 1.65.1 accepts a comma-separated attribute setting for migrations. Align any override with the target application's markup.
+The shared setting is `testIdAttribute: 'data-test'`. The shop flow mostly uses role and label locators. Where the rendered order details use `data-testid`, [OrderDetailsComponent](../automation/components/shop/order-details.component.ts) selects the attribute explicitly. Playwright 1.65.1 accepts a comma-separated attribute setting for migrations. Align any override with the target application's markup.
 
 ```ts
 this.orderId = root.locator('[data-testid="order-id"]');
@@ -397,7 +397,7 @@ Review expected, actual and diff attachments in the HTML report. Keep approved b
 ```powershell
 npx playwright test --shard=1/4 --tsconfig=tsconfig.json
 # Merge ZIPs previously collected from isolated Blob reporter runs.
-npx playwright merge-reports --config=playwright.config.ts reports/blob
+npx playwright merge-reports --config=playwright.config.ts artifacts/reports/blob
 ```
 
 Use a separate Blob output location per shard, then collect the ZIPs before merging. A new Blob run can clear its output directory. Slow reporting measures files and does not change execution timeouts.
@@ -432,3 +432,19 @@ All rows describe the installed Playwright 1.65.1 public configuration. Properti
 | `shard`, `reportSlowTests`, `tsconfig`, `build.external`, root `name`, root `tag` | Root | Yes | Optional | 22 Advanced Runner | Use Blob reports for merging shards. |
 
 The audit found no duplicate active keys or unsupported active options. Public knobs intentionally left without config entries include project `default`, root `tag`, `snapshotDir`, `updateSourceMethod`, assertion-specific paths, and `expect.toPass` options. The installed worker type also exposes `defaultBrowserType` and `reuseContext`. Prefer `browserName` or device descriptors and keep the default context isolation. The deprecated video and trace retry aliases and nested `logger` remain unused. Runtime-only options such as `BrowserType.connect().slowMo`, per-call assertion options, and browser launch `tracesDir` belong at their respective API levels.
+
+## Project settings
+
+Edit `config/project.json` to adapt the dashboard to another project.
+
+| Setting | Purpose |
+| --- | --- |
+| `name` | Project name used in report and dashboard titles |
+| `brand`, `brandMark` | Dashboard brand label and short mark |
+| `titleLines`, `description` | Dashboard heading and introduction |
+| `homeUrl`, `links` | HTTPS dashboard links without embedded credentials, query strings, or fragments |
+| `repository` | GitHub owner and repository used for repository and run links |
+| `previewPath` | Project-relative loopback prefix, such as `/my-project/` |
+| `publication` | Optional, explicit repository and environment binding and reviewed policy module path under `automation/` |
+
+Keep target URLs in `config/environments.json` and credentials in environment variables. A new application can use local and internal reports with no publication policy. Enable public publishing only after supplying and reviewing a policy for the configured repository. The framework validates path containment and hosted provenance and retains its mandatory content checks.

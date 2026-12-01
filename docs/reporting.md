@@ -18,14 +18,14 @@ List, Playwright HTML, JUnit, JSON and Allure are enabled. When `GITHUB_ACTIONS=
 | `json` | Machine-readable JSON. Use `outputFile` and optionally `onlyFailures`. |
 | `junit` | CI-friendly XML. Use `outputFile` and optionally `includeRetries`, `includeProjectInTestName`, `stripANSIControlSequences` or `onlyFailures`. |
 | `blob` | Mergeable ZIP. Use `outputDir` and optionally `fileName`. Collect each shard's ZIP in a separate staging directory before merging. |
-| `perfetto` | Test and worker timeline. Set `outputFile` under `reports/perfetto`. A `.gz` suffix enables compression. |
+| `perfetto` | Test and worker timeline. Set `outputFile` under `artifacts/reports/perfetto`. A `.gz` suffix enables compression. |
 | `coverage` | Installed runtime supports it even though 1.65.1 omits it from the typed built-in list. It aggregates Istanbul data from retained coverage-enabled traces and writes to the configured `outputDir`. Plain test runs collect no coverage. |
 
 ```powershell
 npx playwright test --list --project=chromium --reporter=list
-npx playwright show-report reports/html
-# Collect shard ZIPs in reports/blob and enable HTML in the config before merging.
-npx playwright merge-reports --config=playwright.config.ts reports/blob
+npx playwright show-report artifacts/reports/playwright
+# Collect shard ZIPs in artifacts/reports/blob and enable HTML in the config before merging.
+npx playwright merge-reports --config=playwright.config.ts artifacts/reports/blob
 ```
 
 A custom reporter can be supplied as a module name or a relative path in the reporter tuple, with an optional options object. Top-level `metadata` records the framework name and selected environment. Keep credentials and tokens out of metadata. `captureGitInfo.commit` and `captureGitInfo.diff` control commit and diff capture independently and are both disabled here. Only enable capture if the report audience may see that repository information.
@@ -34,7 +34,7 @@ A custom reporter can be supplied as a module name or a relative path in the rep
 
 Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.
 
-A normal run (`npx playwright test`) updates Playwright reports and clears the configured test-results directory. Allure appends raw results to `reports/allure-results`. A fresh run removes the entire generated `reports/` directory before executing tests, including previous invoices and failure artifacts. Use `npm run reports:clean` to clean without running tests. A failed run can still produce Allure raw results. `test:fresh` cleans only `reports/` and leaves historical `runtime-data/` exports intact. Use a separate checkout or workspace for simultaneous runs.
+A normal run (`npx playwright test`) updates Playwright reports and clears the configured test-results directory. Allure appends raw results to `artifacts/allure-results`. A fresh run clears per-execution report, dashboard, and failure output before executing tests. Use `npm run reports:clean` to clean without running tests. A failed run can still produce Allure raw results. `test:fresh` leaves historical `artifacts/runtime-exports/` exports and legacy output intact. Use a separate checkout or workspace for simultaneous runs.
 
 ```powershell
 npm run test:fresh
@@ -51,7 +51,7 @@ In CI, run tests and Allure generation as separate steps. Run generation after a
 
 ## Artifact Management
 
-`outputDir` points to `reports/test-results`. Playwright clears it at the start of a run and creates separate directories for test attempts as needed. `preserveOutput` is `always` by default here. Use `failures-only` to keep failed-attempt directories or `never` to discard them. Use `--output reports/another-run` to select a different directory.
+`outputDir` points to `artifacts/test-results`. Playwright clears it at the start of a run and creates separate directories for test attempts as needed. `preserveOutput` is `always` by default here. Use `failures-only` to keep failed-attempt directories or `never` to discard them. Use `--output artifacts/another-run` to select a different directory.
 
 | Artifact | Supported modes and behavior |
 |---|---|
@@ -63,25 +63,26 @@ Video and trace both use `retain-on-failure`. A video object can set `size` with
 
 ```powershell
 npx playwright test --project=chromium --retries=1 --trace=on-first-retry
-$trace = Get-ChildItem reports/test-results -Filter trace.zip -Recurse | Select-Object -First 1
+$trace = Get-ChildItem artifacts/test-results -Filter trace.zip -Recurse | Select-Object -First 1
 if ($trace) { npx playwright show-trace $trace.FullName }
 ```
 
-Screenshots and videos can reveal entered credentials or personal data. Traces and reports can also contain DOM snapshots, network details, source snippets, logs and attachments. Use test data, keep access restricted, review artifacts before sharing, and delete expired copies according to your retention policy. Ignoring `reports/` keeps generated output out of normal source control workflows.
+Screenshots and videos can reveal entered credentials or personal data. Traces and reports can also contain DOM snapshots, network details, source snippets, logs and attachments. Use test data, keep access restricted, review artifacts before sharing, and delete expired copies according to your retention policy. Ignoring `artifacts/` keeps generated output out of normal source control workflows.
 
 ## Report Directory Structure
 
 ```text
-reports/
-├── html/           # Playwright HTML report
-├── json/results.json
-├── junit/results.xml
-├── blob/           # optional
-├── allure-results/ # Allure raw results and attachments
-├── allure-report/  # Generated Allure HTML report
-├── test-results/   # Per-test invoices and failure artifacts
-├── perfetto/       # optional
-└── coverage/      # optional
+artifacts/
+├── reports/
+│   ├── playwright/
+│   ├── allure/
+│   ├── junit/results.xml
+│   ├── json/results.json
+│   └── runtime-diagnostics.json     # CI diagnostic status, when requested
+├── test-results/                    # Per-attempt invoices and failure evidence
+├── allure-results/
+├── runtime-exports/                 # Historical business outputs
+└── dashboard/{local,internal,public}/
 ```
 
 Directories are created when their output is generated. Keep report destinations separate from `test-results` so Playwright's artifact cleanup cannot remove them.
@@ -102,7 +103,7 @@ The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. 
 
 On GitHub Actions, the manual workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure kept the workflow failed and uploaded its available reports, screenshots, videos, and traces.
 
-Separately, a local Chromium run deliberately failed sign-in using synthetic invalid credentials. It produced a nonempty `test-failed-1.png`, `video.webm`, and `trace.zip` under `reports/docs-artifact-check/`. The command used the Line reporter and a separate per-run output folder to preserve the successful reports. This check deliberately fails before runtime staging. Keep the configured reporter list for a successful shopping run or to produce matching HTML, JSON, and Allure reports.
+Separately, a local Chromium run deliberately failed sign-in using synthetic invalid credentials. It produced a nonempty `test-failed-1.png`, `video.webm`, and `trace.zip` under `artifacts/docs-artifact-check/`. The command used the Line reporter and a separate per-run output folder to preserve the successful reports. This check deliberately fails before runtime staging. Keep the configured reporter list for a successful shopping run or to produce matching HTML, JSON, and Allure reports.
 
 To reproduce it, use a dedicated PowerShell session. Expect a nonzero exit code, then close the session to discard its temporary environment overrides.
 
@@ -110,23 +111,23 @@ To reproduce it, use a dedicated PowerShell session. Expect a nonzero exit code,
 $env:ENV = 'qa'
 $env:QA_USERNAME = 'artifact-check@example.invalid'
 $env:QA_PASSWORD = 'intentional-failure'
-npx playwright test tests/shop/shopping-e2e.spec.ts --project=chromium --reporter=line --output reports/docs-artifact-check
-Get-ChildItem reports/docs-artifact-check -Recurse -File
+npx playwright test automation/tests/shop/shopping-e2e.spec.ts --project=chromium --reporter=line --output artifacts/docs-artifact-check
+Get-ChildItem artifacts/docs-artifact-check -Recurse -File
 ```
 
 For a normal successful run, the invoice PDF is saved with the order ID in its filename using Playwright's per-attempt output path. It is attached as `Order Invoice` to both HTML reports. The successful test verifies the file exists and has a nonzero size.
 
 ## Dashboard modes
 
-Build after a fresh execution and after generating Allure HTML. The builder uses `reports/json/results.json` by default and discovers its native report siblings. Use one workspace per execution. Use `--list --reporter=list` for discovery to avoid overwriting reports. Generate Allure from that execution's raw results before rebuilding the dashboard.
+Build after a fresh execution and after generating Allure HTML. The builder uses `artifacts/reports/json/results.json` by default and discovers its native report siblings. Use one workspace per execution. Use `--list --reporter=list` for discovery to avoid overwriting reports. Generate Allure from that execution's raw results before rebuilding the dashboard.
 
 | `REPORT_MODE` | Output | Access |
 | --- | --- | --- |
-| `local` (default) | `reports/dashboard-local/` | Node preview on loopback. Displays available native reports and diagnostic files. |
-| `internal` | `reports/dashboard-internal/` | Download only through a private repository with private diagnostics enabled, or serve behind authenticated internal hosting. |
-| `public` | `site/` | Eligible main-branch GitHub Actions runs only. Each native report must match the execution and pass content validation. |
+| `local` (default) | `artifacts/dashboard/local/` | Node preview on loopback. Displays available native reports and diagnostic files. |
+| `internal` | `artifacts/dashboard/internal/` | Download only through a private repository with private diagnostics enabled, or serve behind authenticated internal hosting. |
+| `public` | `artifacts/dashboard/public/` | Eligible main-branch GitHub Actions runs only. Each native report must match the execution and pass content validation. |
 
-Run `node scripts/build-dashboard.mjs`, followed by `node scripts/preview-dashboard.mjs` with the same mode. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Set `SELECTED_SUITE` when building after an individual suite command so the overview displays the chosen suite. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
+Run `node framework/dashboard/build-dashboard.mjs`, followed by `node framework/dashboard/preview-dashboard.mjs` with the same mode. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Set `SELECTED_SUITE` when building after an individual suite command so the overview displays the chosen suite. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
 
 Under **Dynamic Runtime Data**, filter by browser, test case, or repeat and retry. View and copy JSON or download one export or all permitted exports as a ZIP. Files match one Playwright execution by test, browser, start time and retry. The builder leaves historical exports untouched. Other automation can use the downloaded schema through the [runtime data guide](runtime-data-export.md). Order amounts remain integer pence.
 

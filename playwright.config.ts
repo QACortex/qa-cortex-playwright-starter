@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import project from './framework/configuration/project.cjs';
 import { resolve } from 'node:path';
-import { resolveEnvironment } from './config/environment';
+import { resolveEnvironment } from './framework/configuration/environment';
 
 // ==================================================
 // 01. ENVIRONMENT CONFIGURATION
@@ -11,6 +12,10 @@ try {
   if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
     throw error;
   }
+}
+
+for (const output of ['reports/playwright', 'reports/json', 'reports/junit', 'test-results', 'allure-results', 'runtime-exports']) {
+  project.assertArtifactPath(project.artifactPath(output));
 }
 
 const suite = process.env.QA_TEST_SUITE;
@@ -34,7 +39,7 @@ export default defineConfig({
   // 02. TEST DISCOVERY CONFIGURATION
   // ==================================================
   // Recursively scan this directory. Accepts an absolute or config-relative path.
-  testDir: './tests',
+  testDir: './automation/tests',
   // Include files by path. Accepts a glob string, RegExp, or array of either.
   testMatch: ['**/*.spec.ts', '**/*.test.ts'],
   // Optionally exclude files by path using a glob string, RegExp, or array of either.
@@ -109,23 +114,23 @@ export default defineConfig({
   reporter: [
     // Print one terminal line per completed test. Replace List with an alternative terminal reporter if desired.
     ['list'],
-    ['./config/runtime-data.reporter.ts', { environment }],
+    ['./framework/reporting/runtime-data.reporter.ts', { environment }],
     // ['list', { printSteps: true, printFailuresInline: true }],
 
     // Generate a browsable report without opening it automatically.
     ['html', {
-      outputFolder: 'reports/html',
+      outputFolder: 'artifacts/reports/playwright',
       open: 'never',
-      title: 'QA Cortex Playwright Starter',
+      title: project.settings.name,
       // onlyFailures: true,
       // noSnippets: true,
     }],
 
-    ['junit', { outputFile: 'reports/junit/results.xml' }],
-    ['json', { outputFile: 'reports/json/results.json' }],
+    ['junit', { outputFile: 'artifacts/reports/junit/results.xml' }],
+    ['json', { outputFile: 'artifacts/reports/json/results.json' }],
 
     ['allure-playwright', {
-      resultsDir: 'reports/allure-results',
+      resultsDir: 'artifacts/allure-results',
       detail: false,
       suiteTitle: true,
     }],
@@ -136,23 +141,23 @@ export default defineConfig({
     // ['line'], // Update terminal progress on one line.
     // ['dot'], // Print one character per outcome.
     // ['failures', { omitTags: true }], // Print failures, successful retries and a summary.
-    // ['json', { outputFile: 'reports/json/results.json', onlyFailures: true }], // Machine-readable results.
-    // ['junit', { outputFile: 'reports/junit/results.xml', includeRetries: true }], // XML for CI tooling.
-    // ['blob', { outputDir: 'reports/blob' }], // Mergeable ZIP for sharded runs.
+    // ['json', { outputFile: 'artifacts/reports/json/results.json', onlyFailures: true }], // Machine-readable results.
+    // ['junit', { outputFile: 'artifacts/reports/junit/results.xml', includeRetries: true }], // XML for CI tooling.
+    // ['blob', { outputDir: 'artifacts/reports/blob' }], // Mergeable ZIP for sharded runs.
     // ['github'], // Emit GitHub Actions workflow annotations.
     // ['null'], // No-op reporter. Playwright can still add fallback terminal progress.
-    // ['perfetto', { outputFile: 'reports/perfetto/timeline.json.gz' }], // Worker and test timeline.
-    // ['coverage', { outputDir: 'reports/coverage' }], // Istanbul data from retained coverage-enabled traces.
+    // ['perfetto', { outputFile: 'artifacts/reports/perfetto/timeline.json.gz' }], // Worker and test timeline.
+    // ['coverage', { outputDir: 'artifacts/reports/coverage' }], // Istanbul data from retained coverage-enabled traces.
 
     // Reference configuration for verbose Allure reporting. Edit the active tuple instead of adding a second reporter.
     // ['allure-playwright', {
-    //   resultsDir: 'reports/allure-results',
+    //   resultsDir: 'artifacts/allure-results',
     //   detail: true,
     //   suiteTitle: true,
     // }],
   ],
   // Report labels contain only the framework name and the validated environment selector.
-  metadata: { framework: 'QA Cortex Playwright Starter', environment },
+  metadata: { framework: project.settings.name, environment },
   // metadata: { component: 'web' },
   // To include commit details, change commit to true. Diff capture is independently configurable.
   captureGitInfo: { commit: false, diff: false },
@@ -161,7 +166,7 @@ export default defineConfig({
   // 09. ARTIFACT MANAGEMENT
   // ==================================================
   // Each attempt has its own directory. Playwright clears the output directory before a run.
-  outputDir: 'reports/test-results',
+  outputDir: 'artifacts/test-results',
   // Keep attempt outputs with 'always', only failed attempts with 'failures-only', or none with 'never'.
   preserveOutput: 'always',
 
@@ -267,7 +272,7 @@ export default defineConfig({
     // Use contextOptions for settings without a dedicated use property.
     // contextOptions: {
     //   strictSelectors: true, // Require a single match for legacy single-target selector APIs.
-    //   recordHar: { path: 'reports/har/network.har', mode: 'minimal', content: 'omit' }, // Single-test example.
+    //   recordHar: { path: 'artifacts/reports/har/network.har', mode: 'minimal', content: 'omit' }, // Single-test example.
     // },
 
     // ==================================================
@@ -283,7 +288,7 @@ export default defineConfig({
   // 18. GLOBAL SETUP AND TEARDOWN
   // ==================================================
   // Each accepts a module path or an array of paths. Setup can return a cleanup function.
-  globalSetup: './config/runtime-data.setup.ts',
+  globalSetup: './framework/reporting/runtime-data.setup.ts',
   // globalSetup: './setup/global-setup.ts',
   // globalTeardown: './setup/global-teardown.ts',
 
