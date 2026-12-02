@@ -94,6 +94,21 @@ Each Lab test opens the configured Lab home page and uses the sidebar to select 
 
 Run `npm run lint` to check JavaScript and TypeScript, including Playwright specs. Run `npm run lint:fix` to apply available fixes and review the resulting diff.
 
+### Developer commands
+
+Pass Playwright options and test filters after `--`.
+
+| Command | Example |
+| --- | --- |
+| Rerun failed tests from your last Chromium run | `npm run test:failed -- --project=chromium` |
+| Open UI mode with the Chromium tests available to inspect and run | `npm run test:ui -- --project=chromium` |
+| Step through the Lab form test in Playwright Inspector | `npm run test:debug -- automation/tests/lab/user-information.spec.ts --project=chromium` |
+| Record interactions against a local app using this repo's test ID attribute | `npm run codegen -- --test-id-attribute=data-test http://localhost:3000` |
+
+For a failed-test rerun, use the same project selection and output directory as the preceding run. The default state file is `artifacts/test-results/.last-run.json`. Rerun before `npm run reports:clean`, `npm run test:fresh`, or another test run. Explicit cleanup removes this file, and Playwright can run the full selection when the file is missing. If the earlier run used `--output` or `--last-failed-file`, pass the same option and path again.
+
+Selecting a Lab test directly requires no Shop credentials. If you select a Shop scenario in UI or Inspector, supply the credentials for that scenario. Codegen runs independently of the test configuration.
+
 ## Generate and open reports
 
 ```powershell
