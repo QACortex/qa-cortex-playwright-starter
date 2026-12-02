@@ -182,4 +182,25 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
     const stage = JSON.parse(readFileSync(join(site, 'data', 'execution-summary.json'), 'utf8'));
     assert.equal(stage.reportStatus.playwright.state, 'failed-validation');
   }
+
+  const credentialModule = join(fixture.root, 'automation', 'fixtures', 'shop', 'shop-credentials.cjs');
+  writeFileSync(credentialModule, readFileSync(credentialModule, 'utf8') + `
+const validate = module.exports.validateShopSuiteCredentials;
+module.exports.validateShopSuiteCredentials = (suite, env) => {
+  validate(suite, env);
+  if (suite === 'regression') {
+    throw new Error([env.QA_USERNAME, env.QA_PASSWORD, env.QA_REGISTRATION_EMAIL, env.QA_REGISTRATION_PASSWORD].join(' '));
+  }
+};
+`);
+  const credentialFailure = execute(fixture.root, 'release');
+  assert.equal(credentialFailure.code, 1);
+  assert.match(credentialFailure.output, /Credential validation failed for regression\./);
+  const { summary } = readRun(credentialFailure);
+  assert.equal(summary.blockingStage, 'regression');
+  assert.equal(summary.reason, 'credential-error');
+  for (const value of [env.QA_USERNAME, env.QA_PASSWORD, env.QA_REGISTRATION_EMAIL, env.QA_REGISTRATION_PASSWORD]) {
+    assert.equal(credentialFailure.output.includes(value), false, 'Console exposed a synthetic credential');
+    assert.equal(JSON.stringify(summary).includes(value), false, 'Summary exposed a synthetic credential');
+  }
 });

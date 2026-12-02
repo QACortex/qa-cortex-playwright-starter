@@ -159,8 +159,8 @@ try {
         }
         try {
           shop.validateShopSuiteCredentials(stage.suite, env);
-        } catch (error) {
-          console.error(error.message);
+        } catch {
+          console.error(`Credential validation failed for ${stage.suite}.`);
           block(stage, 'credential-error');
         }
         if (stage.status === 'running') {
