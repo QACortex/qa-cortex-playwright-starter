@@ -11,7 +11,6 @@ export class AuthPage {
   private readonly signInHeading: Locator;
   private readonly emailInput: Locator;
   private readonly passwordInput: Locator;
-  private readonly passwordVisibilityButton: Locator;
   private readonly rememberMeCheckbox: Locator;
   private readonly signInButton: Locator;
 
@@ -26,7 +25,6 @@ export class AuthPage {
     this.signInHeading = signInPanel.getByRole('heading', { name: 'Sign in to your account', exact: true });
     this.emailInput = signInPanel.getByRole('textbox', { name: 'Email Address', exact: true });
     this.passwordInput = signInPanel.getByLabel('Password', { exact: true });
-    this.passwordVisibilityButton = signInPanel.getByRole('button', { name: 'Show password', exact: true });
     this.rememberMeCheckbox = signInPanel.getByRole('checkbox', { name: 'Remember me', exact: true });
     this.signInButton = signInPanel.getByRole('button', { name: 'Sign In', exact: true });
   }
@@ -78,9 +76,5 @@ export class AuthPage {
 
   async verifyRememberMeIsChecked(): Promise<void> {
     await expect(this.rememberMeCheckbox).toBeChecked();
-  }
-
-  async verifyRememberMeIsUnchecked(): Promise<void> {
-    await expect(this.rememberMeCheckbox).not.toBeChecked();
   }
 }

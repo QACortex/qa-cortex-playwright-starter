@@ -48,21 +48,16 @@ export default defineConfig({
   respectGitIgnore: true,
 
   // ==================================================
-  // 03. TEST EXECUTION CONFIGURATION
+  // 03. TEST EXECUTION DEFAULTS
   // ==================================================
-  // Run each test N times (positive integer, default 1). Override with --repeat-each=N.
-  repeatEach: 1,
-  // Hide test stdout and stderr when true (default false). Enable with --quiet.
-  quiet: false,
-  // Stop after N failures. Zero (default) disables the limit. Use --max-failures=N or -x.
-  maxFailures: 0,
+  // Use --repeat-each, --quiet, or --max-failures to override Playwright defaults.
 
   // ==================================================
   // 04. PARALLEL EXECUTION CONFIGURATION
   // ==================================================
   // Files can run concurrently by default. True also lets tests within a file run concurrently.
   fullyParallel: true,
-  // Cap total concurrency: use 1 on CI and Playwright's default (50% of logical CPUs) locally.
+  // Direct runs use two workers. Suite commands use one for Smoke and Sanity and two for Regression and All.
   // Use a worker count or percentage, such as --workers=2 or --workers='50%'.
   workers: 2,
 
@@ -73,8 +68,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   // Rerun a failed test up to twice on CI. Override the retry count with --retries=N.
   retries: process.env.CI ? 2 : 0,
-  // Allow tests that pass on retry. Enable --fail-on-flaky-tests to fail the run instead.
-  failOnFlakyTests: false,
+  // Enable --fail-on-flaky-tests to fail on tests that pass on retry.
   // 'immediate' (default) uses the next available worker. 'isolated' retries one at a time at the end.
   // retryStrategy: 'isolated',
 
@@ -83,8 +77,7 @@ export default defineConfig({
   // ==================================================
   // Budget for each test in milliseconds. Override with --timeout or test.setTimeout().
   timeout: 30_000,
-  // Budget for the whole run in milliseconds. Zero disables it. Override with --global-timeout.
-  globalTimeout: 0,
+  // Use --global-timeout to set a budget for the whole run.
   expect: {
     // Budget for a retrying assertion in milliseconds. Override on the matcher call.
     timeout: 5_000,
@@ -280,7 +273,7 @@ export default defineConfig({
     // ==================================================
     // Relative URLs resolve against the URL selected by ENV.
     baseURL,
-    // Sauce Demo exposes test IDs through data-test. Playwright defaults to data-testid.
+    // Use data-test as the attribute for getByTestId().
     testIdAttribute: 'data-test',
   },
 

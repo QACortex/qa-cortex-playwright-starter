@@ -161,6 +161,7 @@ test('round-trips representative payloads from five unrelated domains', async (t
 test('rejects values that JSON would silently remove or coerce', async (t) => {
   const { root, attempt } = await fixture(t);
   const unsupported = [
+    // eslint-disable-next-line no-sparse-arrays -- A sparse array is an intentional invalid payload.
     undefined, NaN, Infinity, -Infinity, -0, 1n, new Date(), new Map(), [, 1],
     Symbol('example'), () => {}, { [Symbol('key')]: 1 },
     { get value() { throw new Error('Getter must not run'); } },

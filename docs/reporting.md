@@ -51,6 +51,8 @@ In CI, run tests and Allure generation as separate steps. Run generation after a
 
 ## Artifact Management
 
+Run `npm run test:failed` before cleaning artifacts if you want to rerun failures. Cleanup removes Playwright's default `artifacts/test-results/.last-run.json` along with the attempt outputs.
+
 `outputDir` points to `artifacts/test-results`. Playwright clears it at the start of a run and creates separate directories for test attempts as needed. `preserveOutput` is `always` by default here. Use `failures-only` to keep failed-attempt directories or `never` to discard them. Use `--output artifacts/another-run` to select a different directory.
 
 | Artifact | Supported modes and behavior |

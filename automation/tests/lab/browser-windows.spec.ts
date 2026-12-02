@@ -7,6 +7,7 @@ import { readStagedRuntimeData, stageRuntimeData } from '../../../framework/util
 test('TC-05 – Handling Multiple Windows', { tag: '@regression' }, async ({ page }, testInfo) => {
   const lab = new LabHomePage(page);
   const windows = new BrowserWindowsPage(page);
+
   await test.step('Open the Lab and select Browser Windows & Tabs', async () => {
     await lab.open();
     await expect(lab.heading).toBeVisible();
@@ -28,6 +29,7 @@ test('TC-05 – Handling Multiple Windows', { tag: '@regression' }, async ({ pag
       expect(child.isClosed()).toBe(true);
       return stagedPath;
     } finally {
+      // eslint-disable-next-line playwright/no-conditional-in-test -- Close the child on failure if it is still open.
       if (!child.isClosed()) await child.close();
     }
   });

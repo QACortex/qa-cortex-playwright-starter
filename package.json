@@ -1,15 +1,25 @@
 {
-  "name": "qa-cortex-starter",
+  "name": "qa-cortex-playwright-starter",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "A Playwright and TypeScript starter for cross-browser test automation with QA Cortex examples, reporting, and CI.",
+  "private": true,
+  "engines": {
+    "node": ">=26.13.1 <27"
+  },
   "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "npm run lint -- --fix",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && npm run test:validation",
     "report:html": "playwright show-report artifacts/reports/playwright",
     "report:allure:generate": "allure generate artifacts/allure-results --clean --output artifacts/reports/allure",
     "report:allure:open": "allure open artifacts/reports/allure",
     "reports:clean": "node -e \"require('./framework/configuration/project.cjs').cleanExecution()\"",
-    "test:runtime-data": "node --test framework/utilities/runtime-data.test.cjs framework/utilities/runtime-data.lifecycle.test.cjs",
     "test:validation": "node --test framework/reporting/*.test.mjs framework/security/*.test.mjs framework/utilities/*.test.cjs automation/publication-policy.test.mjs",
+    "test:failed": "playwright test --last-failed",
+    "test:ui": "playwright test --ui",
+    "test:debug": "playwright test --debug=inspector",
+    "codegen": "playwright codegen",
     "test:fresh": "npm run reports:clean && npm run test:all --",
     "test:smoke": "node framework/configuration/test-suite.cjs smoke",
     "test:sanity": "node framework/configuration/test-suite.cjs sanity",
@@ -21,10 +31,15 @@
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.11",
     "allure-commandline": "^2.46.2",
     "allure-playwright": "^3.15.0",
-    "typescript": "^7.0.2"
+    "eslint": "^10.16.0",
+    "eslint-plugin-playwright": "^2.12.2",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
   }
 }

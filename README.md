@@ -51,13 +51,13 @@ await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 | Node.js | 26.13.1 |
 | npm | 11.20.0 |
 | Playwright Test | 1.65.1 |
-| TypeScript | 7.0.2 |
+| TypeScript | 6.0.3 |
 | Node.js type definitions | 26.6.11 |
 | Allure Playwright | 3.15.0 |
 | Allure Commandline | 2.46.2 |
 | Java | Temurin OpenJDK 21.0.8 |
 
-Install Git, Node.js with npm, and the Playwright browser binaries. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. These are verified development versions. A minimum Node.js compatibility range has not been established. VS Code is optional.
+Install Git, Node.js with npm, and the Playwright browser binaries. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version explicitly in your Node version manager or installer. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. VS Code is optional.
 
 ## Quick start
 
@@ -85,12 +85,29 @@ Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` w
 Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
 
 ```powershell
-npx tsc --noEmit
+npm run typecheck
 npm run test:regression -- --list --reporter=list
 npx playwright test --project=chromium --workers=1 --grep TC-05
 ```
 
 Each Lab test opens the configured Lab home page and uses the sidebar to select its scenario. TC-09 checks the shipment status in order from Pending through Delivered. TC-02 and TC-03 share the [shopping workflow](docs/e2e-scenario.md) and run in separate browser contexts.
+
+Run `npm run lint` to check JavaScript and TypeScript, including Playwright specs. Run `npm run lint:fix` to apply available fixes and review the resulting diff.
+
+### Developer commands
+
+Pass Playwright options and test filters after `--`.
+
+| Command | Example |
+| --- | --- |
+| Rerun failed tests from your last Chromium run | `npm run test:failed -- --project=chromium` |
+| Open UI mode with the Chromium tests available to inspect and run | `npm run test:ui -- --project=chromium` |
+| Step through the Lab form test in Playwright Inspector | `npm run test:debug -- automation/tests/lab/user-information.spec.ts --project=chromium` |
+| Record interactions against a local app using this repo's test ID attribute | `npm run codegen -- --test-id-attribute=data-test http://localhost:3000` |
+
+For a failed-test rerun, use the same project selection and output directory as the preceding run. The default state file is `artifacts/test-results/.last-run.json`. Rerun before `npm run reports:clean`, `npm run test:fresh`, or another test run. Explicit cleanup removes this file, and Playwright can run the full selection when the file is missing. If the earlier run used `--output` or `--last-failed-file`, pass the same option and path again.
+
+Selecting a Lab test directly requires no Shop credentials. If you select a Shop scenario in UI or Inspector, supply the credentials for that scenario. Codegen runs independently of the test configuration.
 
 ## Generate and open reports
 
@@ -115,6 +132,8 @@ node framework/dashboard/preview-dashboard.mjs
 The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
 
 ## Run in GitHub Actions
+
+Pull requests targeting `main` run ESLint, TypeScript checking, framework validation tests, and Playwright discovery. Run the same checks locally with `npm run check` and `npx --no-install playwright test --list --reporter=list`. These checks require no Shop credentials, browser binaries, or hosted application access. See the [PR validation workflow guide](docs/github-actions.md#pull-request-validation).
 
 The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
@@ -148,7 +167,7 @@ qa-cortex-playwright-starter/
 └── .github/workflows/test-automation.yml
 ```
 
-Develop tests in `automation/`, configure targets and project identity in `config/`, and open outputs from `artifacts/`. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm package retains the manifest name `qa-cortex-starter`.
+Develop tests in `automation/`, configure targets and project identity in `config/`, and open outputs from `artifacts/`. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
 
 ## Documentation
 
@@ -162,7 +181,7 @@ Develop tests in `automation/`, configure targets and project identity in `confi
 | [End-to-end scenario](docs/e2e-scenario.md) | Nine stages and their assertions |
 | [Reporting](docs/reporting.md) | Commands, outputs, retention, and validation |
 | [Troubleshooting](docs/troubleshooting.md) | Common setup, test, and reporting failures |
-| [GitHub Actions](docs/github-actions.md) | Manual dispatch, secrets, and CI artifacts |
+| [GitHub Actions](docs/github-actions.md) | PR validation, manual dispatch, secrets, and CI artifacts |
 | [GitHub Pages](docs/github-pages.md) | Public dashboard, local preview, and deployment safeguards |
 | [Development roadmap](docs/development-roadmap.md) | Implemented phases and future work |
 

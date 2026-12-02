@@ -6,6 +6,7 @@ import data from '../../test-data/lab/javascript-alerts.json';
 test('TC-04 – Handling Alert Popups', { tag: '@regression' }, async ({ page }) => {
   const lab = new LabHomePage(page);
   const alerts = new JavaScriptAlertsPage(page);
+
   await test.step('Open the Lab and select JavaScript Alerts', async () => {
     await lab.open();
     await expect(lab.heading).toBeVisible();

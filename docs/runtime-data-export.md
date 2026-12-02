@@ -57,7 +57,7 @@ const { data, runId } = await readRuntimeData(approvedExportPath, isReceipt);
 const amountPence = data.settledAmountPence;
 ```
 
-The [synthetic sample JSON](examples/runtime-data.sample.json) shows a complete envelope without using an actual order or generated run ID. The reader validates the metadata and schema version. With no type guard it returns an object whose business fields have type `unknown`. Supply a type guard to validate and narrow your payload type. Missing files, malformed JSON, unsupported versions, invalid metadata, unfinished files, and rejected business payloads produce errors. `npm run test:runtime-data` exercises the reader and writer with temporary directories.
+The [synthetic sample JSON](examples/runtime-data.sample.json) shows a complete envelope without using an actual order or generated run ID. The reader validates the metadata and schema version. With no type guard it returns an object whose business fields have type `unknown`. Supply a type guard to validate and narrow your payload type. Missing files, malformed JSON, unsupported versions, invalid metadata, unfinished files, and rejected business payloads produce errors. `npm run test:validation` includes the runtime export tests, which exercise the reader and writer with temporary directories.
 
 QA Cortex Shop stores orders in browser-local storage. Reading a saved order number in a later execution does not recover the order in a fresh context. The two shopping scenarios run independently and can each create their own data without any previous export.
 

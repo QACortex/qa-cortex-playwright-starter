@@ -4,7 +4,6 @@ import { demoCredentialsApproved, isPublicFillApproved, publicRegistrationInputs
 import { isPublicRuntimeExport, publicRuntimeRecord } from '../framework/reporting/dashboard-artifacts.mjs';
 import { renderAttemptDiagnostics } from '../framework/reporting/ci-diagnostics.mjs';
 
-const timestamp = '2026-11-30T12:00:00.000Z';
 const attemptAt = '2026-11-30T12:00:01.000Z';
 const raw = {
   schemaVersion: 1, runId: 'run-20261130T120000000Z-' + 'a'.repeat(32),

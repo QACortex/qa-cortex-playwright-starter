@@ -6,6 +6,7 @@ import data from '../../test-data/lab/customer-feedback.json';
 test('TC-06 – Handling Iframes', { tag: '@regression' }, async ({ page }) => {
   const lab = new LabHomePage(page);
   const frames = new FramesIframesPage(page);
+
   await test.step('Open the Lab and select Frames (iFrames)', async () => {
     await lab.open();
     await expect(lab.heading).toBeVisible();

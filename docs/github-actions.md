@@ -2,9 +2,23 @@
 
 [Back to the README](../README.md)
 
-[QA Cortex Test Automation](../.github/workflows/test-automation.yml) runs the Playwright suite on demand. It uses one GitHub-hosted `ubuntu-24.04` job with a 30-minute timeout, Node.js 26.13.1, Temurin 21, and an npm download cache keyed to `package-lock.json`. The workflow uses SHA-pinned official actions, a read-only repository token, and checkout without persisted Git credentials.
+## Pull request validation
+
+[PR Validation](../.github/workflows/pr-validation.yml) runs automatically for pull requests targeting `main`. A newer run cancels an older run for the same PR. The job uses the Node.js version in `.nvmrc`, installs locked dependencies, and uses a read-only checkout without persisted credentials.
+
+Run the same commands locally from the project root.
+
+```sh
+npm ci
+npm run check
+npx --no-install playwright test --list --reporter=list
+```
+
+`npm run check` runs ESLint, `npm run typecheck` (`tsc --noEmit`), and the framework validation tests. Discovery lists tests across the configured projects. The job requires no Shop credentials, repository secrets, browser installation, or hosted application access.
 
 ## Run the workflow manually
+
+[QA Cortex Test Automation](../.github/workflows/test-automation.yml) runs the Playwright suite on demand. It uses one GitHub-hosted `ubuntu-24.04` job with a 30-minute timeout, the Node.js version pinned in [`.nvmrc`](../.nvmrc), Temurin 21, and an npm download cache keyed to `package-lock.json`. Use the same Node.js version locally to reproduce CI. The workflow uses SHA-pinned official actions, a read-only repository token, and checkout without persisted Git credentials.
 
 1. Confirm that [the workflow file](../.github/workflows/test-automation.yml) exists on the repository's default branch. GitHub requires this before the manual trigger is available. You also need write access to the repository. [GitHub manual workflow documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 2. In **Settings → Secrets and variables → Actions**, configure `QA_USERNAME` and `QA_PASSWORD` for the QA Cortex simulated shop. For Regression and All outside the eligible main-branch public workflow, also configure `QA_REGISTRATION_EMAIL` and `QA_REGISTRATION_PASSWORD` with a separate synthetic identity. Use credentials unique to this practice application.
@@ -49,4 +63,4 @@ Raw reports can contain credentials, signed-in screenshots, DOM or network detai
 - **Browser installation or tests fail.** Start with the corresponding step log. If private diagnostics are unavailable, reproduce the selected suite locally to inspect the first failed step and trace.
 - **Allure or summary data is missing.** Check whether the test step ran and produced raw results and Playwright JSON. Failed setup can leave no reports to upload. Allure generation also requires a working Java installation.
 
-The earlier single-user workflow passed on Chromium, Firefox, and WebKit. A separate intentional GitHub Actions failure kept the workflow failed and uploaded the available reports, screenshots, videos, and traces. Push, pull request, and scheduled triggers remain out of scope. The [Pages publishing flow](github-pages.md) adds a separate deployment job for eligible manual runs on `main`. It publishes the dashboard and includes interactive reports only after demo-account and report validation. Hosted validation of the Batch 3 suites is pending.
+The earlier single-user workflow passed on Chromium, Firefox, and WebKit. A separate intentional GitHub Actions failure kept the workflow failed and uploaded the available reports, screenshots, videos, and traces. The [Pages publishing flow](github-pages.md) adds a separate deployment job for eligible manual runs on `main`. It publishes the dashboard and includes interactive reports only after demo-account and report validation. Hosted validation of the Batch 3 suites is pending.

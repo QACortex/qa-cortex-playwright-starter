@@ -89,7 +89,7 @@ function attemptKey(title, project, at, retry) {
   return JSON.stringify([title, project, Date.parse(at), retry]);
 }
 
-export function collectAttempts(report) {
+function collectAttempts(report) {
   const set = new Set();
   function visit(suites) {
     if (!Array.isArray(suites)) return;
