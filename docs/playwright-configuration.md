@@ -2,15 +2,19 @@
 
 [Back to the README](../README.md)
 
-This reference follows the installed Playwright 1.65.1 and the 22 sections in [playwright.config.ts](../playwright.config.ts). Settings described as optional are examples for adapting the starter. See [test data management](test-data-management.md) for environment selection and [reporting](reporting.md) for sections 08 and 09.
+This reference covers the 22 configuration topics from the original Playwright 1.65.1 starter. Edit the supported settings in [project.config.ts](../config/project.config.ts). [playwright.config.ts](../playwright.config.ts) maps those settings into native Playwright options. Optional examples illustrate native options for a separate Playwright config or a test's `test.use()` call where applicable. The Starter validates its own config schema, so add native options only where Playwright accepts them.
 
 ## Active runner settings
+
+### Environment Configuration
+
+Set `ENV` to a configured profile in the shell or `.env`. The framework defaults to QA when the selector is unset and rejects an explicit unknown selector. The selected profile supplies the Shop and Lab URLs. See [test data management](test-data-management.md) for credential and target selection.
 
 ### Test Discovery Configuration
 
 Playwright scans `./automation/tests` recursively, using a path relative to `playwright.config.ts`. The tree contains the Lab specs and the [Shop spec](../automation/tests/shop/shopping-e2e.spec.ts). New specs can use either `.spec.ts` or `.test.ts`. A helper without either suffix can be imported by tests and stays outside discovery.
 
-`testMatch` includes files and the optional `testIgnore` excludes them. Each accepts a glob string, a regular expression, or an array containing either. Uncomment `testIgnore` in the config to exclude tests under `experimental` and `deprecated` directories. Playwright also applies `.gitignore` rules in the scanned test tree because `respectGitIgnore` is enabled.
+`testMatch` includes files and the optional `testIgnore` excludes them. Each accepts a glob string, a regular expression, or an array containing either. For example, a separate native config could use `testIgnore: ['**/experimental/**', '**/deprecated/**']`. Playwright also applies `.gitignore` rules in the scanned test tree because `respectGitIgnore` is enabled.
 
 ```powershell
 # List all discovered tests
@@ -37,7 +41,7 @@ Repetitions run regardless of earlier outcomes. Use retries for reruns triggered
 
 ### Parallel Execution Configuration
 
-Playwright normally runs separate test files concurrently while running tests within each file in order. This project sets `fullyParallel: true` (Playwright default `false`), making tests within the same file eligible for concurrent execution. `workers` caps how many worker processes can run at once. Use a positive integer or a percentage string such as `'50%'`. Direct runs use two workers. The suite commands use one for Smoke and Sanity and two for Regression and All, both locally and in CI.
+Playwright normally runs separate test files concurrently while running tests within each file in order. This project sets `fullyParallel: true` (Playwright default `false`), making tests within the same file eligible for concurrent execution. `workers` caps how many worker processes can run at once. Use a positive integer or a percentage string such as `'50%'`. Direct runs use two workers. The suite defaults are one for Smoke and Sanity and two for Regression and All. Pass `--workers` or `-j` to override the limit.
 
 A project can set its own `workers` limit, for example `workers: 1` on a browser project that shares a constrained resource. The top-level limit still caps all projects combined. A project can also override `fullyParallel` to change its scheduling mode.
 
@@ -48,14 +52,14 @@ npx playwright test --workers=1
 npx playwright test --fully-parallel --workers='50%'
 ```
 
-`--fully-parallel` enables the setting. To disable it, set `fullyParallel: false` in the configuration.
+`--fully-parallel` enables the setting. To disable it for normal Starter runs, set `execution.fullyParallel: false` in the consumer config.
 
 ### Retry and Failure Management
 
 | Property | Project setting and supported values | CLI override |
 |---|---|---|
 | `forbidOnly` | Boolean. Enabled on CI to reject accidental `test.only()` and `test.describe.only()`. Playwright defaults to `false`. | `--forbid-only` |
-| `retries` | Non-negative integer. Local runs use the Playwright default of `0` and CI allows `2` retries after the initial attempt. | `--retries=2` |
+| `retries` | Non-negative integer. The project config sets `execution.localRetries` to `0` and `execution.ciRetries` to `2` retries after the initial attempt. | `--retries=2` |
 | `failOnFlakyTests` | Boolean. The project uses the default `false`. Enable it to fail the run if any test is flaky. | `--fail-on-flaky-tests` |
 | `retryStrategy` | Optional. `'immediate'` (default) schedules retries as workers become available. `'isolated'` runs retries one at a time after the main run. | Set in the config |
 
@@ -67,27 +71,30 @@ npx playwright test --forbid-only --retries=2 --fail-on-flaky-tests
 
 ### Timeout Management
 
-All timeout values are in milliseconds. The project uses Playwright's defaults.
+All timeout values are in milliseconds. Edit the test and assertion budgets under `execution` and the action and navigation budgets under `browser` in the project config.
 
 | Property | Default | Budget and CLI override |
 |---|---:|---|
 | `timeout` | `30_000` | Each test attempt. Use `--timeout=45000`. Zero disables the limit. |
 | `globalTimeout` | `0` | Entire run, including retries. Use `--global-timeout=300000`. Zero disables the limit. |
 | `expect.timeout` | `5_000` | Each retrying assertion. Set in the config or on the matcher call. |
-| `use.actionTimeout` | `0` | Individual actions such as clicks. Zero disables the action limit. Set in the config or on the action call. |
-| `use.navigationTimeout` | `0` | Individual navigations such as `page.goto()`. Zero disables the navigation limit. Set in the config or on the navigation call. |
+| `use.actionTimeout` | `10_000` | Individual actions such as clicks. Set in the config or on the action call. Zero disables the per-action limit. |
+| `use.navigationTimeout` | `30_000` | Individual navigations such as `page.goto()`. Set in the config or on the navigation call. Zero disables the per-navigation limit. |
 
 ```powershell
 npx playwright test --project=chromium --timeout=45000 --global-timeout=300000
+npm run test:regression -- --project=firefox --timeout=45000 --retries=0
 ```
 
 Use `test.setTimeout(45_000)` for one test and `test.describe.configure({ timeout: 45_000 })` for a suite. For one operation, use `expect(locator).toBeVisible({ timeout: 8_000 })`, `locator.click({ timeout: 3_000 })`, or `page.goto('/', { timeout: 10_000 })`. An explicit call timeout overrides that operation's default. The remaining test and global budgets can still cut the operation short. Raising the test timeout alone leaves the assertion and action budgets as configured.
 
 Fixture setup and `beforeEach` normally share the test body's budget. After the test body, `afterEach` and fixture teardown share a separate budget of the same length. `beforeAll` and `afterAll` each have their own budget of that length and can use `test.setTimeout()` inside the hook. A fixture can declare a separate timeout in its options, for example `{ scope: 'worker', timeout: 60_000 }` for slow worker setup.
 
+Use locator actionability, retrying assertions, and events armed before their triggering action. TC-08 gives its delayed-visibility assertion 10 seconds because the Lab reveals the confirmation after five seconds. Its text assertion uses the normal budget. TC-09 checks each shipment status with native retrying assertions. Shop order confirmation keeps its five-second assertion and submits the order once.
+
 ### Test Filtering Configuration
 
-`grep` includes matches and `grepInvert` excludes matches. Both are optional and disabled in the starter config. Each takes a regular expression or an array of regular expressions. Arrays match any entry. Playwright searches the project name, file name, suite titles, test title and tags together. Use `--grep` (`-g`) and `--grep-invert` (`-G`) for a single run.
+`grep` includes matches and `grepInvert` excludes matches. Named Smoke, Sanity, and Regression runs use a configuration filter for their suite tag. CLI file and title filters apply in addition to that restriction. All and direct Playwright runs have no suite tag restriction. Playwright searches the project name, file name, suite titles, test title and tags together. Use `--grep` (`-g`) and `--grep-invert` (`-G`) for a single run.
 
 ```powershell
 npx playwright test --grep '@smoke\b' --list --reporter=list
@@ -98,6 +105,13 @@ npx playwright test --grep '@regression\b' --grep-invert '@wip\b'
 ```
 
 Quote regexes in PowerShell so pipes and other metacharacters reach Playwright. A regex array is OR. Use lookaheads when both tags must match. The word boundary keeps these examples from matching tags such as `@smoketest`.
+
+```powershell
+npm test -- --grep TC-01 --list
+npm run test:regression -- automation/tests/lab --project=chromium --project=webkit --grep-invert TC-09 --list
+```
+
+Explicit CLI options take precedence over suite settings, then project defaults. Use repeated `--project=<name>` options to select multiple browsers and place file paths before a space-separated `--project` list. Suite commands retain their credential checks on execution. Use direct Playwright for a separate `--config`.
 
 ### Execution
 
@@ -126,7 +140,25 @@ npx playwright test --list
 Remove-Item Env:ENV -ErrorAction SilentlyContinue
 ```
 
-The environment keys currently resolve to the same simulated shop. Use QA for the checked-in scenario. Test discovery checks configuration loading but does not prove that the target application is reachable or that tests pass.
+The shipped QA and UAT keys resolve to the same demo applications. Discovery checks configuration loading and test selection.
+
+### Reporting Configuration
+
+The Starter uses List, runtime export, HTML, JUnit, JSON, and Allure reporters. GitHub Actions adds its annotation reporter. Metadata contains the framework name and resolved environment. Git commit and diff capture are disabled. See the [reporting guide](reporting.md) for paths and dashboard modes.
+
+Native reporter examples include `['list', { printSteps: true }]` for detailed terminal output and `['blob', { outputDir: 'artifacts/reports/blob' }]` for merging shard results. Choose optional reporters in a separate native config. Replacing the Starter reporter list removes runtime export support unless that reporter is included.
+
+### Artifact Management
+
+The Starter retains attempt output under `artifacts/test-results`. Set the string modes in `evidence` to control screenshots, videos and traces. The defaults capture screenshots on failure and retain failed-attempt videos and traces. Native Playwright also supports richer option objects in a separate config, for example:
+
+```ts
+use: {
+  screenshot: { mode: 'only-on-failure', fullPage: true },
+  video: { mode: 'on-first-retry', size: { width: 1280, height: 720 } },
+  trace: { mode: 'retain-on-failure', sources: false, attachments: false },
+},
+```
 
 ## Browser and application settings
 
@@ -174,7 +206,7 @@ use: { ...devices['Pixel 5'], viewport: { width: 400, height: 740 } }
 ```
 
 ```powershell
-# After uncommenting the project
+# After defining the optional project in a native config
 npx playwright test --project='Mobile Chrome'
 ```
 
@@ -278,7 +310,7 @@ A browser runs the engine. A context is an isolated session inside that browser,
 | `contextOptions` | Takes native `BrowserContextOptions`. Prefer dedicated `use` properties, which the runner applies over overlapping context options. Use `strictSelectors` for legacy single-target selector calls. Locators already enforce strict matching for single-target actions. |
 | `contextOptions.recordHar` | Set `path`, optional `mode` (`full` or `minimal`), `content` (`omit`, `embed`, or `attach`), and a string or regex `urlFilter`. The recording is saved when the context closes. |
 
-The native context type also accepts the earlier device, region, appearance, network, storage and URL settings. Use the runner's `video` property for managed video rather than overlapping it with low-level `recordVideo`. The context type's `logger` is deprecated. Keep HAR recording off by default across browsers. If you enable the commented example, run one test or assign unique output paths to avoid collisions between contexts. HAR metadata can still be sensitive when bodies are omitted. For a single-test recording, enable the example and use a command such as `npx playwright test --project=chromium --grep 'Verify complete end-to-end'`.
+The native context type also accepts the earlier device, region, appearance, network, storage and URL settings. Use the runner's `video` property for managed video. For an illustrative single-test HAR recording, set `contextOptions: { recordHar: { path: 'artifacts/reports/har/network.har', mode: 'minimal', content: 'omit' } }`. Assign unique output paths if recording across contexts. HAR metadata can still be sensitive when bodies are omitted.
 
 ### Application and Locator Configuration
 
@@ -293,7 +325,7 @@ this.orderId = root.locator('[data-testid="order-id"]');
 
 ### Global Setup and Teardown
 
-`globalSetup` and `globalTeardown` are off by default. Each accepts a module path or an array of module paths resolved from the config directory. Each module exports a function that can receive the resolved Playwright config. Setup runs once before tests in the listed order. A setup function can return a cleanup callback, which runs during teardown in reverse setup order. Standalone teardown modules run afterward in their listed order.
+The Starter registers `framework/reporting/runtime-data.setup.ts` as global setup. Native `globalSetup` and `globalTeardown` each accept a module path or an array of module paths resolved from the config directory. Each module exports a function that can receive the resolved Playwright config. Setup runs once before tests in the listed order. A setup function can return a cleanup callback, which runs during teardown in reverse setup order. Standalone teardown modules run afterward in their listed order.
 
 Use this lifecycle for a run-wide availability check, test data or database preparation, external resource initialization, or cleanup. Throw on readiness failures and clean up partially created resources within setup if it fails before returning a callback. Teardown normally runs after failing tests. A forcibly terminated process may leave resources behind, so make cleanup safe to retry.
 
@@ -301,7 +333,7 @@ Prefer project dependencies when setup needs fixtures, retries, traces or report
 
 ### Project Configuration and Dependencies
 
-Projects inherit shared defaults and can override them. The three desktop projects are enabled. Optional mobile, tablet, branded, setup, authenticated and cleanup examples stay commented out.
+Projects inherit shared defaults and can override them. The Starter enables the three desktop projects. Mobile, tablet, branded, setup, authenticated and cleanup projects are native examples for a separate config.
 
 | Project property | Purpose |
 |---|---|
@@ -313,6 +345,19 @@ Projects inherit shared defaults and can override them. The three desktop projec
 | `outputDir`, `snapshotDir`, `snapshotPathTemplate`, `ignoreSnapshots`, `metadata` | Set per-project artifacts, baseline paths, snapshot behavior and report metadata. Keep metadata free of secrets. |
 
 Projects can separate UI and API discovery, browsers and devices, roles with distinct session files, or smoke and regression runs. Authenticated projects should exclude login validation tests such as `@login`, which should start with empty state. Keep setup and cleanup separate from ordinary spec discovery.
+
+```ts
+projects: [
+  { name: 'setup', testMatch: '**/*.setup.ts', teardown: 'cleanup' },
+  {
+    name: 'authenticated-chromium',
+    dependencies: ['setup'],
+    grepInvert: /@login\b/,
+    use: { ...devices['Desktop Chrome'], storageState: 'playwright/.auth/user.json' },
+  },
+  { name: 'cleanup', testMatch: '**/*.teardown.ts' },
+],
+```
 
 ```powershell
 npx playwright test --project=chromium
@@ -406,16 +451,16 @@ Use a separate Blob output location per shard, then collect the ZIPs before merg
 
 All rows describe the installed Playwright 1.65.1 public configuration. Properties grouped in one row share a level and usage.
 
-| Property | Configuration level | Supported | Enabled or optional | Existing section | Remarks |
+| Property | Configuration level | Native support | Starter behaviour | Original topic | Remarks |
 |---|---|---|---|---|---|
-| Environment URL and production guard | Node config loader | Project logic | Enabled | 01 Environment | Resolves the JSON map and assigns `use.baseURL` in section 17. |
+| Environment selection | Node config loader | Project logic | Enabled | 01 Environment | Resolves a configured non-production target and supplies `use.baseURL`. |
 | `testDir`, `testMatch`, `respectGitIgnore`; `testIgnore` | Root/project | Yes | First three enabled; ignore optional | 02 Discovery | Project overrides support dedicated suites. |
 | `repeatEach`, `quiet`, `maxFailures` | Root; `repeatEach` also project | Yes | Native defaults | 03 Execution | Repeat once, normal stdio, unlimited failures. |
 | `fullyParallel`, `workers` | Root/project | Yes | Enabled | 04 Parallel Execution | Two for direct runs. Suite commands select one or two. |
 | `forbidOnly`, `retries`, `failOnFlakyTests`, `retryStrategy` | Root; `retries` also project | Yes | Retries and focused-test checks configured; other settings use defaults | 05 Retry and Failure | Immediate strategy remains the default. |
 | `timeout`, `globalTimeout`, `expect.timeout`, `actionTimeout`, `navigationTimeout` | Root/project test and expect; root global; use action and navigation | Yes | Global budget uses the native default | 06 Timeout Management | Separate budgets. |
-| `grep`, `grepInvert` | Root/project | Yes | Optional | 07 Filtering | Regex or regex arrays. |
-| `reporter`, `metadata`, `captureGitInfo` | Root; metadata also project | Yes | List, HTML, JUnit, JSON and Allure active; GitHub conditional; metadata enabled; Git capture off | 08 Reporting | Reporter tuples take reporter-specific options. |
+| `grep`, `grepInvert` | Root/project | Yes | Suite tag filter active for Smoke, Sanity and Regression | 07 Filtering | CLI filters narrow the configured suite. |
+| `reporter`, `metadata`, `captureGitInfo` | Root; metadata also project | Yes | List, runtime export, HTML, JUnit, JSON and Allure active; GitHub conditional; metadata enabled; Git capture off | 08 Reporting | Reporter tuples take reporter-specific options. |
 | `outputDir`, `preserveOutput`, `screenshot`, `video`, `trace` | Root/project output; root retention; use recording | Yes | Configured | 09 Artifact Management | Scope and retention are independent. |
 | `headless`, `browserName`, `channel`, `launchOptions`, `connectOptions` | Use | Yes | Headless and project engine selection active; other options optional | 10 Browser Configuration | Runner connection type differs from runtime connection options. |
 | `viewport`, `screen`, `deviceScaleFactor`, `isMobile`, `hasTouch`, `userAgent` | Use | Yes | Descriptor defaults active; explicit overrides optional | 11 Device Emulation | Firefox does not support enabled `isMobile`. |
@@ -425,17 +470,17 @@ All rows describe the installed Playwright 1.65.1 public configuration. Properti
 | `storageState`, `httpCredentials` | Use | Yes | Optional | 15 Authentication and Session | Saved state can contain credentials. |
 | `acceptDownloads`, `javaScriptEnabled`, `bypassCSP`, `contextOptions` | Use | Yes | Optional | 16 Browser Context | Dedicated runner properties take precedence. |
 | `baseURL`, `testIdAttribute` | Use | Yes | Enabled | 17 Application and Locator | Simulated shop URL and shared `data-test` default. |
-| `globalSetup`, `globalTeardown` | Root | Yes | Optional | 18 Global Setup and Teardown | Single module or array. |
+| `globalSetup`, `globalTeardown` | Root | Yes | Runtime export setup active; standalone teardown optional | 18 Global Setup and Teardown | Single module or array. |
 | `projects`, `use`, `name`, `default`, `dependencies`, `teardown` | Root projects; root/project use and name; other keys project | Yes | Three desktop projects active; optional dependencies | 19 Project Configuration and Dependencies | See Project Configuration and Dependencies above. |
 | `webServer` | Root | Yes | Optional | 20 Web Server | One server or array in 1.65.1. |
-| `snapshotDir`, `snapshotPathTemplate`, `ignoreSnapshots`, `updateSnapshots`, `updateSourceMethod`, visual `expect` options | Root/project paths, ignore and expect; root update controls | Yes | Optional | 21 Snapshot and Visual Testing | Assertion examples are in section 06. |
+| `snapshotDir`, `snapshotPathTemplate`, `ignoreSnapshots`, `updateSnapshots`, `updateSourceMethod`, visual `expect` options | Root/project paths, ignore and expect; root update controls | Yes | Optional | 21 Snapshot and Visual Testing | See the visual testing examples. |
 | `shard`, `reportSlowTests`, `tsconfig`, `build.external`, root `name`, root `tag` | Root | Yes | Optional | 22 Advanced Runner | Use Blob reports for merging shards. |
 
-The audit found no duplicate active keys or unsupported active options. Public knobs intentionally left without config entries include project `default`, root `tag`, `snapshotDir`, `updateSourceMethod`, assertion-specific paths, and `expect.toPass` options. The installed worker type also exposes `defaultBrowserType` and `reuseContext`. Prefer `browserName` or device descriptors and keep the default context isolation. The deprecated video and trace retry aliases and nested `logger` remain unused. Runtime-only options such as `BrowserType.connect().slowMo`, per-call assertion options, and browser launch `tracesDir` belong at their respective API levels.
+Native options such as root `tag`, `snapshotDir`, assertion-specific paths, and `expect.toPass` options belong in a native Playwright config. Runtime-only options such as `BrowserType.connect().slowMo`, per-call assertion options, and browser launch `tracesDir` belong at their respective API levels.
 
 ## Project settings
 
-Edit `config/project.json` to adapt the dashboard to another project.
+Edit [`config/project.config.ts`](../config/project.config.ts) to adapt the dashboard and target URLs to another project. Keep credentials and runtime overrides such as `ENV` in the shell or `.env`.
 
 | Setting | Purpose |
 | --- | --- |
@@ -445,6 +490,12 @@ Edit `config/project.json` to adapt the dashboard to another project.
 | `homeUrl`, `links` | HTTPS dashboard links without embedded credentials, query strings, or fragments |
 | `repository` | GitHub owner and repository used for repository and run links |
 | `previewPath` | Project-relative loopback prefix, such as `/my-project/` |
+| `defaultEnvironment`, `environments` | Default selector and target URLs for both applications |
 | `publication` | Optional, explicit repository and environment binding and reviewed policy module path under `automation/` |
+| `execution` | Browser selection, full parallelism, suite workers, default workers, timeouts, and local and CI retries |
+| `browser` | Headless mode, test ID attribute, action timeout, and navigation timeout |
+| `evidence` | Native string modes for screenshots, videos, and traces |
 
-Keep target URLs in `config/environments.json` and credentials in environment variables. A new application can use local and internal reports with no publication policy. Enable public publishing only after supplying and reviewing a policy for the configured repository. The framework validates path containment and hosted provenance and retains its mandatory content checks.
+Browser device mappings, artifact paths, and reporter defaults live in [framework defaults](../framework/configuration/defaults.ts). A new application can use local and internal reports with no publication policy. Update the project repository identity separately from the trusted publication repository. Enable public publishing only after supplying and reviewing a policy for that repository. The framework validates path containment and hosted provenance and retains its mandatory content checks. Node loads the typed config directly under the version pinned in `.nvmrc`.
+
+Suite commands and direct Playwright runs validate the configuration before test discovery. Fix the reported properties in `config/project.config.ts` and run your command again. Environment profiles are numbered in file order in error messages. The validator reports expected types and allowed keys while withholding supplied values and unknown key names. Application URLs must use HTTP or HTTPS without embedded credentials. If you set `publication`, point it at an existing policy file under `automation/`.

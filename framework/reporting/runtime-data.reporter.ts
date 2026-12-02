@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname } from 'node:path';
+import project from '../configuration/project.cjs';
 import type { FullResult, Reporter, TestCase, TestResult } from '@playwright/test/reporter';
 import { cleanRuntimeStaging, persistRuntimeData, type RuntimeAttempt } from '../utilities/data-export.mjs';
 
@@ -35,9 +36,9 @@ export default class RuntimeDataReporter implements Reporter {
     if (process.env.QA_CI_RUNTIME_DIAGNOSTICS !== '1') return;
 
     try {
-      const directory = resolve(__dirname, '../..', 'artifacts/reports');
-      await mkdir(directory, { recursive: true });
-      await writeFile(resolve(directory, 'runtime-diagnostics.json'), JSON.stringify({ status, attempts }));
+      const path = project.executionArtifactPath(project.defaults.reporting.paths.runtimeDiagnostics);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, JSON.stringify({ status, attempts }));
     } catch {
       console.warn('Runtime persistence diagnostics could not be written.');
     }

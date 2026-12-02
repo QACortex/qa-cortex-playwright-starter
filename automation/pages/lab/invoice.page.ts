@@ -45,14 +45,11 @@ export class InvoicePage {
   }
 
   async close(): Promise<void> {
-  await this.closeButton.click({ trial: true });
-
-  const closeEvent = this.page.waitForEvent('close', {
-    timeout: 5_000
-  });
+    // Confirm the button is actionable before accepting a close during the real click.
+    await this.closeButton.click({ trial: true });
 
     await Promise.all([
-      closeEvent,
+      this.page.waitForEvent('close'),
       this.closeButton.click().catch((error: unknown) => {
         const expectedClosure =
           error instanceof Error &&
@@ -64,8 +61,7 @@ export class InvoicePage {
         if (!expectedClosure) {
           throw error;
         }
-      })
+      }),
     ]);
   }
-
 }

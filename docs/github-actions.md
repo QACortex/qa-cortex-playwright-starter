@@ -21,21 +21,32 @@ npx --no-install playwright test --list --reporter=list
 [QA Cortex Test Automation](../.github/workflows/test-automation.yml) runs the Playwright suite on demand. It uses one GitHub-hosted `ubuntu-24.04` job with a 30-minute timeout, the Node.js version pinned in [`.nvmrc`](../.nvmrc), Temurin 21, and an npm download cache keyed to `package-lock.json`. Use the same Node.js version locally to reproduce CI. The workflow uses SHA-pinned official actions, a read-only repository token, and checkout without persisted Git credentials.
 
 1. Confirm that [the workflow file](../.github/workflows/test-automation.yml) exists on the repository's default branch. GitHub requires this before the manual trigger is available. You also need write access to the repository. [GitHub manual workflow documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
-2. In **Settings → Secrets and variables → Actions**, configure `QA_USERNAME` and `QA_PASSWORD` for the QA Cortex simulated shop. For Regression and All outside the eligible main-branch public workflow, also configure `QA_REGISTRATION_EMAIL` and `QA_REGISTRATION_PASSWORD` with a separate synthetic identity. Use credentials unique to this practice application.
+2. In **Settings → Secrets and variables → Actions**, configure the required [workflow secrets](#workflow-secrets) for the selected environment.
 3. Go to **Actions**, select **QA Cortex Test Automation**, choose **Run workflow**, and select the branch and inputs.
 4. Open the run's **Summary** for the test outcome, counts, duration, and artifact links.
 
 | Input | Choices | Default |
 | --- | --- | --- |
-| Environment | `qa` | `qa` |
+| Environment | `qa` or `uat` | `qa` |
+| Execution strategy | Independent (`independent`), Quick Gate (`quick`), Release Gate (`release`) | `independent` |
 | Test suite | `smoke`, `sanity`, `regression`, `all` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 
 Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. For eligible QA runs on main with the approved public demo sign-in, the workflow generates the synthetic registration credentials in the test step. Other runs use the configured registration secrets. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
 
+The suite picker applies to Independent. A gate uses the configured stage sequence, installs the union of its browser projects, and calls the same runner as the local npm command. Stage policy controls the job result. After a blocked stage, the job can still upload a validated QA Pages bundle or an opt-in private diagnostic bundle. UAT cannot publish to Pages. See the [quality gate guide](quality-gates.md).
+
+### Workflow secrets
+
+| Environment | Sanity, Regression and All | Additional for Regression and All |
+| --- | --- | --- |
+| QA | `QA_USERNAME`, `QA_PASSWORD` | `QA_REGISTRATION_EMAIL`, `QA_REGISTRATION_PASSWORD` unless eligible synthetic registration applies |
+| UAT | `UAT_USERNAME`, `UAT_PASSWORD` | `UAT_REGISTRATION_EMAIL`, `UAT_REGISTRATION_PASSWORD` |
+
+Smoke needs no secrets. The workflow injects only the selected environment's required keys and reports missing names before running Playwright. UAT cannot publish under the QA public-report policy.
 ## Execution and failure handling
 
-The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci` and TypeScript validation, then installs Playwright browsers with Linux system dependencies. It installs the browsers required for the selected suite and invokes its npm command. The QA secrets are scoped to the test step. The workflow validates their presence and passes the selected environment through `ENV` without creating a local environment file.
+The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci` and TypeScript validation, then installs Playwright browsers with Linux system dependencies. It installs the browsers required for the selected suite and invokes its npm command. Credentials are scoped to the test step. The workflow validates their presence and passes the selected environment through `ENV` without creating a local environment file.
 
 Playwright's exit status determines whether the test step fails. On failure, report generation still runs where inputs exist. Raw artifact upload is available only when a private repository explicitly enables private diagnostics. A setup failure can leave all report paths empty. The summary distinguishes the job result from the test step outcome, uses Playwright JSON statistics when valid, and reports unavailable counts without substituting zero. If JSON duration is unavailable, it uses the test step duration when recorded. Outside private diagnostics, the test step suppresses raw terminal output and detailed annotations. It reports failure with a fixed message. The summary shows aggregate counts and allowlisted per-attempt details for TC-01 through TC-09, including browser, retry number, status, duration, failure category, and runtime persistence status. A passing test can still fail the job if runtime persistence fails. Categories describe observable symptoms and narrow the next investigation.
 

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readShopCredentials } from './fixtures/shop/shop-credentials.cjs';
 
 const runName = /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/;
 const demoEmail = 'demo@qacortex.com';
@@ -16,18 +17,22 @@ const approvedFill = new Set([
 ]);
 const approvedUrls = new Set(['qacortex.com', 'github.com', 'playwright.dev']);
 export function publicRegistrationInputs(env) {
-  if (!['all', 'regression'].includes(env.SELECTED_SUITE) || env.QA_USERNAME !== demoEmail || env.QA_PASSWORD !== demoPassword) return null;
+  if (env.ENV !== 'qa' || !['all', 'regression'].includes(env.SELECTED_SUITE)) return null;
+  const { fields: { username, password } } = readShopCredentials(env);
+  if (username.value !== demoEmail || password.value !== demoPassword) return null;
   return { email: registrationEmail, password: 'QaSynthetic-' + randomBytes(16).toString('hex') + '!' };
 }
 
 export function demoCredentialsApproved(env) {
-  if (env.SELECTED_SUITE === 'smoke' && !env.QA_USERNAME && !env.QA_PASSWORD &&
-      !env.QA_REGISTRATION_EMAIL && !env.QA_REGISTRATION_PASSWORD) return true;
-  if (env.QA_USERNAME !== demoEmail || env.QA_PASSWORD !== demoPassword) return false;
-  const { QA_REGISTRATION_EMAIL: email, QA_REGISTRATION_PASSWORD: password } = env;
+  if (env.ENV !== undefined && env.ENV !== 'qa') return false;
+  const { environment, fields: { username, password, registrationEmail: email, registrationPassword } } = readShopCredentials(env);
+  if (environment !== 'qa') return false;
+  if (env.SELECTED_SUITE === 'smoke' && !username.value && !password.value &&
+      !email.value && !registrationPassword.value) return true;
+  if (username.value !== demoEmail || password.value !== demoPassword) return false;
   const needsRegistration = ['all', 'regression'].includes(env.SELECTED_SUITE);
-  return !needsRegistration && !email && !password || email === registrationEmail &&
-    /^QaSynthetic-[a-f0-9]{32}!$/.test(password ?? '');
+  return !needsRegistration && !email.value && !registrationPassword.value ||
+    email.value === registrationEmail && /^QaSynthetic-[a-f0-9]{32}!$/.test(registrationPassword.value ?? '');
 }
 
 export function isPublicFillApproved(value) {

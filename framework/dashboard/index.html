@@ -38,7 +38,7 @@
         <div><dt>Reporting mode</dt><dd id="report-mode">—</dd></div>
         <div><dt>Environment</dt><dd id="environment">—</dd></div>
         <div><dt>Browser selection</dt><dd id="browser">—</dd></div>
-        <div><dt>Test suite</dt><dd id="suite">—</dd></div>
+        <div><dt id="suite-label">Test suite</dt><dd id="suite">—</dd></div>
         <div><dt>Execution time (UTC)</dt><dd id="started-at">—</dd></div>
         <div><dt>Duration</dt><dd id="duration">—</dd></div>
         <div><dt>Commit</dt><dd><code id="commit">—</code></dd></div>
@@ -49,7 +49,13 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="stats-title">
+    <section id="gate" class="section" aria-labelledby="gate-title" hidden>
+      <h2 id="gate-title">Quality gate stages</h2>
+      <p id="gate-blocker" class="hint" hidden></p>
+      <div id="gate-stages" class="report-grid"></div>
+    </section>
+
+    <section id="execution-statistics" class="section" aria-labelledby="stats-title">
       <h2 id="stats-title">Execution statistics</h2>
       <dl class="stat-grid">
         <div class="stat"><dt>Total tests</dt><dd id="total">—</dd></div>
@@ -62,7 +68,7 @@
       <p class="hint">Pass rate is the share of executed tests that passed without a flaky outcome. Skipped tests are excluded.</p>
     </section>
 
-    <div class="detail-grid">
+    <div id="execution-details" class="detail-grid">
       <section class="section" id="browsers" aria-labelledby="browser-title">
         <h2 id="browser-title">Cross-browser results</h2>
         <div class="panel browser-panel">

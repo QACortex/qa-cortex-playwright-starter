@@ -1,25 +1,170 @@
 const { existsSync, lstatSync, realpathSync, rmSync } = require('node:fs');
 const { resolve, sep } = require('node:path');
-const settings = require('../../config/project.json');
+const defaults = require('./defaults.ts');
 
 const root = resolve(__dirname, '../..');
+const configFile = 'config/project.config.ts';
+let settings;
+try {
+  settings = require('../../config/project.config.ts');
+} catch {
+  // Parser and module errors can include source text or arbitrary thrown values.
+  throw new Error(`Could not load ${configFile}. Check TypeScript syntax and the module.exports assignment.`);
+}
 const repositoryPattern = /^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i;
 const segment = '[a-z0-9][a-z0-9_.-]*';
 const policyPattern = new RegExp('^automation/(?:' + segment + '/)*' + segment + '\\.mjs$');
-const https = value => {
-  if (typeof value !== 'string') return false;
-  const url = URL.parse(value);
-  return url?.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
-};
+const environmentSelector = /^[a-z][a-z0-9_-]*$/;
+const publicationEnvironmentSelector = /^[a-z][a-z0-9-]{0,19}$/;
+const reservedProductionSelector = /^prod(?:uction)?(?:$|[-_])/;
+const suiteNames = ['smoke', 'sanity', 'regression', 'all'];
+const browserNames = Object.keys(defaults.browserDevices);
+const screenshotModes = ['off', 'on', 'only-on-failure', 'on-first-failure'];
+const recordingModes = [
+  'off', 'on', 'retain-on-failure', 'on-first-retry', 'on-all-retries',
+  'retain-on-first-failure', 'retain-on-failure-and-retries',
+];
+const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
+const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+const objectRecord = value => value !== null && typeof value === 'object' &&
+  [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
-if (!['name', 'brand', 'brandMark', 'description'].every(key => typeof settings[key] === 'string' && settings[key].trim())
-  || !Array.isArray(settings.titleLines) || settings.titleLines.length !== 2 || !settings.titleLines.every(line => typeof line === 'string')
-  || !repositoryPattern.test(settings.repository ?? '') || !https(settings.homeUrl)
-  || !/^\/[a-z0-9_-]+\/$/.test(settings.previewPath ?? '') || !Array.isArray(settings.links)
-  || !settings.links.every(link => typeof link?.label === 'string' && https(link.url))) {
-  throw new Error('Invalid project identity, dashboard link or preview path in config/project.json.');
+function validUrl(value, dashboard = false) {
+  const url = typeof value === 'string' ? URL.parse(value) : null;
+  if (!url || url.username || url.password) return false;
+  return dashboard
+    ? url.protocol === 'https:' && !url.search && !url.hash
+    : ['https:', 'http:'].includes(url.protocol);
 }
 
+function allowedEnvironmentName(name) {
+  return matches(name, environmentSelector) && !reservedProductionSelector.test(name);
+}
+
+function isSupportedEnvironment(name) {
+  return allowedEnvironmentName(name) && objectRecord(settings.environments) &&
+    Object.hasOwn(settings.environments, name);
+}
+
+function describe(value) {
+  if (value === undefined) return 'missing';
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return value.length ? 'an array' : 'an empty array';
+  if (typeof value === 'string') return value.trim() ? 'a string' : 'a blank string';
+  return `type ${typeof value}`;
+}
+
+function validateProject() {
+  const errors = [];
+  function expect(path, value, valid, expected) {
+    if (!valid) errors.push(`${path}: expected ${expected}; received ${describe(value)}.`);
+    return valid;
+  }
+  function record(path, value, keys) {
+    if (!expect(path, value, objectRecord(value), 'an object')) return false;
+    if (keys && Object.keys(value).some(key => !keys.includes(key))) {
+      // Unknown key names are user-supplied and may themselves contain sensitive data.
+      errors.push(`${path}: contains an unknown property; allowed properties: ${keys.join(', ')}.`);
+    }
+    return true;
+  }
+  function integer(path, value, minimum) {
+    expect(path, value, Number.isSafeInteger(value) && value >= minimum,
+      minimum === 0 ? 'a non-negative integer' : 'a positive integer');
+  }
+  function browsers(path, value, allowed) {
+    if (!expect(path, value, Array.isArray(value) && value.length > 0, 'a non-empty browser array')) return;
+    for (const [index, browser] of value.entries()) {
+      expect(`${path}[${index}]`, browser, allowed.includes(browser), `one of ${allowed.join(', ')}`);
+    }
+    if (new Set(value).size !== value.length) errors.push(`${path}: browser names must be unique.`);
+  }
+
+  const identity = ['name', 'brand', 'brandMark', 'description'];
+  if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
+    'links', 'defaultEnvironment', 'environments', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
+    for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
+    const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
+      publication, browser, evidence, qualityGates } = settings;
+    expect('titleLines', titleLines, Array.isArray(titleLines) && titleLines.length === 2 &&
+      nonEmpty(titleLines[0]) && nonEmpty(titleLines[1]), 'two non-empty strings');
+    expect('homeUrl', homeUrl, validUrl(homeUrl, true), 'an HTTPS URL without credentials, query or fragment');
+    expect('repository', repository, matches(repository, repositoryPattern), 'a GitHub owner/repository');
+    expect('previewPath', previewPath, matches(previewPath, /^\/[a-z0-9_-]+\/$/), 'a path like /my-project/');
+    if (expect('links', links, Array.isArray(links), 'an array of dashboard links')) {
+      for (const [index, link] of links.entries()) {
+        const path = `links[${index}]`;
+        if (!record(path, link, ['label', 'url'])) continue;
+        expect(`${path}.label`, link.label, nonEmpty(link.label), 'a non-empty string');
+        expect(`${path}.url`, link.url, validUrl(link.url, true), 'an HTTPS URL without credentials, query or fragment');
+      }
+    }
+    if (record('environments', environments)) {
+      expect('environments', environments, Object.keys(environments).length > 0, 'at least one environment profile');
+      for (const [index, [name, targets]] of Object.entries(environments).entries()) {
+        const path = `environments[profile #${index + 1}]`;
+        expect(`${path} name`, name, allowedEnvironmentName(name), 'a lowercase non-production selector using letters, digits, hyphens or underscores');
+        if (!record(path, targets, ['baseURL', 'labBaseURL'])) continue;
+        for (const key of ['baseURL', 'labBaseURL']) {
+          expect(`${path}.${key}`, targets[key], validUrl(targets[key]), 'an absolute HTTP or HTTPS URL without embedded credentials');
+        }
+      }
+    }
+    expect('defaultEnvironment', defaultEnvironment, isSupportedEnvironment(defaultEnvironment), 'a configured non-production environment');
+    if (record('execution', execution, ['fullyParallel', 'browsers', 'workers', 'suites', 'timeout', 'assertionTimeout', 'localRetries', 'ciRetries'])) {
+      expect('execution.fullyParallel', execution.fullyParallel, typeof execution.fullyParallel === 'boolean', 'a boolean');
+      browsers('execution.browsers', execution.browsers, browserNames);
+      integer('execution.workers', execution.workers, 1);
+      integer('execution.timeout', execution.timeout, 1);
+      integer('execution.assertionTimeout', execution.assertionTimeout, 1);
+      integer('execution.localRetries', execution.localRetries, 0);
+      integer('execution.ciRetries', execution.ciRetries, 0);
+      if (record('execution.suites', execution.suites, suiteNames)) {
+        const selected = browserNames.filter(name => Array.isArray(execution.browsers) && execution.browsers.includes(name));
+        for (const name of suiteNames) {
+          const path = `execution.suites.${name}`;
+          const suite = execution.suites[name];
+          if (!record(path, suite, ['browsers', 'workers'])) continue;
+          browsers(`${path}.browsers`, suite.browsers, selected.length ? selected : browserNames);
+          integer(`${path}.workers`, suite.workers, 1);
+        }
+      }
+    }
+    if (record('browser', browser, ['headless', 'testIdAttribute', 'actionTimeout', 'navigationTimeout'])) {
+      expect('browser.headless', browser.headless, typeof browser.headless === 'boolean', 'a boolean');
+      expect('browser.testIdAttribute', browser.testIdAttribute, nonEmpty(browser.testIdAttribute), 'a non-empty string');
+      integer('browser.actionTimeout', browser.actionTimeout, 0);
+      integer('browser.navigationTimeout', browser.navigationTimeout, 0);
+    }
+    if (record('evidence', evidence, ['screenshot', 'video', 'trace'])) {
+      for (const [name, modes] of Object.entries({ screenshot: screenshotModes, video: recordingModes, trace: recordingModes })) {
+        expect(`evidence.${name}`, evidence[name], modes.includes(evidence[name]), `one of ${modes.join(', ')}`);
+      }
+    }
+    if (record('qualityGates', qualityGates, ['quick', 'release', 'failOnFlaky', 'failOnSkipped'])) {
+      for (const name of ['quick', 'release']) {
+        const stages = qualityGates[name];
+        expect(`qualityGates.${name}`, stages, Array.isArray(stages) && stages.length > 0 &&
+          stages.every(stage => suiteNames.includes(stage)) && new Set(stages).size === stages.length,
+        `a non-empty sequence of distinct suites (${suiteNames.join(', ')})`);
+      }
+      for (const key of ['failOnFlaky', 'failOnSkipped']) {
+        expect(`qualityGates.${key}`, qualityGates[key], typeof qualityGates[key] === 'boolean', 'a boolean');
+      }
+    }
+    if (publication !== undefined && record('publication', publication, ['repository', 'environment', 'policy'])) {
+      expect('publication.repository', publication.repository, matches(publication.repository, repositoryPattern), 'an approved GitHub owner/repository');
+      expect('publication.environment', publication.environment,
+        matches(publication.environment, publicationEnvironmentSelector) && isSupportedEnvironment(publication.environment),
+        'a configured non-production environment using up to 20 lowercase letters, digits or hyphens');
+      expect('publication.policy', publication.policy, Boolean(resolvePolicyPath(publication.policy)),
+        'an existing .mjs file under automation/ with no symbolic links');
+    }
+  }
+  if (errors.length) throw new Error(`Invalid configuration in ${configFile}:\n- ${errors.join('\n- ')}`);
+}
+
+validateProject();
 const repositoryUrl = 'https://github.com/' + settings.repository;
 const artifactRoot = resolve(root, 'artifacts');
 const artifactPath = (...parts) => {
@@ -27,6 +172,17 @@ const artifactPath = (...parts) => {
   if (path !== artifactRoot && !path.startsWith(artifactRoot + sep)) throw new Error('Artifact path escapes its root.');
   return path;
 };
+
+function resolveEnvironment(env = process.env) {
+  const { defaultEnvironment, environments } = settings;
+  const selected = env.ENV === undefined ? defaultEnvironment : env.ENV;
+  const name = typeof selected === 'string' ? selected.trim().toLowerCase() : null;
+  if (!isSupportedEnvironment(name)) {
+    throw new Error(`Invalid configuration in ${configFile}: Unsupported ENV value. ` +
+      'Set ENV to a profile defined in environments, or unset ENV to use defaultEnvironment.');
+  }
+  return { ...environments[name], name };
+}
 
 function checkedPath(base, target, isDirectory = true) {
   if (target !== base && !target.startsWith(base + sep)) throw new Error('Path is outside its configured root.');
@@ -49,16 +205,22 @@ function checkedPath(base, target, isDirectory = true) {
   }
 }
 
-function policyPath() {
-  const { policy, repository, environment } = settings.publication ?? {};
-  if (!/^[a-z][a-z0-9-]{0,19}$/.test(environment ?? '') || repository !== settings.repository || typeof policy !== 'string' || !policyPattern.test(policy)) return null;
+function resolvePolicyPath(policy) {
+  if (!matches(policy, policyPattern)) return null;
   const path = resolve(root, policy);
   try {
     checkedPath(resolve(root, 'automation'), path, false);
-    return path;
+    return existsSync(path) ? path : null;
   } catch {
     return null;
   }
+}
+
+function policyPath() {
+  const { policy, repository, environment } = settings.publication ?? {};
+  if (!matches(environment, publicationEnvironmentSelector) ||
+    !isSupportedEnvironment(environment) || repository !== settings.repository) return null;
+  return resolvePolicyPath(policy);
 }
 
 function isHostedPublication(env) {
@@ -71,8 +233,38 @@ function assertArtifactPath(path) {
   checkedPath(artifactRoot, path);
 }
 
+function gatePath(runId, ...parts) {
+  if (!/^gate-[0-9a-f]{32}$/.test(runId ?? '')) throw new Error('Invalid quality gate run ID.');
+  const gate = artifactPath('quality-gates', runId);
+  const path = resolve(gate, ...parts);
+  if (path !== gate && !path.startsWith(gate + sep)) throw new Error('Quality gate path escapes its run.');
+  return path;
+}
+
+function gateStage(env = process.env) {
+  const { QA_CORTEX_GATE_RUN: run, QA_CORTEX_GATE_STAGE: stage } = env;
+  if (run === undefined && stage === undefined) return null;
+  if (!suiteNames.includes(stage)) throw new Error('Invalid quality gate stage.');
+  const path = gatePath(run, stage);
+  assertArtifactPath(path);
+  return { run, stage, path };
+}
+
+function executionArtifactPath(...parts) {
+  const gate = gateStage();
+  return gate ? gatePath(gate.run, gate.stage, ...parts) : artifactPath(...parts);
+}
+
+function loadLocalEnvironment() {
+  try {
+    process.loadEnvFile(resolve(root, '.env'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
 function companionReports(reportRoot) {
-  const current = reportRoot === artifactPath('reports') ||
+  const current = reportRoot === artifactPath(defaults.reporting.paths.reports) ||
     ['playwright', 'allure'].some(name => existsSync(resolve(reportRoot, name)));
   return current
     ? { playwright: 'playwright', allure: 'allure', testResults: '../test-results' }
@@ -80,12 +272,17 @@ function companionReports(reportRoot) {
 }
 
 function cleanExecution() {
-  for (const directory of ['reports', 'test-results', 'allure-results', 'dashboard']) {
+  const { reports, testResults, allureResults } = defaults.reporting.paths;
+  for (const directory of [reports, testResults, allureResults, 'dashboard']) {
     const path = artifactPath(directory);
     assertArtifactPath(path);
     rmSync(path, { recursive: true, force: true });
   }
 }
 
-module.exports = { settings, root, repositoryUrl, artifactPath, assertArtifactPath, policyPath, isHostedPublication, companionReports, cleanExecution };
+module.exports = {
+  settings, defaults, root, repositoryUrl, artifactPath, assertArtifactPath, resolveEnvironment,
+  isSupportedEnvironment, policyPath, isHostedPublication, companionReports, cleanExecution,
+  gatePath, gateStage, executionArtifactPath, loadLocalEnvironment,
+};
 

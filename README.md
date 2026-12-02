@@ -19,7 +19,7 @@ A reusable Playwright and TypeScript starter for browser automation. Its working
 
 - Two TypeScript shopping scenarios for existing and newly registered users.
 - Page objects, shared UI components, and nine named Playwright steps.
-- Environment selection, local credential loading, a production opt-in guard, and shared JSON fixtures.
+- QA and UAT targets, local credential loading, and shared JSON fixtures.
 - HTML, JUnit, JSON, and Allure reports, plus terminal output and conditional GitHub Actions annotations.
 - Per-test invoice PDFs and retained failure screenshots, videos, and traces.
 
@@ -59,7 +59,7 @@ await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 
 Install Git, Node.js with npm, and the Playwright browser binaries. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version explicitly in your Node version manager or installer. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. VS Code is optional.
 
-## Quick start
+## Quick Start
 
 Open a terminal in the project root, where `package.json` and the lockfile are located.
 
@@ -71,52 +71,63 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 On Linux, use `npx playwright install --with-deps` if the browser system packages are missing. To create the local file in a POSIX shell, use `test -f .env || cp .env.example .env`.
 
-Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` with the demo sign-in values displayed by the shop. Keep `.env` local. Each environment profile maps both the Shop and Lab base URLs. The Shop scenarios read the QA credential keys explicitly. See [test data and environment setup](docs/test-data-management.md) for details.
+Use `ENV=qa` and the `QA_` credential keys, or use `ENV=uat` and the `UAT_` keys in your local `.env`. Keep `.env` local. The shell takes precedence over the file, and each run uses credentials from its selected profile. See [test data and environment setup](docs/test-data-management.md) for required keys and custom profile naming.
 
-## Run the tests
+## Test Execution
 
 | Command | Batch 3 cases | Browser | Workers |
 | --- | --- | --- | ---: |
 | `npm run test:smoke` | TC-01 | Chromium | 1 |
 | `npm run test:sanity` | TC-02 | Chromium | 1 |
 | `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
-| `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
+| `npm test` or `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 
-Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
+Start with `npm run test:smoke` for a credential-free run. `npm test` runs All and requires the selected environment's Shop sign-in and registration credentials. Sanity requires sign-in credentials. Regression and All require both accounts even when an override selects only Lab tests. Discovery and direct Lab-only Playwright runs require no Shop credentials.
 
 ```powershell
-npm run typecheck
-npm run test:regression -- --list --reporter=list
-npx playwright test --project=chromium --workers=1 --grep TC-05
+npm run test:smoke
+npm test
+npm run test:all -- --list
 ```
 
 Each Lab test opens the configured Lab home page and uses the sidebar to select its scenario. TC-09 checks the shipment status in order from Pending through Delivered. TC-02 and TC-03 share the [shopping workflow](docs/e2e-scenario.md) and run in separate browser contexts.
 
-Run `npm run lint` to check JavaScript and TypeScript, including Playwright specs. Run `npm run lint:fix` to apply available fixes and review the resulting diff.
+### Quality gates
 
-### Developer commands
+Use the independent commands above to run one suite. Gates run whole suites sequentially and stop when a stage is blocked.
 
-Pass Playwright options and test filters after `--`.
+```powershell
+npm run gate:quick
+npm run gate:release
+```
 
-| Command | Example |
-| --- | --- |
-| Rerun failed tests from your last Chromium run | `npm run test:failed -- --project=chromium` |
-| Open UI mode with the Chromium tests available to inspect and run | `npm run test:ui -- --project=chromium` |
-| Step through the Lab form test in Playwright Inspector | `npm run test:debug -- automation/tests/lab/user-information.spec.ts --project=chromium` |
-| Record interactions against a local app using this repo's test ID attribute | `npm run codegen -- --test-id-attribute=data-test http://localhost:3000` |
+Quick runs Smoke → Sanity and plans two browser test instances. Release runs Smoke → Sanity → Regression and plans 29 instances across nine unique cases. Regression intentionally repeats the Smoke and Sanity scenarios. Quick needs the selected environment’s existing Shop account. Release also needs its registration account unless eligible hosted QA synthetic registration applies. Gate commands reserve their full coverage and accept no execution overrides.
 
-For a failed-test rerun, use the same project selection and output directory as the preceding run. The default state file is `artifacts/test-results/.last-run.json`. Rerun before `npm run reports:clean`, `npm run test:fresh`, or another test run. Explicit cleanup removes this file, and Playwright can run the full selection when the file is missing. If the earlier run used `--output` or `--last-failed-file`, pass the same option and path again.
+Every run writes a summary and stage reports under `artifacts/quality-gates/<run-id>/`. See the [quality gate guide](docs/quality-gates.md) for the policy, dashboard preview, and failure diagnosis.
 
-Selecting a Lab test directly requires no Shop credentials. If you select a Shop scenario in UI or Inspector, supply the credentials for that scenario. Codegen runs independently of the test configuration.
+## Flexible Execution Overrides
 
-## Generate and open reports
+Put native Playwright arguments after `--`. Explicit browser and worker choices take precedence over suite settings. Project defaults supply settings the suite leaves unspecified. File selection, `--grep` and `--grep-invert` narrow the selected suite.
+
+```powershell
+npm test -- --project=chromium
+npm test -- --project=chromium --project=firefox
+npm test -- --grep TC-01
+npm run test:regression -- --project=chromium --headed --workers=2
+npm run test:smoke -- automation/tests/lab/user-information.spec.ts --retries=1 --timeout=45000 --repeat-each=2 --max-failures=1
+```
+
+Use `--list` to preview the result before running tests. Use `--project` for browser selection. Suite commands use the checked-in config. To select a different config, run Playwright directly with `npx playwright test --config <file>`.
+
+## Reporting
 
 ```powershell
 npm run test:fresh
 npm run report:html
-npm run report:allure:generate
-npm run report:allure:open
+npm run report:allure
 ```
+
+`report:allure` generates the report and opens it after generation succeeds. The separate generation and open commands remain available for CI and troubleshooting.
 
 Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs replace per-execution reports, dashboards, and failure artifacts. Historical runtime exports and legacy output are preserved. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
 
@@ -131,17 +142,43 @@ node framework/dashboard/preview-dashboard.mjs
 
 The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
 
+## Developer Tools
+
+Pass Playwright options and test filters after `--`.
+
+| Command | Example |
+| --- | --- |
+| Rerun failed tests from your last Chromium run | `npm run test:failed -- --project=chromium` |
+| Open UI mode with the Chromium tests available to inspect and run | `npm run test:ui -- --project=chromium` |
+| Step through the Lab form test in Playwright Inspector | `npm run test:debug -- automation/tests/lab/user-information.spec.ts --project=chromium` |
+| Record interactions against a local app using this repo's test ID attribute | `npm run codegen -- --test-id-attribute=data-test http://localhost:3000` |
+
+For a failed-test rerun, use the same project selection and output directory as the preceding run. The default state file is `artifacts/test-results/.last-run.json`. Rerun before `npm run reports:clean`, `npm run test:fresh`, or another test run. Explicit cleanup removes this file, and Playwright can run the full selection when the file is missing. If the earlier run used `--output` or `--last-failed-file`, pass the same option and path again.
+
+Selecting a Lab test directly requires no Shop credentials. If you select a Shop scenario in UI or Inspector, supply the credentials for that scenario. Codegen runs independently of the test configuration.
+
+## Framework Validation
+
+Run the checks used by PR validation, then list the Playwright tests without running them.
+
+```powershell
+npm run check
+npm run test:all -- --list
+```
+
+Use `npm run lint`, `npm run typecheck`, or `npm run test:validation` to run one check. Use `npm run lint:fix` to apply available lint fixes.
+
 ## Run in GitHub Actions
 
 Pull requests targeting `main` run ESLint, TypeScript checking, framework validation tests, and Playwright discovery. Run the same checks locally with `npm run check` and `npx --no-install playwright test --list --reporter=list`. These checks require no Shop credentials, browser binaries, or hosted application access. See the [PR validation workflow guide](docs/github-actions.md#pull-request-validation).
 
 The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
-1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
+1. In **Settings → Secrets and variables → Actions**, configure the [secrets for the selected environment and suite](docs/github-actions.md#workflow-secrets).
 2. Open **Actions → QA Cortex Test Automation → Run workflow**, select the branch and inputs, then start the run.
 3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
 
-Select `qa` and one of the four suites. Regression and All include registration. See the [CI workflow guide](docs/github-actions.md) for credential and publication rules.
+Select `qa` or `uat` and one of the four suites. Regression and All include registration. Only eligible QA runs can publish to Pages. See the [CI workflow guide](docs/github-actions.md) for credential and publication rules.
 
 ## Repository structure
 
@@ -167,7 +204,7 @@ qa-cortex-playwright-starter/
 └── .github/workflows/test-automation.yml
 ```
 
-Develop tests in `automation/`, configure targets and project identity in `config/`, and open outputs from `artifacts/`. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
+Develop tests in `automation/`, edit project identity and environment targets in [`config/project.config.ts`](config/project.config.ts), and open outputs from `artifacts/`. Keep secrets and runtime overrides in `.env` or the shell. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
 
 ## Documentation
 

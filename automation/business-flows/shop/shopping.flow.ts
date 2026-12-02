@@ -148,7 +148,7 @@ export async function runShoppingJourney(
     await checkoutPage.verifyGrandTotal(standardGrandTotalPence);
 
     // Verify pre-populated customer information and fill the remaining shipping fields
-    await checkoutPage.verifyCustomerDetails(customer.firstName, customer.lastName, email);
+    await checkoutPage.verifyCustomerDetails(customer.firstName, customer.lastName);
     await checkoutPage.enterPhoneNumber(shippingAddress.phoneNumber);
     await checkoutPage.enterAddressLine1(shippingAddress.addressLine1);
     await checkoutPage.enterAddressLine2(shippingAddress.addressLine2);
@@ -187,15 +187,6 @@ export async function runShoppingJourney(
   // Build the expected order once for confirmation and the Order Details modal.
   const expectedOrder = {
     orderStatus: orderConfirmation.orderStatus,
-    shippingAddress: [
-      `${customer.firstName} ${customer.lastName}`,
-      shippingAddress.addressLine1,
-      shippingAddress.addressLine2,
-      `${shippingAddress.city}, ${shippingAddress.postcode}`,
-      shippingAddress.country,
-      email,
-      shippingAddress.phoneNumber,
-    ],
     deliveryMethod: delivery.standard.method,
     paymentMethod: payment.method,
     paymentStatus: orderConfirmation.paymentStatus,

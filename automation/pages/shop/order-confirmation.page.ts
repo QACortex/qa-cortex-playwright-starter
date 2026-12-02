@@ -34,8 +34,9 @@ export class OrderConfirmationPage {
 
   // Verification methods
   async verifyPageLoaded(): Promise<void> {
-    await expect(this.page).toHaveURL(url => url.pathname.endsWith('/orders.html') && Boolean(url.searchParams.get('order')));
-    await expect(this.heading).toBeVisible();
+    await expect(this.page, 'Checkout should navigate to the order confirmation after submission')
+      .toHaveURL(url => url.pathname.endsWith('/orders.html') && Boolean(url.searchParams.get('order')));
+    await expect(this.heading, 'Order confirmation should show the success heading').toBeVisible();
   }
 
   async verifyOrderIdInUrl(expectedOrderId: string): Promise<void> {

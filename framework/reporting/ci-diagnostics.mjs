@@ -1,8 +1,9 @@
 import { publicationPolicy } from '../security/publication-policy.mjs';
+import project from '../configuration/project.cjs';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 
-const projects = new Set(['chromium', 'firefox', 'webkit']);
+const projects = new Set(project.settings.execution.browsers);
 const tests = publicationPolicy?.diagnostics ?? new Map();
 const attemptStatuses = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
 const persistenceStatuses = new Set(['persisted', 'not-staged', 'failed', 'not-finalized']);
@@ -84,7 +85,8 @@ function readJson(path) {
 }
 
 if (import.meta.main) {
-  const report = readJson('artifacts/reports/json/results.json');
-  const runtime = readJson('artifacts/reports/runtime-diagnostics.json');
+  const { paths } = project.defaults.reporting;
+  const report = readJson(project.artifactPath(paths.json));
+  const runtime = readJson(project.artifactPath(paths.runtimeDiagnostics));
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, renderAttemptDiagnostics(report, runtime));
 }
