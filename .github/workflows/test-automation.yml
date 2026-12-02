@@ -126,8 +126,8 @@ jobs:
             export QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD
             unset registration
           fi
-          # Show missing key names even when normal test output is suppressed.
-          node -e "try { require('./automation/fixtures/shop/shop-credentials.cjs').validateShopSuiteCredentials(process.env.SELECTED_SUITE) } catch (error) { console.error(error.message); process.exitCode = 1 }"
+          # Run the configured preflight even when normal test output is suppressed.
+          node -e "try { require('./framework/configuration/suite-preflight.cjs').loadSuitePreflight()?.validate(process.env.SELECTED_SUITE) } catch { console.error('Configured suite preflight failed.'); process.exitCode = 1 }"
           approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './framework/security/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
           printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
           npm run reports:clean

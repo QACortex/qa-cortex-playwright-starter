@@ -41,4 +41,12 @@ function requireShopCredentials(account, env = process.env) {
   return { email: username.value, password: password.value };
 }
 
-module.exports = { readShopCredentials, validateShopSuiteCredentials, requireShopCredentials };
+function unusedCredentialKeys(suite, env) {
+  const { fields } = readShopCredentials(env);
+  const unused = [];
+  if (suite === 'smoke') unused.push(fields.username.name, fields.password.name);
+  if (suite === 'smoke' || suite === 'sanity') unused.push(fields.registrationEmail.name, fields.registrationPassword.name);
+  return unused;
+}
+
+module.exports = { validate: validateShopSuiteCredentials, unusedCredentialKeys, readShopCredentials, validateShopSuiteCredentials, requireShopCredentials };

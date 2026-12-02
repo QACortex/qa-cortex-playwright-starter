@@ -12,6 +12,8 @@ export class LabHomePage {
   }
 
   async open(): Promise<void> {
-    await this.page.goto(project.resolveEnvironment().labBaseURL);
+    const lab = project.resolveEnvironment().targets?.lab;
+    if (!lab) throw new Error('The Lab example requires environments.<profile>.targets.lab in config/project.config.ts.');
+    await this.page.goto(lab);
   }
 }

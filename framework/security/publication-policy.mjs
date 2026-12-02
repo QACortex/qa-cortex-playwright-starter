@@ -10,6 +10,7 @@ async function loadPublicationPolicy() {
       'publicRuntimeRecord', 'isPublicRuntimeExport', 'runtimeLabel',
       'isApprovedPhone', 'hasDemoCredential'];
     if (!policy || !callbacks.every(key => typeof policy[key] === 'function') ||
+        (policy.publicSuiteInputs !== undefined && typeof policy.publicSuiteInputs !== 'function') ||
         typeof policy.invoiceAttachmentName !== 'string' || !policy.invoiceAttachmentName.trim() ||
         !/^[a-f0-9]{64}$/.test(policy.invoiceFingerprint ?? '') || !Array.isArray(policy.invoiceText) ||
         !policy.invoiceText.length || !policy.invoiceText.every(value => typeof value === 'string' || value instanceof RegExp) ||

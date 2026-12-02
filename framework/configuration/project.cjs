@@ -13,7 +13,7 @@ try {
 }
 const repositoryPattern = /^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i;
 const segment = '[a-z0-9][a-z0-9_.-]*';
-const policyPattern = new RegExp('^automation/(?:' + segment + '/)*' + segment + '\\.mjs$');
+const automationPattern = new RegExp('^automation/(?:' + segment + '/)*' + segment + '\\.(?:cjs|mjs)$');
 const environmentSelector = /^[a-z][a-z0-9_-]*$/;
 const publicationEnvironmentSelector = /^[a-z][a-z0-9-]{0,19}$/;
 const reservedProductionSelector = /^prod(?:uction)?(?:$|[-_])/;
@@ -82,7 +82,7 @@ function validateProject() {
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
   if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
-    'links', 'defaultEnvironment', 'environments', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
+    'links', 'defaultEnvironment', 'environments', 'suitePreflight', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
     const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
       publication, browser, evidence, qualityGates } = settings;
@@ -104,9 +104,15 @@ function validateProject() {
       for (const [index, [name, targets]] of Object.entries(environments).entries()) {
         const path = `environments[profile #${index + 1}]`;
         expect(`${path} name`, name, allowedEnvironmentName(name), 'a lowercase non-production selector using letters, digits, hyphens or underscores');
-        if (!record(path, targets, ['baseURL', 'labBaseURL'])) continue;
-        for (const key of ['baseURL', 'labBaseURL']) {
-          expect(`${path}.${key}`, targets[key], validUrl(targets[key]), 'an absolute HTTP or HTTPS URL without embedded credentials');
+        if (!record(path, targets, ['baseURL', 'targets'])) continue;
+        const urlExpectation = 'an absolute HTTP or HTTPS URL without embedded credentials';
+        expect(`${path}.baseURL`, targets.baseURL, validUrl(targets.baseURL), urlExpectation);
+        if (targets.targets !== undefined && record(`${path}.targets`, targets.targets)) {
+          for (const [position, [target, url]] of Object.entries(targets.targets).entries()) {
+            const targetPath = `${path}.targets[target #${position + 1}]`;
+            expect(`${targetPath} name`, target, matches(target, environmentSelector), 'a lowercase target name using letters, digits, hyphens or underscores');
+            expect(targetPath, url, validUrl(url), urlExpectation);
+          }
         }
       }
     }
@@ -152,12 +158,16 @@ function validateProject() {
         expect(`qualityGates.${key}`, qualityGates[key], typeof qualityGates[key] === 'boolean', 'a boolean');
       }
     }
+    if (settings.suitePreflight !== undefined) {
+      expect('suitePreflight', settings.suitePreflight, Boolean(resolveAutomationModule(settings.suitePreflight, '.cjs')),
+        'an existing .cjs file under automation/ with no symbolic links');
+    }
     if (publication !== undefined && record('publication', publication, ['repository', 'environment', 'policy'])) {
       expect('publication.repository', publication.repository, matches(publication.repository, repositoryPattern), 'an approved GitHub owner/repository');
       expect('publication.environment', publication.environment,
         matches(publication.environment, publicationEnvironmentSelector) && isSupportedEnvironment(publication.environment),
         'a configured non-production environment using up to 20 lowercase letters, digits or hyphens');
-      expect('publication.policy', publication.policy, Boolean(resolvePolicyPath(publication.policy)),
+      expect('publication.policy', publication.policy, Boolean(resolveAutomationModule(publication.policy, '.mjs')),
         'an existing .mjs file under automation/ with no symbolic links');
     }
   }
@@ -205,9 +215,9 @@ function checkedPath(base, target, isDirectory = true) {
   }
 }
 
-function resolvePolicyPath(policy) {
-  if (!matches(policy, policyPattern)) return null;
-  const path = resolve(root, policy);
+function resolveAutomationModule(file, extension) {
+  if (!matches(file, automationPattern) || !file.endsWith(extension)) return null;
+  const path = resolve(root, file);
   try {
     checkedPath(resolve(root, 'automation'), path, false);
     return existsSync(path) ? path : null;
@@ -220,7 +230,7 @@ function policyPath() {
   const { policy, repository, environment } = settings.publication ?? {};
   if (!matches(environment, publicationEnvironmentSelector) ||
     !isSupportedEnvironment(environment) || repository !== settings.repository) return null;
-  return resolvePolicyPath(policy);
+  return resolveAutomationModule(policy, '.mjs');
 }
 
 function isHostedPublication(env) {
@@ -282,7 +292,7 @@ function cleanExecution() {
 
 module.exports = {
   settings, defaults, root, repositoryUrl, artifactPath, assertArtifactPath, resolveEnvironment,
-  isSupportedEnvironment, policyPath, isHostedPublication, companionReports, cleanExecution,
+  isSupportedEnvironment, resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution,
   gatePath, gateStage, executionArtifactPath, loadLocalEnvironment,
 };
 

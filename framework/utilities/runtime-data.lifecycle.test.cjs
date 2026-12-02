@@ -25,6 +25,7 @@ async function fixture(t) {
   }
   const localSettings = { ...settings };
   delete localSettings.publication;
+  delete localSettings.suitePreflight;
   await mkdir(join(root, 'config'));
   await writeFile(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify(localSettings));
   await writeFile(join(root, 'playwright.config.cjs'), `

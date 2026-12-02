@@ -16,7 +16,7 @@ test('rejects removed, unknown, and empty selectors without defaulting to QA', (
 });
 
 test('supports configured non-production targets', async () => {
-  const targets = { baseURL: 'https://preview.example.invalid/shop/', labBaseURL: 'http://localhost/lab/' };
+  const targets = { baseURL: 'https://preview.example.invalid/shop/', targets: { tools: 'http://localhost/tools/' } };
   const fixture = syntheticProject({
     environments: { ...project.settings.environments, preview: targets },
   });

@@ -123,6 +123,10 @@ const tests = new Map([
 
 export default {
   publicRegistrationInputs,
+  publicSuiteInputs: (suite, env) => {
+    const inputs = publicRegistrationInputs({ ...env, SELECTED_SUITE: suite });
+    return inputs && { QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password };
+  },
   demoCredentialsApproved,
   isPublicFillApproved,
   invoiceAttachmentName: 'Order Invoice',

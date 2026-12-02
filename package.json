@@ -19,7 +19,7 @@
     "report:allure:generate": "allure generate artifacts/allure-results --clean --output artifacts/reports/allure",
     "report:allure:open": "allure open artifacts/reports/allure",
     "reports:clean": "node -e \"require('./framework/configuration/project.cjs').cleanExecution()\"",
-    "test:validation": "node --test framework/configuration/*.test.mjs framework/reporting/*.test.mjs framework/security/*.test.mjs framework/utilities/*.test.cjs automation/publication-policy.test.mjs",
+    "test:validation": "node --test framework/configuration/*.test.mjs framework/reporting/*.test.mjs framework/security/*.test.mjs framework/utilities/*.test.cjs automation/**/*.test.mjs",
     "test:failed": "playwright test --last-failed",
     "test:ui": "playwright test --ui",
     "test:debug": "playwright test --debug=inspector",

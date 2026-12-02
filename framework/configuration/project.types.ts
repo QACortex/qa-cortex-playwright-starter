@@ -7,7 +7,7 @@ type BrowserName = keyof FrameworkDefaults['browserDevices'];
 type SuiteName = 'smoke' | 'sanity' | 'regression' | 'all';
 type Suite = { browsers: readonly BrowserName[]; workers: number };
 
-export type EnvironmentTargets = { baseURL: string; labBaseURL: string };
+export type EnvironmentTargets = { baseURL: string; targets?: Readonly<Record<string, string>> };
 
 export type ProjectConfig = {
   name: string;
@@ -21,6 +21,7 @@ export type ProjectConfig = {
   links: readonly { label: string; url: string }[];
   defaultEnvironment: string;
   environments: Readonly<Record<string, EnvironmentTargets>>;
+  suitePreflight?: string;
   publication?: { policy: string; repository: string; environment: string };
   execution: Required<Pick<PlaywrightTestConfig, 'fullyParallel'>> & {
     browsers: readonly BrowserName[];

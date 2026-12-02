@@ -34,6 +34,11 @@ export function publicRegistrationInputs(env) {
   return publicationPolicy?.publicRegistrationInputs(env) ?? null;
 }
 
+export function publicSuiteInputs(suite, env) {
+  if (!project.isHostedPublication(env) || env.PRIVATE_DIAGNOSTICS === 'true') return null;
+  return publicationPolicy?.publicSuiteInputs?.(suite, { ...env }) ?? null;
+}
+
 export function demoCredentialsApproved(env) {
   return publicationPolicy?.demoCredentialsApproved(env) === true;
 }

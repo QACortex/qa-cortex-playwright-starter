@@ -8,7 +8,23 @@ This reference covers the 22 configuration topics from the original Playwright 1
 
 ### Environment Configuration
 
-Set `ENV` to a configured profile in the shell or `.env`. The framework defaults to QA when the selector is unset and rejects an explicit unknown selector. The selected profile supplies the Shop and Lab URLs. See [test data management](test-data-management.md) for credential and target selection.
+Set `ENV` to a configured profile in the shell or `.env`. The framework defaults to QA when the selector is unset and rejects an explicit unknown selector. Each profile requires a primary `baseURL` for Playwright. Use optional `targets` for named URLs your tests resolve explicitly. The bundled Lab uses `targets.lab`. A single-application profile can be as simple as `qa: { baseURL: 'http://localhost:3000/' }`. See [test data management](test-data-management.md) for credential selection.
+
+### Optional suite preflight
+
+For application-specific checks before named suites, set `suitePreflight: 'automation/preflight.cjs'` in the project config. Export a synchronous `validate(suite, env)` function. Return normally to proceed or throw to block the suite. The framework displays a fixed message for the suite, so the exception and its values stay private.
+
+```js
+exports.validate = (suite, env) => {
+  if (suite !== 'smoke' && !env.TEST_ACCOUNT_TOKEN?.trim()) {
+    throw new Error('A test account token is required.');
+  }
+};
+```
+
+Omit the setting if your suites need no preflight. Discovery skips validation. Direct Playwright selections use their own fixtures to check scenario-specific requirements. The optional synchronous `unusedCredentialKeys(suite, env)` hook returns environment-prefixed credential names to blank in Quality Gate child processes. Keep credential values out of integration logs.
+
+For a Quality Gate eligible for public reporting, an approved publication policy can optionally expose `publicSuiteInputs(suite, env)` and return a map of environment-prefixed synthetic credential variables, or `null`. The gate applies the map before validation and still requires the existing approval and report checks. Local, unapproved and private-diagnostics runs skip this hook.
 
 ### Test Discovery Configuration
 

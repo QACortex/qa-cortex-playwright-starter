@@ -7,11 +7,11 @@ const product = 'Playwright Starter';
 const environments = {
   qa: {
     baseURL: 'https://qacortex.com/shop/',
-    labBaseURL: 'https://qacortex.com/lab-app/',
+    targets: { lab: 'https://qacortex.com/lab-app/' },
   },
   uat: {
     baseURL: 'https://qacortex.com/shop/',
-    labBaseURL: 'https://qacortex.com/lab-app/',
+    targets: { lab: 'https://qacortex.com/lab-app/' },
   },
 } satisfies ProjectConfig['environments'];
 
@@ -30,12 +30,15 @@ const settings = {
   previewPath: `/${repository.split('/')[1]}/`,
   links: [
     { label: 'QA Cortex Shop', url: environments.qa.baseURL },
-    { label: 'Test Automation Lab', url: environments.qa.labBaseURL },
+    { label: 'Test Automation Lab', url: environments.qa.targets.lab },
   ],
 
   // Use ENV in .env or the shell to select a configured non-production target.
   defaultEnvironment: 'qa',
   environments,
+
+  // Optional suite-level checks for the bundled examples.
+  suitePreflight: 'automation/fixtures/shop/shop-credentials.cjs',
 
   // Public reports require a separately approved repository, environment and policy.
   publication: {
