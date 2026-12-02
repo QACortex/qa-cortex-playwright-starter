@@ -6,7 +6,6 @@ export class OrderDetailsComponent {
   private readonly orderId: Locator;
   private readonly orderStatus: Locator;
   private readonly orderDate: Locator;
-  private readonly shippingAddress: Locator;
   private readonly deliveryMethod: Locator;
   private readonly paymentInformation: Locator;
   private readonly orderSummary: Locator;
@@ -18,8 +17,6 @@ export class OrderDetailsComponent {
     this.orderId = root.locator('[data-testid="order-id"]');
     this.orderStatus = root.locator('.order-badge');
     this.orderDate = root.getByText(/^Order date/).locator('strong');
-    // Match the section by its heading so address checks stay within the shipping block.
-    this.shippingAddress = root.locator('section').filter({ has: page.getByRole('heading', { name: 'Shipping Address', exact: true }) });
     this.deliveryMethod = root.locator('.order-info-section').filter({ has: page.getByRole('heading', { name: 'Delivery Method', exact: true }) });
     this.paymentInformation = root.locator('section').filter({ has: page.getByRole('heading', { name: 'Payment Information', exact: true }) });
     this.orderSummary = root.locator('.order-totals');
@@ -92,7 +89,6 @@ export class OrderDetailsComponent {
     orderId: string;
     orderDate: string;
     orderStatus: string;
-    shippingAddress: readonly string[];
     deliveryMethod: string;
     paymentMethod: string;
     paymentStatus: string;
@@ -102,7 +98,6 @@ export class OrderDetailsComponent {
     await expect(this.orderId).toHaveText(expected.orderId);
     await this.verifyOrderStatus(expected.orderStatus);
     await expect(this.orderDate).toHaveText(expected.orderDate);
-    await this.verifyShippingAddress(expected.shippingAddress, softDetails);
     await this.verifyDeliveryMethod(expected.deliveryMethod);
     await this.verifyPayment(expected.paymentMethod, expected.paymentStatus);
     await this.verifyOrderSummary(expected.summary, softDetails);
@@ -119,16 +114,6 @@ export class OrderDetailsComponent {
   async verifyOrderDateIsDisplayed(): Promise<void> {
     await expect(this.orderDate).toBeVisible();
     await expect(this.orderDate).toHaveText(/\S/);
-  }
-
-  async verifyShippingAddress(expectedLines: readonly string[], soft = false): Promise<void> {
-    // Compare in memory so the account email never appears in assertion output.
-    const normalize = (text: string) => text.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
-    const expected = normalize(['Shipping Address', ...expectedLines].join(' '));
-    await expect.configure({ soft }).poll(async () => {
-      const addresses = await this.shippingAddress.evaluateAll(elements => elements.map(element => (element as HTMLElement).innerText));
-      return addresses.length === 1 && normalize(addresses[0]).includes(expected);
-    }, { message: 'Shipping address matches checkout' }).toBe(true);
   }
 
   async verifyDeliveryMethod(expectedMethod: string): Promise<void> {

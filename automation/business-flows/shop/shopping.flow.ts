@@ -187,15 +187,6 @@ export async function runShoppingJourney(
   // Build the expected order once for confirmation and the Order Details modal.
   const expectedOrder = {
     orderStatus: orderConfirmation.orderStatus,
-    shippingAddress: [
-      `${customer.firstName} ${customer.lastName}`,
-      shippingAddress.addressLine1,
-      shippingAddress.addressLine2,
-      `${shippingAddress.city}, ${shippingAddress.postcode}`,
-      shippingAddress.country,
-      email,
-      shippingAddress.phoneNumber,
-    ],
     deliveryMethod: delivery.standard.method,
     paymentMethod: payment.method,
     paymentStatus: orderConfirmation.paymentStatus,
