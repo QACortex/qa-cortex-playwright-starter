@@ -8,7 +8,7 @@ This reference follows the installed Playwright 1.65.1 and the 22 sections in [p
 
 ### Test Discovery Configuration
 
-Playwright scans `./tests` recursively, using a path relative to `playwright.config.ts`. The current scenario is [shopping-e2e.spec.ts](../automation/tests/shop/shopping-e2e.spec.ts). New specs can use either `.spec.ts` or `.test.ts`. A helper without either suffix can be imported by tests and stays outside discovery.
+Playwright scans `./automation/tests` recursively, using a path relative to `playwright.config.ts`. The tree contains the Lab specs and the [Shop spec](../automation/tests/shop/shopping-e2e.spec.ts). New specs can use either `.spec.ts` or `.test.ts`. A helper without either suffix can be imported by tests and stays outside discovery.
 
 `testMatch` includes files and the optional `testIgnore` excludes them. Each accepts a glob string, a regular expression, or an array containing either. Uncomment `testIgnore` in the config to exclude tests under `experimental` and `deprecated` directories. Playwright also applies `.gitignore` rules in the scanned test tree because `respectGitIgnore` is enabled.
 
@@ -37,7 +37,7 @@ Repetitions run regardless of earlier outcomes. Use retries for reruns triggered
 
 ### Parallel Execution Configuration
 
-Playwright normally runs separate test files concurrently while running tests within each file in order. This project sets `fullyParallel: true` (Playwright default `false`), making tests within the same file eligible for concurrent execution. `workers` caps how many worker processes can run at once. Use a positive integer or a percentage string such as `'50%'`. The project uses one worker on CI and Playwright's default of 50% of logical CPU cores locally.
+Playwright normally runs separate test files concurrently while running tests within each file in order. This project sets `fullyParallel: true` (Playwright default `false`), making tests within the same file eligible for concurrent execution. `workers` caps how many worker processes can run at once. Use a positive integer or a percentage string such as `'50%'`. Direct runs use two workers. The suite commands use one for Smoke and Sanity and two for Regression and All, both locally and in CI.
 
 A project can set its own `workers` limit, for example `workers: 1` on a browser project that shares a constrained resource. The top-level limit still caps all projects combined. A project can also override `fullyParallel` to change its scheduling mode.
 
@@ -410,10 +410,10 @@ All rows describe the installed Playwright 1.65.1 public configuration. Properti
 |---|---|---|---|---|---|
 | Environment URL and production guard | Node config loader | Project logic | Enabled | 01 Environment | Resolves the JSON map and assigns `use.baseURL` in section 17. |
 | `testDir`, `testMatch`, `respectGitIgnore`; `testIgnore` | Root/project | Yes | First three enabled; ignore optional | 02 Discovery | Project overrides support dedicated suites. |
-| `repeatEach`, `quiet`, `maxFailures` | Root; `repeatEach` also project | Yes | Enabled | 03 Execution | Repeat once, normal stdio, unlimited failures. |
-| `fullyParallel`, `workers` | Root/project | Yes | Enabled | 04 Parallel Execution | One worker on CI, default count locally. |
-| `forbidOnly`, `retries`, `failOnFlakyTests`, `retryStrategy` | Root; `retries` also project | Yes | Configured; strategy optional | 05 Retry and Failure | Immediate strategy remains the default. |
-| `timeout`, `globalTimeout`, `expect.timeout`, `actionTimeout`, `navigationTimeout` | Root/project test and expect; root global; use action and navigation | Yes | Configured | 06 Timeout Management | Separate budgets. |
+| `repeatEach`, `quiet`, `maxFailures` | Root; `repeatEach` also project | Yes | Native defaults | 03 Execution | Repeat once, normal stdio, unlimited failures. |
+| `fullyParallel`, `workers` | Root/project | Yes | Enabled | 04 Parallel Execution | Two for direct runs. Suite commands select one or two. |
+| `forbidOnly`, `retries`, `failOnFlakyTests`, `retryStrategy` | Root; `retries` also project | Yes | Retries and focused-test checks configured; other settings use defaults | 05 Retry and Failure | Immediate strategy remains the default. |
+| `timeout`, `globalTimeout`, `expect.timeout`, `actionTimeout`, `navigationTimeout` | Root/project test and expect; root global; use action and navigation | Yes | Global budget uses the native default | 06 Timeout Management | Separate budgets. |
 | `grep`, `grepInvert` | Root/project | Yes | Optional | 07 Filtering | Regex or regex arrays. |
 | `reporter`, `metadata`, `captureGitInfo` | Root; metadata also project | Yes | List, HTML, JUnit, JSON and Allure active; GitHub conditional; metadata enabled; Git capture off | 08 Reporting | Reporter tuples take reporter-specific options. |
 | `outputDir`, `preserveOutput`, `screenshot`, `video`, `trace` | Root/project output; root retention; use recording | Yes | Configured | 09 Artifact Management | Scope and retention are independent. |

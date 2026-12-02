@@ -11,7 +11,6 @@
     "report:allure:generate": "allure generate artifacts/allure-results --clean --output artifacts/reports/allure",
     "report:allure:open": "allure open artifacts/reports/allure",
     "reports:clean": "node -e \"require('./framework/configuration/project.cjs').cleanExecution()\"",
-    "test:runtime-data": "node --test framework/utilities/runtime-data.test.cjs framework/utilities/runtime-data.lifecycle.test.cjs",
     "test:validation": "node --test framework/reporting/*.test.mjs framework/security/*.test.mjs framework/utilities/*.test.cjs automation/publication-policy.test.mjs",
     "test:fresh": "npm run reports:clean && npm run test:all --",
     "test:smoke": "node framework/configuration/test-suite.cjs smoke",

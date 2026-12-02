@@ -22,7 +22,7 @@ QA_USERNAME=
 QA_PASSWORD=
 ```
 
-Fill both keys using the demo sign-in values displayed by the shop. The template lists `DEV_`, `UAT_`, `STAGING_`, and `PROD_` as reserved environment prefixes. The current spec explicitly reads `QA_USERNAME` and `QA_PASSWORD`, even if another environment key is selected. Keep the shop URL's trailing slash because `AuthPage.open()` navigates to `./`. The test verifies the simulated checkout origin and demo-payment notice before entering the sample payment data.
+Fill both keys using the demo sign-in values displayed by the shop. The Shop specs use the same credential keys for every `ENV` value. Keep the shop URL's trailing slash because `AuthPage.open()` navigates to `./`. The test verifies the simulated checkout origin and demo-payment notice before entering the sample payment data.
 
 The production guard is a configuration check. Production access controls belong to the target environment. Keep credentials in the shell environment, local `.env`, or your CI secret store, and leave [the tracked template](../.env.example) blank. [Git exclusions](../.gitignore) also cover environment variants and browser authentication state.
 

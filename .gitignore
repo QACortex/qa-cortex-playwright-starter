@@ -31,7 +31,7 @@ node_modules/
 /storage-state*.json
 /storageState*.json
 
-# Manual diagnostics. Prefer reports/manual/ for new captures.
+# Manual diagnostics and legacy captures. Store new captures under artifacts/.
 /screenshots/
 /videos/
 /traces/
