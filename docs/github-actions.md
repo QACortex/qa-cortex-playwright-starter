@@ -28,10 +28,13 @@ npx --no-install playwright test --list --reporter=list
 | Input | Choices | Default |
 | --- | --- | --- |
 | Environment | `qa` or `uat` | `qa` |
+| Execution strategy | Independent (`independent`), Quick Gate (`quick`), Release Gate (`release`) | `independent` |
 | Test suite | `smoke`, `sanity`, `regression`, `all` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 
 Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. For eligible QA runs on main with the approved public demo sign-in, the workflow generates the synthetic registration credentials in the test step. Other runs use the configured registration secrets. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
+
+The suite picker applies to Independent. A gate uses the configured stage sequence, installs the union of its browser projects, and calls the same runner as the local npm command. Stage policy controls the job result. After a blocked stage, the job can still upload a validated QA Pages bundle or an opt-in private diagnostic bundle. UAT cannot publish to Pages. See the [quality gate guide](quality-gates.md).
 
 ### Workflow secrets
 

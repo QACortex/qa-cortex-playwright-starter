@@ -2,9 +2,10 @@ import project from '../configuration/project.cjs';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { dashboardDestination } from './build-dashboard.mjs';
+import { dashboardDestination, gateDashboardDestination } from './build-dashboard.mjs';
 
-const root = dashboardDestination(process.env.REPORT_MODE ?? 'local');
+const mode = process.env.REPORT_MODE ?? 'local';
+const root = process.argv[2] ? gateDashboardDestination(mode, process.argv[2]) : dashboardDestination(mode);
 const port = Number(process.env.DASHBOARD_PORT ?? 8000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');
 project.assertArtifactPath(root);

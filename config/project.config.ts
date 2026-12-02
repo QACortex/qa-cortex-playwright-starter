@@ -73,6 +73,12 @@ const settings = {
     video: 'retain-on-failure',
     trace: 'retain-on-failure',
   },
+  qualityGates: {
+    quick: ['smoke', 'sanity'],
+    release: ['smoke', 'sanity', 'regression'],
+    failOnFlaky: true,
+    failOnSkipped: true,
+  },
 } satisfies ProjectConfig;
 
 module.exports = settings;

@@ -1,5 +1,5 @@
 
-const { spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { constants } = require('node:os');
 const { parseArgs } = require('node:util');
 const { root, settings } = require('./project.cjs');
@@ -53,7 +53,7 @@ for (const token of tokens) {
   }
 }
 
-const result = spawnSync(process.execPath, [
+const child = spawn(process.execPath, [
   require.resolve('@playwright/test/cli'),
   'test',
   ...extra,
@@ -66,8 +66,10 @@ const result = spawnSync(process.execPath, [
   stdio: 'inherit',
 });
 
-if (result.error) {
-  console.error('Could not start Playwright:', result.error.message);
-}
-
-process.exitCode = result.status ?? (result.signal ? 128 + (constants.signals[result.signal] ?? 0) : 1);
+const handlers = new Map(['SIGINT', 'SIGTERM'].map(signal => [signal, () => child.kill(signal)]));
+for (const [signal, handler] of handlers) process.on(signal, handler);
+child.once('error', error => console.error('Could not start Playwright:', error.message));
+child.once('close', (code, signal) => {
+  for (const [name, handler] of handlers) process.off(name, handler);
+  process.exitCode = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1);
+});

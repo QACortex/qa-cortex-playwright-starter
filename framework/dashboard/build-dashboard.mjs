@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
 import { basename, dirname, resolve, sep } from 'node:path';
@@ -124,9 +124,18 @@ export function createSummary(report, env = {}, now = new Date()) {
 
 const projectRoot = project.root;
 const source = fileURLToPath(new URL('./', import.meta.url));
-export function dashboardDestination(mode) {
+function validateDashboardMode(mode) {
   if (!['local', 'internal', 'public'].includes(mode)) throw new Error('REPORT_MODE must be local, internal or public.');
+}
+
+export function dashboardDestination(mode) {
+  validateDashboardMode(mode);
   return project.artifactPath('dashboard', mode);
+}
+
+export function gateDashboardDestination(mode, runId) {
+  validateDashboardMode(mode);
+  return project.gatePath(runId, 'dashboard', mode);
 }
 
 function resetPrivateOutput(output) {
@@ -181,11 +190,12 @@ export function resolveDashboardReportInputs(jsonPath = project.artifactPath(pro
   return { reportPath, reportRoot };
 }
 
-async function generate() {
-  const mode = process.env.REPORT_MODE ?? 'local';
-  const output = dashboardDestination(mode);
+async function generate({ variables = process.env, jsonPath = process.argv[2], gate = null } = {}) {
+  const mode = variables.REPORT_MODE ?? 'local';
+  validateDashboardMode(mode);
+  const output = gate ? project.gatePath(gate.run, gate.stage, 'dashboard', mode) : dashboardDestination(mode);
   project.assertArtifactPath(output);
-  const { reportPath, reportRoot } = resolveDashboardReportInputs(process.argv[2]);
+  const { reportPath, reportRoot } = resolveDashboardReportInputs(jsonPath);
   let report;
   try {
     if (regularFile(reportPath)) report = JSON.parse(readFileSync(reportPath, 'utf8'));
@@ -194,13 +204,13 @@ async function generate() {
   }
 
   const reportedEnvironment = report?.config?.metadata?.environment;
-  const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: 'all', ...process.env };
+  const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: 'all', ...variables };
   const publicationEnvironmentMatches = env.ENV === project.settings.publication?.environment &&
     (reportedEnvironment === undefined || reportedEnvironment === env.ENV);
   if (mode === 'public' && !publicationEnvironmentMatches) env.PUBLIC_DEMO_APPROVED = 'false';
-  env.SELECTED_BROWSER = selectBrowser(report, process.env.SELECTED_BROWSER);
+  env.SELECTED_BROWSER = selectBrowser(report, variables.SELECTED_BROWSER);
   const summary = createSummary(report, env);
-  if (mode === 'public' && process.env.GITHUB_ACTIONS === 'true' && (
+  if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (
     !['success', 'failure', 'cancelled', 'interrupted'].includes(env.TEST_OUTCOME) || summary.dataStatus === 'unavailable' || !publicationPolicy || !project.isHostedPublication(env)
     || !publicationEnvironmentMatches
     || !summary.runUrl || !summary.commit || !summary.environment || !summary.browser || !summary.suite
@@ -239,10 +249,12 @@ async function generate() {
   } else {
     collectPrivateReports(reportRoot, files, summary);
   }
-  await collectRuntimeData(project.artifactPath(project.defaults.reporting.paths.runtimeExports), report, mode,
+  const runtimePath = gate ? project.gatePath(gate.run, gate.stage, project.defaults.reporting.paths.runtimeExports)
+    : project.artifactPath(project.defaults.reporting.paths.runtimeExports);
+  await collectRuntimeData(runtimePath, report, mode,
     env.PUBLIC_DEMO_APPROVED === 'true' && summary.reportIntegrity, files, summary);
   summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
-  if (mode !== 'public') resetPrivateOutput(output);
+  if (mode !== 'public' && !gate) resetPrivateOutput(output);
   files.set('data/execution-summary.json', JSON.stringify(summary, null, 2) + '\n');
 
   const reportDirectories = new Set([
@@ -287,6 +299,56 @@ async function generate() {
   }
   inspect(output, '', true);
   console.log(`Generated ${mode} dashboard (${summary.dataStatus}) at ${output}.`);
+  return summary;
+}
+
+export async function buildGateDashboard(gate, mode, decisions) {
+  if (mode === 'public' && !project.isHostedPublication({ ...process.env, ENV: gate.environment })) {
+    throw new Error('Public quality gate dashboard requires approved hosted publication.');
+  }
+  const output = gateDashboardDestination(mode, gate.runId);
+  project.assertArtifactPath(output);
+  mkdirSync(dirname(output), { recursive: true });
+  mkdirSync(output);
+  const stages = [];
+  for (const stage of gate.stages) {
+    const { suite, status, reason, durationMs, planned, executed, counts, retries } = stage;
+    const view = { suite, status, reason, durationMs, planned, executed, counts, retries, reports: {} };
+    stages.push(view);
+    if (stage.exitCode === null) continue;
+    try {
+      const result = await generate({
+        variables: {
+          ...process.env, ENV: gate.environment, REPORT_MODE: mode, SELECTED_SUITE: suite,
+          SELECTED_BROWSER: project.settings.execution.suites[suite].browsers.length === 1
+            ? project.settings.execution.suites[suite].browsers[0] : 'all',
+          TEST_OUTCOME: stage.status === 'interrupted' ? 'interrupted' : stage.exitCode === 0 ? 'success' : 'failure',
+          PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
+        },
+        jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
+        gate: { run: gate.runId, stage: suite },
+      });
+      // Only a completed, validated stage tree enters the publishable dashboard.
+      renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), resolve(output, suite));
+      for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${suite}/${name}/`;
+      if (result.runtime.length || result.artifacts.length) view.downloads = `./${suite}/#runtime`;
+    } catch {
+      console.warn('Stage dashboard unavailable for ' + suite + '.');
+    }
+  }
+  for (const name of staticFiles) {
+    const from = resolve(source, name);
+    const to = resolve(output, name);
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, name === 'index.html' ? dashboardHtml(readFileSync(from, 'utf8')) : readFileSync(from));
+  }
+  mkdirSync(resolve(output, 'data'), { recursive: true });
+  const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
+  writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
+    schemaVersion: 1, mode, qualityGate: { strategy, environment, status, startedAt, endedAt, durationMs,
+      planned, executed, counts, retries, blockingStage, reason, stages },
+  }, null, 2) + '\n');
+  return output;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await generate();

@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { evaluateStage, readTestInstances } from './gate-results.mjs';
+import { repository, syntheticProject } from '../security/validation-fixture.mjs';
+
+const strict = { failOnFlaky: true, failOnSkipped: true };
+const env = {
+  ...process.env, ENV: 'qa', CI: '', GITHUB_ACTIONS: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '',
+  PRIVATE_DIAGNOSTICS: 'false', QA_USERNAME: 'fixture@example.invalid', QA_PASSWORD: 'fixture-private-password',
+  QA_REGISTRATION_EMAIL: 'registration@example.invalid', QA_REGISTRATION_PASSWORD: 'fixture-registration-password',
+};
+const launch = 'framework/configuration/quality-gate.mjs';
+
+test('strict decisions distinguish flaky tests, skipped tests, interrupted results, and invalid data', () => {
+  const one = (status, attempts, expectedStatus = 'passed') => ({
+    id: 'test', file: 'test.spec.ts', title: 'case', line: 1, column: 1,
+    tests: [{ projectName: 'chromium', status, expectedStatus,
+      results: attempts.map((outcome, retry) => ({ status: outcome, retry })) }],
+  });
+  const makeReport = (...specs) => {
+    const report = { errors: [], suites: [{ specs }], stats: { expected: 0, unexpected: 0, flaky: 0, skipped: 0 } };
+    for (const spec of specs) report.stats[spec.tests[0].status]++;
+    return report;
+  };
+  const flaky = makeReport(one('flaky', ['failed', 'passed']));
+  assert.equal(evaluateStage(flaky, readTestInstances(flaky), 0, strict).reason, 'flaky-tests');
+  assert.equal(evaluateStage(flaky, readTestInstances(flaky), 0, strict).retries, 1);
+  assert.equal(evaluateStage(flaky, readTestInstances(flaky), 0, { ...strict, failOnFlaky: false }).reason, null);
+  const pass = { ...one('expected', ['passed']), line: 2 };
+  for (const expected of ['passed', 'skipped']) {
+    const skipped = makeReport(pass, one('skipped', ['skipped'], expected));
+    assert.equal(evaluateStage(skipped, readTestInstances(skipped), 0, strict).reason,
+      expected === 'passed' ? 'unexpected-skips' : null);
+    assert.equal(evaluateStage(skipped, readTestInstances(skipped), 0, { ...strict, failOnSkipped: false }).reason, null);
+  }
+  const runtimeSkip = makeReport(pass, one('skipped', ['skipped'], 'skipped'));
+  const runtimePlan = readTestInstances(makeReport(pass, one('skipped', [])));
+  assert.equal(evaluateStage(runtimeSkip, runtimePlan, 0, strict).reason, 'unexpected-skips');
+  const interrupted = makeReport(one('unexpected', ['interrupted']));
+  assert.equal(evaluateStage(interrupted, readTestInstances(interrupted), 130, strict).reason, 'interrupted');
+  assert.throws(() => evaluateStage(flaky, new Map(), 0, strict), /did not match discovery/);
+  assert.throws(() => evaluateStage({ ...flaky, stats: {} }, readTestInstances(flaky), 0, strict), /Inconsistent/);
+});
+
+test('rejects invalid gate configuration on load', async () => {
+  const fixture = syntheticProject({ qualityGates: { quick: [], release: ['smoke', 'smoke', 'bad'], failOnFlaky: 1, failOnSkipped: 'true' } });
+  await assert.rejects(fixture.load('configuration/project.cjs'), error => {
+    for (const name of ['quick', 'release', 'failOnFlaky', 'failOnSkipped']) assert.match(error.message, new RegExp('qualityGates\\.' + name + ':'));
+    return true;
+  });
+});
+
+function execute(root, strategy, overrides = {}, ...extra) {
+  const result = spawnSync(process.execPath, [launch, strategy, ...extra], {
+    cwd: root, env: { ...env, ...overrides }, encoding: 'utf8', timeout: 120_000,
+  });
+  if (result.error) throw result.error;
+  const output = result.stdout + result.stderr;
+  const run = output.match(/Gate \w+: artifacts\/quality-gates\/(gate-[a-f0-9]{32})\/summary\.json/)?.[1];
+  return { code: result.status, output, run, root: run ? join(root, 'artifacts', 'quality-gates', run) : null };
+}
+
+function readRun(run, mode = 'local') {
+  assert.ok(run.root, run.output);
+  const summary = JSON.parse(readFileSync(join(run.root, 'summary.json'), 'utf8'));
+  const dashboard = JSON.parse(readFileSync(join(run.root, 'dashboard', mode, 'data', 'execution-summary.json'), 'utf8')).qualityGate;
+  assert.equal(summary.runId, run.run);
+  assert.equal(dashboard.status, summary.status);
+  assert.match(summary.endedAt, /^\d{4}-/);
+  assert.ok(!JSON.stringify(summary).includes('fixture-private-password'));
+  return { summary, dashboard };
+}
+
+test('real native synthetic Release Gate isolates reports and runtime exports', () => {
+  const fixture = syntheticProject();
+  const checkout = new URL('../../', import.meta.url);
+  copyFileSync(new URL('playwright.config.ts', checkout), join(fixture.root, 'playwright.config.ts'));
+  const specs = join(fixture.root, 'automation', 'tests');
+  mkdirSync(specs);
+  writeFileSync(join(specs, 'gate.spec.ts'), `
+import { test } from '@playwright/test';
+import { stageRuntimeData } from '../../framework/utilities/data-export.mts';
+test('smoke case', { tag: ['@smoke', '@regression'] }, async ({}, info) => {
+  await stageRuntimeData(info, { ref: 'synthetic' }, 'CASE-1');
+});
+test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
+`);
+  const run = execute(fixture.root, 'release');
+  assert.equal(run.code, 0, run.output);
+  const { summary, dashboard } = readRun(run);
+  assert.equal(summary.uniqueCases, 2);
+  assert.equal(summary.planned, 8);
+  assert.equal(summary.executed, 8);
+  assert.equal(summary.attempts, 8);
+  assert.deepEqual(summary.stages.map(stage => stage.planned), [1, 1, 6]);
+  assert.deepEqual(summary.stages.map(stage => stage.status), ['passed', 'passed', 'passed']);
+  for (const stage of summary.stages) {
+    for (const kind of ['playwright', 'json', 'junit', 'allureResults']) assert.ok(existsSync(join(run.root, stage.artifacts[kind])), kind);
+  }
+  assert.ok(existsSync(join(run.root, summary.stages[0].artifacts.runtime)));
+  assert.ok(existsSync(join(run.root, summary.stages[2].artifacts.runtime)));
+  assert.equal(dashboard.stages[0].reports.playwright, './smoke/playwright/');
+  assert.equal(dashboard.stages[0].downloads, './smoke/#runtime');
+  assert.ok(!existsSync(join(fixture.root, 'artifacts', 'reports')));
+});
+
+test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
+  const fixture = syntheticProject();
+  writeFileSync(join(fixture.root, 'framework', 'configuration', 'test-suite.cjs'), `
+const { mkdirSync, writeFileSync } = require('node:fs');
+const project = require('./project.cjs');
+const [suite, flag] = process.argv.slice(2);
+const listing = flag === '--list';
+const empty = suite === process.env.PROBE_EMPTY;
+const failure = suite === process.env.PROBE_FAIL && !listing;
+const status = listing ? 'skipped' : failure ? 'unexpected' : 'expected';
+const startTime = new Date().toISOString();
+const browsers = project.settings.execution.suites[suite].browsers;
+const tests = browsers.map(projectName => ({ projectName, status, expectedStatus: 'passed',
+  results: listing ? [] : [{ retry: 0, status: failure ? 'failed' : 'passed', startTime, duration: 100 }] }));
+const stats = { expected: 0, unexpected: 0, flaky: 0, skipped: 0, startTime, duration: 100 };
+stats[status] = empty ? 0 : tests.length;
+const report = { errors: [], stats, config: { metadata: { environment: process.env.ENV } },
+  suites: [{ specs: empty ? [] : [{ id: suite, file: suite + '.spec.ts', title: suite, line: 1, column: 1, tests }] }] };
+if (listing) console.log(JSON.stringify(report));
+else if (suite !== process.env.PROBE_MISSING) {
+  mkdirSync(project.executionArtifactPath('reports', 'json'), { recursive: true });
+  mkdirSync(project.executionArtifactPath('reports', 'playwright'), { recursive: true });
+  writeFileSync(project.executionArtifactPath('reports', 'json', 'results.json'), JSON.stringify(report));
+  writeFileSync(project.executionArtifactPath('reports', 'playwright', 'index.html'), '<html>UNAPPROVED_RAW_REPORT</html>');
+}
+if (failure) process.exitCode = 17;
+else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 130;
+`);
+  const quick = execute(fixture.root, 'quick');
+  assert.equal(quick.code, 0, quick.output);
+  assert.equal(readRun(quick).summary.planned, 2);
+  for (const [index, suite] of ['smoke', 'sanity', 'regression'].entries()) {
+    const run = execute(fixture.root, 'release', { PROBE_FAIL: suite });
+    assert.equal(run.code, 1, run.output);
+    const { summary, dashboard } = readRun(run);
+    assert.equal(summary.blockingStage, suite);
+    assert.equal(summary.stages[index].exitCode, 17);
+    assert.equal(summary.stages[index].reason, 'failed-tests');
+    assert.ok(summary.stages.slice(index + 1).every(stage => stage.status === 'not-executed' && !existsSync(join(run.root, stage.suite))));
+    assert.equal(dashboard.stages[index].reports.playwright, `./${suite}/playwright/`);
+  }
+  for (const [overrides, reason] of [
+    [{ PROBE_EMPTY: 'smoke' }, 'no-tests-discovered'],
+    [{ PROBE_MISSING: 'smoke' }, 'missing-or-invalid-result'],
+    [{ QA_PASSWORD: '' }, 'credential-error'],
+  ]) {
+    const run = execute(fixture.root, 'quick', overrides);
+    assert.equal(run.code, 1, run.output);
+    const { summary } = readRun(run);
+    assert.notEqual(run.run, quick.run);
+    assert.equal(summary.reason, reason);
+  }
+  const forbidden = execute(fixture.root, 'quick', {}, '--grep=TC-01');
+  assert.equal(forbidden.code, 1);
+  assert.match(forbidden.output, /without execution overrides/);
+  const interrupted = execute(fixture.root, 'quick', { PROBE_INTERRUPT: 'smoke' });
+  assert.equal(interrupted.code, 130, interrupted.output);
+  assert.equal(readRun(interrupted).summary.reason, 'interrupted');
+  const uat = execute(fixture.root, 'quick', { ENV: 'uat', GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', UAT_USERNAME: '', UAT_PASSWORD: '' });
+  assert.equal(uat.code, 1);
+  assert.ok(!existsSync(join(uat.root, 'dashboard', 'public')));
+  const policy = join(fixture.root, 'automation', 'synthetic-policy.mjs');
+  writeFileSync(policy, readFileSync(policy, 'utf8').replace('demoCredentialsApproved: () => false', 'demoCredentialsApproved: () => true'));
+  const publicQa = execute(fixture.root, 'quick', { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40) });
+  assert.equal(publicQa.code, 0, publicQa.output);
+  const { dashboard } = readRun(publicQa, 'public');
+  assert.ok(dashboard.stages.every(stage => !stage.reports.playwright && !stage.reports.allure));
+  for (const suite of ['smoke', 'sanity']) {
+    const site = join(publicQa.root, 'dashboard', 'public', suite);
+    assert.doesNotMatch(readFileSync(join(site, 'playwright', 'index.html'), 'utf8'), /UNAPPROVED_RAW_REPORT/);
+    const stage = JSON.parse(readFileSync(join(site, 'data', 'execution-summary.json'), 'utf8'));
+    assert.equal(stage.reportStatus.playwright.state, 'failed-validation');
+  }
+});

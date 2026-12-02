@@ -1,0 +1,227 @@
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import project from './project.cjs';
+import { emptyCounts, evaluateStage, readTestInstances } from './gate-results.mjs';
+import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
+import { demoCredentialsApproved, publicRegistrationInputs } from '../security/public-reports.mjs';
+import { publicationPolicy } from '../security/publication-policy.mjs';
+import shop from '../../automation/fixtures/shop/shop-credentials.cjs';
+
+const require = createRequire(import.meta.url);
+const { paths } = project.defaults.reporting;
+const allureReport = paths.reports + '/allure';
+const relativePath = (base, target) => relative(base, target).replaceAll('\\', '/');
+const safeCliEnvironment = {
+  PLAYWRIGHT_JSON_OUTPUT_FILE: '', PLAYWRIGHT_JSON_OUTPUT_DIR: '', PLAYWRIGHT_JSON_OUTPUT_NAME: '',
+  PLAYWRIGHT_JUNIT_OUTPUT_FILE: '', PLAYWRIGHT_JUNIT_OUTPUT_DIR: '', PLAYWRIGHT_JUNIT_OUTPUT_NAME: '',
+  PLAYWRIGHT_HTML_OUTPUT_DIR: '', PLAYWRIGHT_HTML_REPORT: '', PLAYWRIGHT_HTML_ATTACHMENTS_BASE_URL: '',
+  PLAYWRIGHT_HTML_OPEN: 'never', PWDEBUG: '', PWTEST_WATCH: '', FORCE_COLOR: '0',
+};
+
+const [strategy, ...extra] = process.argv.slice(2);
+const policy = project.settings.qualityGates;
+if (!['quick', 'release'].includes(strategy) || extra.length) {
+  throw new Error('Use npm run gate:quick or npm run gate:release without execution overrides.');
+}
+project.loadLocalEnvironment();
+const { name: environment } = project.resolveEnvironment();
+const runId = 'gate-' + randomUUID().replaceAll('-', '');
+const root = project.gatePath(runId);
+project.assertArtifactPath(root);
+mkdirSync(dirname(root), { recursive: true });
+mkdirSync(root);
+const summaryPath = resolve(root, 'summary.json');
+const summary = {
+  schemaVersion: 1, runId, strategy, environment, startedAt: new Date().toISOString(), endedAt: null,
+  durationMs: null, status: 'running', blockingStage: null, reason: null,
+  policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
+  sequence: policy[strategy],
+  stages: policy[strategy].map(suite => ({
+    suite, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
+    uniqueCases: null, planned: null, executed: 0, attempts: 0, retries: 0, unexpectedSkipped: 0,
+    counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
+  })),
+};
+const cases = new Set();
+const decisions = new Map();
+const hosted = process.env.GITHUB_ACTIONS === 'true';
+const privateDiagnostics = process.env.PRIVATE_DIAGNOSTICS === 'true';
+const publicationAllowed = hosted && Boolean(publicationPolicy) && project.isHostedPublication({ ...process.env, ENV: environment });
+const mode = hosted ? privateDiagnostics ? 'internal' : publicationAllowed ? 'public' : 'local' : 'local';
+let child;
+let interrupted = false;
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    interrupted = true;
+    child?.kill(signal);
+  });
+}
+
+function save() {
+  summary.uniqueCases = summary.stages.every(stage => stage.planned !== null) ? cases.size : null;
+  summary.planned = summary.stages.every(stage => stage.planned !== null)
+    ? summary.stages.reduce((count, stage) => count + stage.planned, 0) : null;
+  for (const key of ['executed', 'attempts', 'retries', 'unexpectedSkipped']) {
+    summary[key] = summary.stages.reduce((count, stage) => count + stage[key], 0);
+  }
+  summary.counts = emptyCounts();
+  for (const stage of summary.stages) for (const key of Object.keys(summary.counts)) summary.counts[key] += stage.counts[key];
+  const temporary = summaryPath + '.tmp';
+  writeFileSync(temporary, JSON.stringify(summary, null, 2) + '\n');
+  renameSync(temporary, summaryPath);
+}
+
+function runNode(file, args, env, capture = false) {
+  return new Promise((accept, reject) => {
+    const stdio = capture ? ['ignore', 'pipe', hosted && !privateDiagnostics ? 'ignore' : 'inherit']
+      : hosted && !privateDiagnostics ? 'ignore' : 'inherit';
+    child = spawn(process.execPath, [file, ...args], { cwd: project.root, env, stdio });
+    const chunks = [];
+    child.stdout?.on('data', chunk => chunks.push(chunk));
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      child = undefined;
+      accept({ code: code ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1), stdout: Buffer.concat(chunks).toString() });
+    });
+  });
+}
+
+function stageEnvironment(stage) {
+  const full = stage === 'all' || stage === 'regression';
+  const env = {
+    ...process.env, ...safeCliEnvironment, ENV: environment, SELECTED_SUITE: stage,
+    QA_TEST_SUITE: stage, QA_CORTEX_GATE_RUN: runId, QA_CORTEX_GATE_STAGE: stage,
+  };
+  // Unused credentials stay out of each stage child process.
+  const { fields } = shop.readShopCredentials(env);
+  if (stage === 'smoke') env[fields.username.name] = env[fields.password.name] = '';
+  if (!full) env[fields.registrationEmail.name] = env[fields.registrationPassword.name] = '';
+  return env;
+}
+
+function block(stage, reason) {
+  stage.reason = reason;
+  stage.status = reason === 'interrupted' ? 'interrupted' : 'blocked';
+  summary.status = stage.status;
+  summary.blockingStage = stage.suite;
+  summary.reason = reason;
+}
+
+const launcher = fileURLToPath(new URL('./test-suite.cjs', import.meta.url));
+const plans = new Map();
+save();
+try {
+  for (const stage of summary.stages) {
+    if (interrupted) break;
+    try {
+      const result = await runNode(launcher, [stage.suite, '--list', '--reporter=json', '--pass-with-no-tests'], stageEnvironment(stage.suite), true);
+      if (result.code !== 0) throw new Error('Discovery failed.');
+      const report = JSON.parse(result.stdout);
+      const instances = readTestInstances(report);
+      if (report.errors.length) throw new Error('Discovery reported errors.');
+      const browsers = new Set([...instances.values()].map(test => test.projectName));
+      const required = project.settings.execution.suites[stage.suite].browsers;
+      if (instances.size && (browsers.size !== required.length || required.some(browser => !browsers.has(browser)))) {
+        throw new Error('Discovery did not include every stage browser.');
+      }
+      const ids = new Set([...instances.values()].map(test => test.caseId));
+      for (const id of ids) cases.add(id);
+      stage.planned = instances.size;
+      stage.uniqueCases = ids.size;
+      plans.set(stage.suite, instances);
+    } catch {
+      // Evaluate this discovery failure only if the stage is reached.
+    }
+    save();
+  }
+  for (const stage of summary.stages) {
+    stage.startedAt = new Date().toISOString();
+    stage.status = 'running';
+    save();
+    const started = Date.now();
+    const env = stageEnvironment(stage.suite);
+    const stagePath = project.gatePath(runId, stage.suite);
+    try {
+      if (interrupted) block(stage, 'interrupted');
+      else if (stage.planned === null) block(stage, 'discovery-error');
+      else if (!stage.planned) block(stage, 'no-tests-discovered');
+      else {
+        project.assertArtifactPath(stagePath);
+        mkdirSync(stagePath);
+        const registration = publicRegistrationInputs(env);
+        if (registration) {
+          env.QA_REGISTRATION_EMAIL = registration.email;
+          env.QA_REGISTRATION_PASSWORD = registration.password;
+        }
+        try {
+          shop.validateShopSuiteCredentials(stage.suite, env);
+        } catch (error) {
+          console.error(error.message);
+          block(stage, 'credential-error');
+        }
+        if (stage.status === 'running') {
+          decisions.set(stage.suite, { approved: demoCredentialsApproved(env) });
+          const result = await runNode(launcher, [stage.suite], env);
+          stage.exitCode = result.code;
+          try {
+            const report = JSON.parse(readFileSync(resolve(stagePath, paths.json), 'utf8'));
+            if (report.config?.metadata?.environment !== environment) throw new Error('Unexpected result environment.');
+            Object.assign(stage, evaluateStage(report, plans.get(stage.suite), result.code, policy));
+            if (interrupted || stage.reason) block(stage, interrupted ? 'interrupted' : stage.reason);
+            else stage.status = 'passed';
+          } catch {
+            block(stage, interrupted || [130, 143].includes(result.code) ? 'interrupted' : 'missing-or-invalid-result');
+          }
+          stage.endedAt = new Date().toISOString();
+          stage.durationMs = Date.now() - started;
+          save();
+          const raw = resolve(stagePath, paths.allureResults);
+          if (!interrupted && existsSync(raw) && readdirSync(raw).some(name => name.endsWith('-result.json'))) {
+            const cli = resolve(dirname(require.resolve('allure-commandline/package.json')), 'bin/allure');
+            const result = await runNode(cli, ['generate', raw, '--output', resolve(stagePath, allureReport)], env);
+            if (result.code !== 0) console.warn('Allure report unavailable for ' + stage.suite + '.');
+          }
+          for (const [key, path] of Object.entries({
+            playwright: paths.html + '/index.html', allure: allureReport + '/index.html', allureResults: paths.allureResults,
+            json: paths.json, junit: paths.junit, runtime: paths.runtimeExports, evidence: paths.testResults,
+          })) {
+            stage.artifacts[key] = existsSync(resolve(stagePath, path)) ? `${stage.suite}/${path}` : null;
+          }
+          if (interrupted) block(stage, 'interrupted');
+        }
+      }
+    } catch (error) {
+      if (!hosted || privateDiagnostics) console.error(error);
+      block(stage, interrupted ? 'interrupted' : 'execution-error');
+    } finally {
+      stage.endedAt ??= new Date().toISOString();
+      stage.durationMs ??= Date.now() - started;
+      console.log(`${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`);
+      save();
+    }
+    if (stage.status !== 'passed') break;
+  }
+  if (summary.status === 'running') summary.status = 'passed';
+} finally {
+  summary.endedAt = new Date().toISOString();
+  summary.durationMs = Date.parse(summary.endedAt) - Date.parse(summary.startedAt);
+  save();
+  console.log(`Gate ${summary.status}: ${relativePath(project.root, summaryPath)}`);
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `gate_root=${relativePath(project.root, root)}\ngate_mode=${mode}\n`);
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Quality gate: ${strategy} (${environment})\n\n` +
+      `Status: ${summary.status} · Planned: ${summary.planned ?? 'unavailable'} · Executed: ${summary.executed}\n\n` +
+      summary.stages.map(stage => `- ${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`).join('\n') + '\n');
+  }
+  const dashboard = await buildGateDashboard(summary, mode, decisions);
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `gate_dashboard=${relativePath(project.root, dashboard)}\n`);
+  }
+}
+process.exitCode = summary.status === 'passed' ? 0 : summary.status === 'interrupted' ? 130 : 1;

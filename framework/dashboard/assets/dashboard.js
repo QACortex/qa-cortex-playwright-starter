@@ -25,7 +25,7 @@ if (themeButton) {
 
 const labels = {
   passed: 'Passed', failed: 'Failed', flaky: 'Flaky', skipped: 'Skipped',
-  'not-run': 'Not Run', unavailable: 'Unavailable', partial: 'Partial',
+  'not-run': 'Not Run', 'not-executed': 'Not executed', blocked: 'Blocked', unavailable: 'Unavailable', partial: 'Partial',
   all: 'All', chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit',
   available: 'Available', 'not-generated': 'Not generated', 'not-applicable': 'Not applicable',
   'blocked-policy': 'Blocked by reporting policy', 'failed-validation': 'Failed validation', interrupted: 'Interrupted',
@@ -58,6 +58,10 @@ function setStatus(id, value) {
 
 function render(summary) {
   if (!summary || summary.schemaVersion !== 1) throw new Error('Unexpected dashboard format.');
+  if (summary.qualityGate) {
+    renderGate(summary.qualityGate, summary.mode);
+    return;
+  }
   setStatus('execution-status', summary.status);
   text('report-mode', label(summary.mode));
   text('environment', environmentLabel(summary.environment));
@@ -100,6 +104,54 @@ function render(summary) {
     reason.hidden = !reason.textContent;
   }
   renderDownloads(summary);
+}
+
+function renderGate(gate, mode) {
+  setStatus('execution-status', gate.status);
+  text('report-mode', label(mode));
+  text('environment', environmentLabel(gate.environment));
+  text('suite-label', 'Execution strategy');
+  text('suite', gate.strategy === 'quick' ? 'Quick Gate' : 'Release Gate');
+  text('duration', displayDuration(gate.durationMs / 1000));
+  displayDate('started-at', gate.startedAt);
+  displayDate('updated-at', gate.endedAt, ' UTC');
+  const counts = stage => ['passed', 'failed', 'flaky', 'skipped']
+    .map(name => `${label(name)} ${displayNumber(stage.counts?.[name])}`).join(' · ');
+  text('data-note', `Planned ${displayNumber(gate.planned)} · Executed ${displayNumber(gate.executed)} · ${counts(gate)}`);
+  for (const id of ['execution-statistics', 'execution-details', 'runtime']) byId(id).hidden = true;
+  for (const link of document.querySelectorAll('nav a')) {
+    if (link.getAttribute('href') !== '#overview') link.hidden = true;
+  }
+  byId('gate').hidden = false;
+  if (gate.blockingStage) {
+    text('gate-blocker', `Blocked at ${label(gate.blockingStage)} (${gate.reason.replaceAll('-', ' ')}).`);
+    byId('gate-blocker').hidden = false;
+  }
+  for (const stage of gate.stages) {
+    if (!['smoke', 'sanity', 'regression', 'all'].includes(stage.suite)) continue;
+    const panel = document.createElement('article');
+    panel.className = 'panel report-card';
+    const heading = document.createElement('h3');
+    heading.textContent = label(stage.suite) + ' · ' + label(stage.status);
+    const metrics = document.createElement('p');
+    const duration = stage.durationMs === null ? '—' : displayDuration(stage.durationMs / 1000);
+    metrics.textContent = `Planned ${displayNumber(stage.planned)} · Executed ${displayNumber(stage.executed)} · ${counts(stage)} · Retries ${displayNumber(stage.retries)} · ${duration}`;
+    panel.append(heading, metrics);
+    for (const [caption, value, expected] of [
+      ['Playwright HTML', stage.reports?.playwright, `./${stage.suite}/playwright/`],
+      ['Allure', stage.reports?.allure, `./${stage.suite}/allure/`],
+      ['Runtime data and evidence', stage.downloads, `./${stage.suite}/#runtime`],
+    ]) {
+      if (value !== expected) continue;
+      const link = document.createElement('a');
+      link.href = value;
+      link.textContent = caption;
+      const line = document.createElement('p');
+      line.append(link);
+      panel.append(line);
+    }
+    byId('gate-stages').append(panel);
+  }
 }
 
 if (byId('execution-status')) {

@@ -23,6 +23,7 @@ See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for
 | IMP-04 | `npm test` runs All, and `npm run report:allure` generates and opens the report in sequence. The existing commands remain available. |
 | IMP-05 | Suite commands accept native Playwright CLI overrides. Browser and worker overrides take precedence, and test filters narrow the suite. |
 | IMP-14 | Explicit action and navigation budgets, configurable local retries, confirmation diagnostics, and bounded local Firefox validation of checkout and Lab synchronization. |
+| NEW-13 | Quick and Release gates reuse native suites, apply structured stage policies, isolate stage artifacts, and show progression on the dashboard and in manual CI. |
 
 ## Optional reference configurations
 

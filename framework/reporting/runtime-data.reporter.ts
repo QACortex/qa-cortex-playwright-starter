@@ -36,7 +36,7 @@ export default class RuntimeDataReporter implements Reporter {
     if (process.env.QA_CI_RUNTIME_DIAGNOSTICS !== '1') return;
 
     try {
-      const path = project.artifactPath(project.defaults.reporting.paths.runtimeDiagnostics);
+      const path = project.executionArtifactPath(project.defaults.reporting.paths.runtimeDiagnostics);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, JSON.stringify({ status, attempts }));
     } catch {

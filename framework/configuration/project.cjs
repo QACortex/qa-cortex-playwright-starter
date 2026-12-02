@@ -82,10 +82,10 @@ function validateProject() {
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
   if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
-    'links', 'defaultEnvironment', 'environments', 'publication', 'execution', 'browser', 'evidence'])) {
+    'links', 'defaultEnvironment', 'environments', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
     const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
-      publication, browser, evidence } = settings;
+      publication, browser, evidence, qualityGates } = settings;
     expect('titleLines', titleLines, Array.isArray(titleLines) && titleLines.length === 2 &&
       nonEmpty(titleLines[0]) && nonEmpty(titleLines[1]), 'two non-empty strings');
     expect('homeUrl', homeUrl, validUrl(homeUrl, true), 'an HTTPS URL without credentials, query or fragment');
@@ -139,6 +139,17 @@ function validateProject() {
     if (record('evidence', evidence, ['screenshot', 'video', 'trace'])) {
       for (const [name, modes] of Object.entries({ screenshot: screenshotModes, video: recordingModes, trace: recordingModes })) {
         expect(`evidence.${name}`, evidence[name], modes.includes(evidence[name]), `one of ${modes.join(', ')}`);
+      }
+    }
+    if (record('qualityGates', qualityGates, ['quick', 'release', 'failOnFlaky', 'failOnSkipped'])) {
+      for (const name of ['quick', 'release']) {
+        const stages = qualityGates[name];
+        expect(`qualityGates.${name}`, stages, Array.isArray(stages) && stages.length > 0 &&
+          stages.every(stage => suiteNames.includes(stage)) && new Set(stages).size === stages.length,
+        `a non-empty sequence of distinct suites (${suiteNames.join(', ')})`);
+      }
+      for (const key of ['failOnFlaky', 'failOnSkipped']) {
+        expect(`qualityGates.${key}`, qualityGates[key], typeof qualityGates[key] === 'boolean', 'a boolean');
       }
     }
     if (publication !== undefined && record('publication', publication, ['repository', 'environment', 'policy'])) {
@@ -222,6 +233,36 @@ function assertArtifactPath(path) {
   checkedPath(artifactRoot, path);
 }
 
+function gatePath(runId, ...parts) {
+  if (!/^gate-[0-9a-f]{32}$/.test(runId ?? '')) throw new Error('Invalid quality gate run ID.');
+  const gate = artifactPath('quality-gates', runId);
+  const path = resolve(gate, ...parts);
+  if (path !== gate && !path.startsWith(gate + sep)) throw new Error('Quality gate path escapes its run.');
+  return path;
+}
+
+function gateStage(env = process.env) {
+  const { QA_CORTEX_GATE_RUN: run, QA_CORTEX_GATE_STAGE: stage } = env;
+  if (run === undefined && stage === undefined) return null;
+  if (!suiteNames.includes(stage)) throw new Error('Invalid quality gate stage.');
+  const path = gatePath(run, stage);
+  assertArtifactPath(path);
+  return { run, stage, path };
+}
+
+function executionArtifactPath(...parts) {
+  const gate = gateStage();
+  return gate ? gatePath(gate.run, gate.stage, ...parts) : artifactPath(...parts);
+}
+
+function loadLocalEnvironment() {
+  try {
+    process.loadEnvFile(resolve(root, '.env'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
 function companionReports(reportRoot) {
   const current = reportRoot === artifactPath(defaults.reporting.paths.reports) ||
     ['playwright', 'allure'].some(name => existsSync(resolve(reportRoot, name)));
@@ -242,5 +283,6 @@ function cleanExecution() {
 module.exports = {
   settings, defaults, root, repositoryUrl, artifactPath, assertArtifactPath, resolveEnvironment,
   isSupportedEnvironment, policyPath, isHostedPublication, companionReports, cleanExecution,
+  gatePath, gateStage, executionArtifactPath, loadLocalEnvironment,
 };
 

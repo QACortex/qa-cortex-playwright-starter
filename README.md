@@ -92,6 +92,19 @@ npm run test:all -- --list
 
 Each Lab test opens the configured Lab home page and uses the sidebar to select its scenario. TC-09 checks the shipment status in order from Pending through Delivered. TC-02 and TC-03 share the [shopping workflow](docs/e2e-scenario.md) and run in separate browser contexts.
 
+### Quality gates
+
+Use the independent commands above to run one suite. Gates run whole suites sequentially and stop when a stage is blocked.
+
+```powershell
+npm run gate:quick
+npm run gate:release
+```
+
+Quick runs Smoke → Sanity and plans two browser test instances. Release runs Smoke → Sanity → Regression and plans 29 instances across nine unique cases. Regression intentionally repeats the Smoke and Sanity scenarios. Quick needs the selected environment’s existing Shop account. Release also needs its registration account unless eligible hosted QA synthetic registration applies. Gate commands reserve their full coverage and accept no execution overrides.
+
+Every run writes a summary and stage reports under `artifacts/quality-gates/<run-id>/`. See the [quality gate guide](docs/quality-gates.md) for the policy, dashboard preview, and failure diagnosis.
+
 ## Flexible Execution Overrides
 
 Put native Playwright arguments after `--`. Explicit browser and worker choices take precedence over suite settings. Project defaults supply settings the suite leaves unspecified. File selection, `--grep` and `--grep-invert` narrow the selected suite.
