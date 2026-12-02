@@ -1,8 +1,11 @@
 {
-  "name": "qa-cortex-starter",
+  "name": "qa-cortex-playwright-starter",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "A Playwright and TypeScript starter for cross-browser test automation with QA Cortex examples, reporting, and CI.",
+  "private": true,
+  "engines": {
+    "node": ">=26.13.1 <27"
+  },
   "scripts": {
     "report:html": "playwright show-report artifacts/reports/playwright",
     "report:allure:generate": "allure generate artifacts/allure-results --clean --output artifacts/reports/allure",

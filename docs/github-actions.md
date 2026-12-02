@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-[QA Cortex Test Automation](../.github/workflows/test-automation.yml) runs the Playwright suite on demand. It uses one GitHub-hosted `ubuntu-24.04` job with a 30-minute timeout, Node.js 26.13.1, Temurin 21, and an npm download cache keyed to `package-lock.json`. The workflow uses SHA-pinned official actions, a read-only repository token, and checkout without persisted Git credentials.
+[QA Cortex Test Automation](../.github/workflows/test-automation.yml) runs the Playwright suite on demand. It uses one GitHub-hosted `ubuntu-24.04` job with a 30-minute timeout, the Node.js version pinned in [`.nvmrc`](../.nvmrc), Temurin 21, and an npm download cache keyed to `package-lock.json`. Use the same Node.js version locally to reproduce CI. The workflow uses SHA-pinned official actions, a read-only repository token, and checkout without persisted Git credentials.
 
 ## Run the workflow manually
 

@@ -57,7 +57,7 @@ await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 | Allure Commandline | 2.46.2 |
 | Java | Temurin OpenJDK 21.0.8 |
 
-Install Git, Node.js with npm, and the Playwright browser binaries. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. These are verified development versions. A minimum Node.js compatibility range has not been established. VS Code is optional.
+Install Git, Node.js with npm, and the Playwright browser binaries. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version explicitly in your Node version manager or installer. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. VS Code is optional.
 
 ## Quick start
 
@@ -148,7 +148,7 @@ qa-cortex-playwright-starter/
 └── .github/workflows/test-automation.yml
 ```
 
-Develop tests in `automation/`, configure targets and project identity in `config/`, and open outputs from `artifacts/`. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm package retains the manifest name `qa-cortex-starter`.
+Develop tests in `automation/`, configure targets and project identity in `config/`, and open outputs from `artifacts/`. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
 
 ## Documentation
 
