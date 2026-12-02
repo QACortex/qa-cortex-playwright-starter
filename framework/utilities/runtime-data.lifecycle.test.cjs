@@ -5,6 +5,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { readRuntimeData } = require('./data-export.mts');
+const { settings } = require('../configuration/project.cjs');
 
 const cli = require.resolve('@playwright/test/cli');
 const playwright = require.resolve('@playwright/test');
@@ -13,10 +14,19 @@ async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'qa-runtime-lifecycle-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'specs'));
-  for (const file of ['framework/reporting/runtime-data.setup.ts', 'framework/reporting/runtime-data.reporter.ts', 'framework/utilities/data-export.mts']) {
+  const files = [
+    'framework/configuration/project.cjs', 'framework/configuration/defaults.ts',
+    'framework/reporting/runtime-data.setup.ts', 'framework/reporting/runtime-data.reporter.ts',
+    'framework/utilities/data-export.mts',
+  ];
+  for (const file of files) {
     await mkdir(join(root, require('node:path').dirname(file)), { recursive: true });
     await copyFile(join(__dirname, '../..', file), join(root, file));
   }
+  const localSettings = { ...settings };
+  delete localSettings.publication;
+  await mkdir(join(root, 'config'));
+  await writeFile(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify(localSettings));
   await writeFile(join(root, 'playwright.config.cjs'), `
 module.exports = {
   testDir: 'specs',

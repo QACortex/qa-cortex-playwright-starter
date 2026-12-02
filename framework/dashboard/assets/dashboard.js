@@ -30,7 +30,7 @@ const labels = {
   available: 'Available', 'not-generated': 'Not generated', 'not-applicable': 'Not applicable',
   'blocked-policy': 'Blocked by reporting policy', 'failed-validation': 'Failed validation', interrupted: 'Interrupted',
   local: 'Local', internal: 'Internal', public: 'Public',
-  sanity: 'Sanity', dev: 'Dev', uat: 'UAT', staging: 'Staging',
+  sanity: 'Sanity', uat: 'UAT',
   smoke: 'Smoke', regression: 'Regression', e2e: 'End-to-end', qa: 'QA',
 };
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
@@ -38,6 +38,7 @@ const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 
 const displayNumber = value => Number.isFinite(value) && value >= 0 ? number.format(value) : '—';
 const displayDuration = value => Number.isFinite(value) && value >= 0 ? `${displayNumber(value)} s` : '—';
 const label = value => Object.hasOwn(labels, value) ? labels[value] : '—';
+const environmentLabel = value => Object.hasOwn(labels, value) ? labels[value] : value || '—';
 const text = (id, value) => { byId(id).textContent = value; };
 
 function displayDate(id, value, suffix = '') {
@@ -59,7 +60,7 @@ function render(summary) {
   if (!summary || summary.schemaVersion !== 1) throw new Error('Unexpected dashboard format.');
   setStatus('execution-status', summary.status);
   text('report-mode', label(summary.mode));
-  text('environment', label(summary.environment));
+  text('environment', environmentLabel(summary.environment));
   text('browser', label(summary.browser));
   text('suite', label(summary.suite));
   text('duration', displayDuration(summary.durationSeconds));
@@ -173,7 +174,7 @@ function renderDownloads(summary) {
       if (filters.some(key => byId('filter-' + key).value && byId('filter-' + key).value !== value(file, key))) continue;
       const row = tbody.insertRow();
       const when = new Date(file.executedAt);
-      for (const cell of [file.title, label(file.browser) + ' / ' + label(file.environment),
+      for (const cell of [file.title, label(file.browser) + ' / ' + environmentLabel(file.environment),
         file.runId + ' · ' + (Number.isFinite(when.getTime()) ? date.format(when) + ' UTC' : '—') + ' · ' + value(file, 'attempt'),
         file.name + ' · ' + file.type + ' · ' + displayNumber(file.size) + ' bytes']) {
         row.insertCell().textContent = cell;

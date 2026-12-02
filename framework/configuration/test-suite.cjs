@@ -1,26 +1,15 @@
 
 const { spawnSync } = require('node:child_process');
 const { resolve } = require('node:path');
+const { settings } = require('./project.cjs');
 
 const [suite, ...extra] = process.argv.slice(2);
 
-const workers = {
-  smoke: 1,
-  sanity: 1,
-  regression: 2,
-  all: 2,
-};
-
-const browsers = {
-  smoke: ['chromium'],
-  sanity: ['chromium'],
-  regression: ['chromium', 'firefox', 'webkit'],
-  all: ['chromium', 'firefox', 'webkit'],
-};
-
-if (!Object.hasOwn(workers, suite)) {
-  throw new Error('Choose smoke, sanity, regression, or all.');
+const { suites } = settings.execution;
+if (!Object.hasOwn(suites, suite)) {
+  throw new Error('Choose a suite: ' + Object.keys(suites).join(', ') + '.');
 }
+const { browsers, workers } = suites[suite];
 
 if (extra.some(flag => /^(?:--(?:project|workers|grep(?:-invert)?)(?:=|$)|-[gj])/.test(flag))) {
   throw new Error('Suite selection, browser, and worker count are fixed by this command.');
@@ -30,7 +19,7 @@ const grep = suite === 'all'
   ? []
   : ['--grep', '@' + suite + '\\b'];
 
-const projects = browsers[suite].map(
+const projects = browsers.map(
   browser => '--project=' + browser
 );
 
@@ -40,7 +29,7 @@ const result = spawnSync(process.execPath, [
   ...grep,
   ...extra,
   ...projects,
-  '--workers=' + workers[suite],
+  '--workers=' + workers,
 ], {
   cwd: resolve(__dirname, '../..'),
   env: {

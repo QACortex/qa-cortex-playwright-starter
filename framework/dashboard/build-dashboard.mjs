@@ -6,7 +6,7 @@ import { publicationPolicy } from '../security/publication-policy.mjs';
 import { isReportOutputFile, preparePublicReports } from '../security/public-reports.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
 
-const browsers = ['chromium', 'firefox', 'webkit'];
+const browsers = project.settings.execution.browsers;
 const resultKeys = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
 const emptyCounts = () => ({ passed: 0, failed: 0, flaky: 0, skipped: 0 });
 const total = counts => Object.values(counts).reduce((sum, count) => sum + count, 0);
@@ -99,7 +99,7 @@ export function createSummary(report, env = {}, now = new Date()) {
     dataStatus,
     reportIntegrity: reported > 0 && !incomplete && reconciled && startedAt !== null && durationSeconds !== null,
     status,
-    environment: ['dev', 'qa', 'uat', 'staging'].includes(env.ENV) ? env.ENV : null,
+    environment: project.isSupportedEnvironment(env.ENV) ? env.ENV : null,
     browser,
     suite: /^[a-z][a-z0-9-]{0,39}$/.test(env.SELECTED_SUITE ?? '') ? env.SELECTED_SUITE : null,
     startedAt,
@@ -172,7 +172,7 @@ function dashboardHtml(template) {
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
-export function resolveDashboardReportInputs(jsonPath = resolve(projectRoot, 'artifacts/reports/json/results.json')) {
+export function resolveDashboardReportInputs(jsonPath = project.artifactPath(project.defaults.reporting.paths.json)) {
   const reportPath = resolve(jsonPath);
   const jsonDirectory = dirname(reportPath);
   // Pair a report only with siblings from the same standard report layout.
@@ -193,7 +193,7 @@ async function generate() {
     console.warn('Playwright results are missing or unreadable.');
   }
 
-  const env = { ENV: report?.config?.metadata?.environment ?? 'qa', SELECTED_SUITE: 'all', ...process.env };
+  const env = { ENV: report?.config?.metadata?.environment ?? project.settings.defaultEnvironment, SELECTED_SUITE: 'all', ...process.env };
   env.SELECTED_BROWSER = selectBrowser(report, process.env.SELECTED_BROWSER);
   const summary = createSummary(report, env);
   if (mode === 'public' && process.env.GITHUB_ACTIONS === 'true' && (
@@ -234,7 +234,7 @@ async function generate() {
   } else {
     collectPrivateReports(reportRoot, files, summary);
   }
-  await collectRuntimeData(resolve(projectRoot, 'artifacts/runtime-exports'), report, mode,
+  await collectRuntimeData(project.artifactPath(project.defaults.reporting.paths.runtimeExports), report, mode,
     env.PUBLIC_DEMO_APPROVED === 'true' && summary.reportIntegrity, files, summary);
   summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
   if (mode !== 'public') resetPrivateOutput(output);

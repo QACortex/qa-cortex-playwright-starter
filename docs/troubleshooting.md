@@ -49,6 +49,6 @@ Playwright transpiles TypeScript. Run the installed TypeScript compiler with `np
 npx playwright install
 ```
 
-## Unsupported environment or production blocked
+## Unsupported environment
 
-Check `ENV`, the keys in `config/environments.json`, and any existing shell environment overrides. Reset the PowerShell override using `Remove-Item Env:ENV -ErrorAction SilentlyContinue`. Production is intentionally blocked by default.
+Check `ENV`, the environment keys in [`config/project.config.ts`](../config/project.config.ts), and any existing shell environment overrides. Reset the PowerShell override using `Remove-Item Env:ENV -ErrorAction SilentlyContinue`. QA is the default when neither the shell nor `.env` sets a value.

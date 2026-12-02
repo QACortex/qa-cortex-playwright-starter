@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: qa
-        options: [qa]
+        options: [qa, uat]
       suite:
         description: Test suite
         type: choice
@@ -87,9 +87,13 @@ jobs:
           QA_REGISTRATION_PASSWORD: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_PASSWORD || '' }}
           QA_CI_RUNTIME_DIAGNOSTICS: '1'
         run: |
-          case "$ENV:$SELECTED_SUITE" in
-            qa:smoke|qa:sanity|qa:regression|qa:all) ;;
-            *) echo "::error::Unsupported environment or suite."; exit 1 ;;
+          case "$ENV" in
+            qa|uat) ;;
+            *) echo "::error::Unsupported environment."; exit 1 ;;
+          esac
+          case "$SELECTED_SUITE" in
+            smoke|sanity|regression|all) ;;
+            *) echo "::error::Unsupported suite."; exit 1 ;;
           esac
 
           # Keep the test exit code and record a fallback duration for interrupted runs.

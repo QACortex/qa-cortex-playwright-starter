@@ -19,7 +19,7 @@ A reusable Playwright and TypeScript starter for browser automation. Its working
 
 - Two TypeScript shopping scenarios for existing and newly registered users.
 - Page objects, shared UI components, and nine named Playwright steps.
-- Environment selection, local credential loading, a production opt-in guard, and shared JSON fixtures.
+- QA and UAT targets, local credential loading, and shared JSON fixtures.
 - HTML, JUnit, JSON, and Allure reports, plus terminal output and conditional GitHub Actions annotations.
 - Per-test invoice PDFs and retained failure screenshots, videos, and traces.
 
@@ -141,7 +141,7 @@ The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21
 2. Open **Actions → QA Cortex Test Automation → Run workflow**, select the branch and inputs, then start the run.
 3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
 
-Select `qa` and one of the four suites. Regression and All include registration. See the [CI workflow guide](docs/github-actions.md) for credential and publication rules.
+Select `qa` or `uat` and one of the four suites. Regression and All include registration. Only eligible QA runs can publish to Pages. See the [CI workflow guide](docs/github-actions.md) for credential and publication rules.
 
 ## Repository structure
 
@@ -167,7 +167,7 @@ qa-cortex-playwright-starter/
 └── .github/workflows/test-automation.yml
 ```
 
-Develop tests in `automation/`, configure targets and project identity in `config/`, and open outputs from `artifacts/`. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
+Develop tests in `automation/`, edit project identity and environment targets in [`config/project.config.ts`](config/project.config.ts), and open outputs from `artifacts/`. Keep secrets and runtime overrides in `.env` or the shell. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
 
 ## Documentation
 

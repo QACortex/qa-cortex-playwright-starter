@@ -1,7 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import project from './framework/configuration/project.cjs';
-import { resolve } from 'node:path';
-import { resolveEnvironment } from './framework/configuration/environment';
+import { dirname, resolve } from 'node:path';
 
 // ==================================================
 // 01. ENVIRONMENT CONFIGURATION
@@ -14,10 +13,14 @@ try {
   }
 }
 
-for (const output of ['reports/playwright', 'reports/json', 'reports/junit', 'test-results', 'allure-results', 'runtime-exports']) {
+const { execution } = project.settings;
+const { browserDevices, reporting } = project.defaults;
+const { paths } = reporting;
+for (const output of [paths.html, dirname(paths.json), dirname(paths.junit), paths.testResults, paths.allureResults, paths.runtimeExports]) {
   project.assertArtifactPath(project.artifactPath(output));
 }
 
+const { name: environment, baseURL } = project.resolveEnvironment();
 const suite = process.env.QA_TEST_SUITE;
 if (!process.argv.includes('--list') && (suite === 'sanity' || suite === 'regression' || suite === 'all')) {
   const keys = ['QA_USERNAME', 'QA_PASSWORD'];
@@ -29,7 +32,6 @@ if (!process.argv.includes('--list') && (suite === 'sanity' || suite === 'regres
     throw new Error('Use a distinct registration email for independent shopping scenarios.');
   }
 }
-const { name: environment, baseURL } = resolveEnvironment();
 
 /**
  * See https://playwright.dev/docs/test-configuration.
@@ -59,7 +61,7 @@ export default defineConfig({
   fullyParallel: true,
   // Direct runs use two workers. Suite commands use one for Smoke and Sanity and two for Regression and All.
   // Use a worker count or percentage, such as --workers=2 or --workers='50%'.
-  workers: 2,
+  workers: execution.workers,
 
   // ==================================================
   // 05. RETRY AND FAILURE MANAGEMENT
@@ -67,7 +69,7 @@ export default defineConfig({
   // Reject focused tests on CI. Use --forbid-only to catch them locally.
   forbidOnly: !!process.env.CI,
   // Rerun a failed test up to twice on CI. Override the retry count with --retries=N.
-  retries: process.env.CI ? 2 : 0,
+  retries: process.env.CI ? execution.ciRetries : 0,
   // Enable --fail-on-flaky-tests to fail on tests that pass on retry.
   // 'immediate' (default) uses the next available worker. 'isolated' retries one at a time at the end.
   // retryStrategy: 'isolated',
@@ -76,11 +78,11 @@ export default defineConfig({
   // 06. TIMEOUT MANAGEMENT
   // ==================================================
   // Budget for each test in milliseconds. Override with --timeout or test.setTimeout().
-  timeout: 30_000,
+  timeout: execution.timeout,
   // Use --global-timeout to set a budget for the whole run.
   expect: {
     // Budget for a retrying assertion in milliseconds. Override on the matcher call.
-    timeout: 5_000,
+    timeout: execution.assertionTimeout,
     // Optional visual comparison defaults. See section 21.
     // toHaveScreenshot: {
     //   animations: 'disabled',
@@ -112,20 +114,19 @@ export default defineConfig({
 
     // Generate a browsable report without opening it automatically.
     ['html', {
-      outputFolder: 'artifacts/reports/playwright',
-      open: 'never',
+      outputFolder: `artifacts/${paths.html}`,
+      ...reporting.html,
       title: project.settings.name,
       // onlyFailures: true,
       // noSnippets: true,
     }],
 
-    ['junit', { outputFile: 'artifacts/reports/junit/results.xml' }],
-    ['json', { outputFile: 'artifacts/reports/json/results.json' }],
+    ['junit', { outputFile: `artifacts/${paths.junit}` }],
+    ['json', { outputFile: `artifacts/${paths.json}` }],
 
     ['allure-playwright', {
-      resultsDir: 'artifacts/allure-results',
-      detail: false,
-      suiteTitle: true,
+      resultsDir: `artifacts/${paths.allureResults}`,
+      ...reporting.allure,
     }],
 
     // GitHub Actions uses the workflow annotation reporter alongside the file reporters.
@@ -159,7 +160,7 @@ export default defineConfig({
   // 09. ARTIFACT MANAGEMENT
   // ==================================================
   // Each attempt has its own directory. Playwright clears the output directory before a run.
-  outputDir: 'artifacts/test-results',
+  outputDir: `artifacts/${paths.testResults}`,
   // Keep attempt outputs with 'always', only failed attempts with 'failures-only', or none with 'never'.
   preserveOutput: 'always',
 
@@ -290,23 +291,11 @@ export default defineConfig({
   // ==================================================
   // Projects inherit shared settings and can override discovery, use options, and execution.
   projects: [
-    {
-      name: 'chromium',
+    ...execution.browsers.map(name => ({
+      name,
       default: true,
-      use: { ...devices['Desktop Chrome'] },
-    },
-
-    {
-      name: 'firefox',
-      default: true,
-      use: { ...devices['Desktop Firefox'] },
-    },
-
-    {
-      name: 'webkit',
-      default: true,
-      use: { ...devices['Desktop Safari'] },
-    },
+      use: { ...devices[browserDevices[name]] },
+    })),
 
     /* Optional mobile and tablet projects. Place overrides after the device spread. */
     // {

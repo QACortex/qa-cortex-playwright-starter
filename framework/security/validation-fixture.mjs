@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import project from '../configuration/project.cjs';
 
 export const repository = 'example/synthetic-project';
 
-export function syntheticProject() {
+export function syntheticProject(overrides = {}) {
   const checkout = fileURLToPath(new URL('../../', import.meta.url));
   const root = mkdtempSync(join(tmpdir(), 'framework-validation-'));
   after(() => rmSync(root, { recursive: true, force: true }));
@@ -18,11 +19,13 @@ export function syntheticProject() {
   mkdirSync(join(root, 'automation'));
   // Resolve the installed reporter dependencies without copying application files.
   symlinkSync(resolve(checkout, 'node_modules'), join(root, 'node_modules'), 'junction');
-  writeFileSync(join(root, 'config/project.json'), JSON.stringify({
+  writeFileSync(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({
+    ...project.settings,
     name: 'Synthetic Project', brand: 'Synthetic', brandMark: 'SP',
     description: 'Synthetic execution results', titleLines: ['Synthetic', 'Project'],
     homeUrl: 'https://example.invalid/', repository, previewPath: '/synthetic-project/', links: [],
     publication: { policy: 'automation/synthetic-policy.mjs', repository, environment: 'qa' },
+    ...overrides,
   }));
   writeFileSync(join(root, 'automation/synthetic-policy.mjs'), `export default {
     publicRegistrationInputs: () => ({ email: 'runner@example.invalid', password: 'disposable-synthetic' }),

@@ -27,7 +27,7 @@ npx --no-install playwright test --list --reporter=list
 
 | Input | Choices | Default |
 | --- | --- | --- |
-| Environment | `qa` | `qa` |
+| Environment | `qa` or `uat` | `qa` |
 | Test suite | `smoke`, `sanity`, `regression`, `all` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 

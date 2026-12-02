@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { SideNavigationComponent } from '../../components/lab/side-navigation.component';
-import { resolveEnvironment } from '../../../framework/configuration/environment';
+import project from '../../../framework/configuration/project.cjs';
 
 export class LabHomePage {
   readonly heading: Locator;
@@ -12,6 +12,6 @@ export class LabHomePage {
   }
 
   async open(): Promise<void> {
-    await this.page.goto(resolveEnvironment().labBaseURL);
+    await this.page.goto(project.resolveEnvironment().labBaseURL);
   }
 }

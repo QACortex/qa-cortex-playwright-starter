@@ -408,7 +408,7 @@ All rows describe the installed Playwright 1.65.1 public configuration. Properti
 
 | Property | Configuration level | Supported | Enabled or optional | Existing section | Remarks |
 |---|---|---|---|---|---|
-| Environment URL and production guard | Node config loader | Project logic | Enabled | 01 Environment | Resolves the JSON map and assigns `use.baseURL` in section 17. |
+| Environment selection | Node config loader | Project logic | Enabled | 01 Environment | Resolves a configured non-production target and assigns `use.baseURL` in section 17. |
 | `testDir`, `testMatch`, `respectGitIgnore`; `testIgnore` | Root/project | Yes | First three enabled; ignore optional | 02 Discovery | Project overrides support dedicated suites. |
 | `repeatEach`, `quiet`, `maxFailures` | Root; `repeatEach` also project | Yes | Native defaults | 03 Execution | Repeat once, normal stdio, unlimited failures. |
 | `fullyParallel`, `workers` | Root/project | Yes | Enabled | 04 Parallel Execution | Two for direct runs. Suite commands select one or two. |
@@ -435,7 +435,7 @@ The audit found no duplicate active keys or unsupported active options. Public k
 
 ## Project settings
 
-Edit `config/project.json` to adapt the dashboard to another project.
+Edit [`config/project.config.ts`](../config/project.config.ts) to adapt the dashboard and target URLs to another project. Keep credentials and runtime overrides such as `ENV` in the shell or `.env`.
 
 | Setting | Purpose |
 | --- | --- |
@@ -445,6 +445,10 @@ Edit `config/project.json` to adapt the dashboard to another project.
 | `homeUrl`, `links` | HTTPS dashboard links without embedded credentials, query strings, or fragments |
 | `repository` | GitHub owner and repository used for repository and run links |
 | `previewPath` | Project-relative loopback prefix, such as `/my-project/` |
+| `defaultEnvironment`, `environments` | Default selector and target URLs for both applications |
 | `publication` | Optional, explicit repository and environment binding and reviewed policy module path under `automation/` |
+| `execution` | Browser selection, suite workers, default workers, timeouts, and CI retries |
 
-Keep target URLs in `config/environments.json` and credentials in environment variables. A new application can use local and internal reports with no publication policy. Enable public publishing only after supplying and reviewing a policy for the configured repository. The framework validates path containment and hosted provenance and retains its mandatory content checks.
+Browser device mappings, artifact paths, and reporter defaults live in [framework defaults](../framework/configuration/defaults.ts). A new application can use local and internal reports with no publication policy. Update the project repository identity separately from the trusted publication repository. Enable public publishing only after supplying and reviewing a policy for that repository. The framework validates path containment and hosted provenance and retains its mandatory content checks. Node loads the typed config directly under the version pinned in `.nvmrc`.
+
+Suite commands and direct Playwright runs validate the configuration before test discovery. Fix the reported properties in `config/project.config.ts` and run your command again. Environment profiles are numbered in file order in error messages. The validator reports expected types and allowed keys while withholding supplied values and unknown key names. Application URLs must use HTTP or HTTPS without embedded credentials. If you set `publication`, point it at an existing policy file under `automation/`.

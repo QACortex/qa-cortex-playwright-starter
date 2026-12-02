@@ -6,7 +6,7 @@ The project separates browser configuration, credentials, and scenario inputs. Q
 
 | Source | Contents |
 | --- | --- |
-| [Environment map](../config/environments.json) | Base URLs for `dev`, `qa`, `uat`, `staging`, and `prod`. Each profile maps the Shop and Lab base URLs separately. |
+| [Environment map](../config/project.config.ts) | Explicit Shop and Lab base URLs for `qa` and `uat`. Both ship with the same demo targets. |
 | [.env.example](../.env.example) | Credential keys with blank values and a QA default. Copy to an ignored local `.env` and fill in the QA keys. |
 | [shopping.json](../automation/test-data/shop/shopping.json) | Demo customer and shipping data, product selection and quantities, coupon rate, delivery methods and charges, simulated payment inputs, and expected statuses. |
 | [Lab fixtures](../automation/test-data/lab/) | Form fields and independently verified alert expectations. |
@@ -14,7 +14,7 @@ The project separates browser configuration, credentials, and scenario inputs. Q
 
 ## Environment and credentials
 
-[The Playwright configuration](../playwright.config.ts) loads the local `.env` using Node.js `process.loadEnvFile()`. Existing process environment variables take precedence. The loader tolerates a missing `.env`, defaults to QA, trims and lowercases the selector, and rejects unknown names and malformed or non-HTTP(S) base URLs. Selecting `prod` requires `ALLOW_PRODUCTION=true`.
+[The Playwright configuration](../playwright.config.ts) loads the local `.env` using Node.js `process.loadEnvFile()`. Existing process environment variables take precedence. An unset selector defaults to QA. The resolver trims and lowercases explicit values and rejects unconfigured selectors and malformed or non-HTTP(S) base URLs before browser execution.
 
 ```properties
 ENV=qa
@@ -24,7 +24,7 @@ QA_PASSWORD=
 
 Fill both keys using the demo sign-in values displayed by the shop. The Shop specs use the same credential keys for every `ENV` value. Keep the shop URL's trailing slash because `AuthPage.open()` navigates to `./`. The test verifies the simulated checkout origin and demo-payment notice before entering the sample payment data.
 
-The production guard is a configuration check. Production access controls belong to the target environment. Keep credentials in the shell environment, local `.env`, or your CI secret store, and leave [the tracked template](../.env.example) blank. [Git exclusions](../.gitignore) also cover environment variants and browser authentication state.
+To add another local profile, use a lowercase key and supply both URLs in the environment map. Configure non-production targets only. The selector guard reserves production names, and target access controls belong to the deployment environment. Keep credentials in the shell environment, local `.env`, or your CI secret store, and leave [the tracked template](../.env.example) blank. [Git exclusions](../.gitignore) also cover environment variants and browser authentication state.
 
 ## Static input data
 
