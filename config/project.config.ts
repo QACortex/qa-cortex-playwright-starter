@@ -57,15 +57,15 @@ const settings = {
     // Timeouts are in milliseconds.
     timeout: 30_000,
     assertionTimeout: 5_000,
+    localRetries: 0,
     ciRetries: 2,
   },
 
   browser: {
     headless: true,
     testIdAttribute: 'data-test',
-    // Zero leaves actions and navigations subject to the test timeout.
-    actionTimeout: 0,
-    navigationTimeout: 0,
+    actionTimeout: 10_000,
+    navigationTimeout: 30_000,
   },
 
   evidence: {

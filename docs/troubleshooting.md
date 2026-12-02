@@ -13,6 +13,12 @@ npx playwright test --list --reporter=list
 
 A successful discovery run means the configuration loaded. It does not test the shop's availability, credentials, or browser installation.
 
+## Diagnose a timeout
+
+Check whether the failure came from the test budget, an assertion, an action, or navigation. Use the HTML report to locate the last completed step. Open a retained trace to compare the action, DOM snapshots, and navigation or network events. Use the screenshot and video to check visible states such as a disabled submit button or a confirmation that never appeared. See [artifact handling](reporting.md#artifact-management) and [timeout settings](playwright-configuration.md#timeout-management).
+
+For a Shop confirmation timeout, distinguish a click that never happened from a click that left checkout processing. Keep the order submission to one click. Record the first result separately from any deliberate rerun.
+
 ## Sign-in or configuration errors
 
 Use the credential keys for the selected profile. For example, `ENV=uat` uses the `UAT_` keys. Existing shell values override `.env`, including blank shell values. Clear stale overrides or run in a clean terminal. Keep the trailing slash in the base URL. A failing checkout origin or demo-payment check means the test reached an unexpected target or the simulator has changed. See [test data and environments](test-data-management.md).
@@ -21,7 +27,11 @@ Inspect a failing run in headed mode, open the [report](reporting.md), or use `-
 
 ## Allure generation fails or results look stale
 
-Check `java -version` and `npx allure --version`. Ensure the Java executable is on `PATH` or that `JAVA_HOME` names its installation directory. Verify raw results exist under `artifacts/allure-results` before running `npm run report:allure:generate`. Use a fresh run for a clean set of results. See [reporting commands and retention](reporting.md).
+Check `java -version` and `npx allure --version`. Ensure Java is on `PATH` or set `JAVA_HOME` to its installation directory. Verify raw results exist under `artifacts/allure-results` before running `npm run report:allure`. The shortcut opens only after generation succeeds. Use a fresh run for a clean set of results. See [reporting commands and retention](reporting.md).
+
+## A suite override selects no tests
+
+Pass Playwright flags after `--` and add `--list` to inspect the selection. For example, `npm run test:smoke -- --grep TC-01 --project=webkit --list` selects the Smoke case in WebKit. A filter for a case outside Smoke selects nothing. Use a suite that contains the case, or run Playwright directly. If a browser name is rejected, use one of the available project names shown by Playwright.
 
 ## GitHub Actions run or artifacts are missing
 

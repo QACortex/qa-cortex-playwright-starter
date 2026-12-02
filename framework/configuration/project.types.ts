@@ -28,6 +28,7 @@ export type ProjectConfig = {
     suites: Record<SuiteName, Suite>;
     timeout: number;
     assertionTimeout: number;
+    localRetries: number;
     ciRetries: number;
   };
   browser: Pick<PlaywrightWorkerOptions, 'headless'> &

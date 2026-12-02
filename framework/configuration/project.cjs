@@ -111,12 +111,13 @@ function validateProject() {
       }
     }
     expect('defaultEnvironment', defaultEnvironment, isSupportedEnvironment(defaultEnvironment), 'a configured non-production environment');
-    if (record('execution', execution, ['fullyParallel', 'browsers', 'workers', 'suites', 'timeout', 'assertionTimeout', 'ciRetries'])) {
+    if (record('execution', execution, ['fullyParallel', 'browsers', 'workers', 'suites', 'timeout', 'assertionTimeout', 'localRetries', 'ciRetries'])) {
       expect('execution.fullyParallel', execution.fullyParallel, typeof execution.fullyParallel === 'boolean', 'a boolean');
       browsers('execution.browsers', execution.browsers, browserNames);
       integer('execution.workers', execution.workers, 1);
       integer('execution.timeout', execution.timeout, 1);
       integer('execution.assertionTimeout', execution.assertionTimeout, 1);
+      integer('execution.localRetries', execution.localRetries, 0);
       integer('execution.ciRetries', execution.ciRetries, 0);
       if (record('execution.suites', execution.suites, suiteNames)) {
         const selected = browserNames.filter(name => Array.isArray(execution.browsers) && execution.browsers.includes(name));

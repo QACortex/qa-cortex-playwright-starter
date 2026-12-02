@@ -19,7 +19,8 @@ test('TC-08 – Handling Dynamic Element States', { tag: '@regression' }, async 
     await expect(states.requestAccess).toBeEnabled();
     await states.requestAccess.click();
     // The Lab reveals the pre-rendered message after five seconds.
-    await expect(states.successMessage).toBeVisible({ timeout: 10_000 });
+    await expect(states.successMessage, 'Access request confirmation should appear after the Lab delay')
+      .toBeVisible({ timeout: 10_000 });
     await expect(states.successMessage).toHaveText('Employee access request submitted successfully.');
   });
 });

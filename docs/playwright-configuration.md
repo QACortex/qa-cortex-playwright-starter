@@ -41,7 +41,7 @@ Repetitions run regardless of earlier outcomes. Use retries for reruns triggered
 
 ### Parallel Execution Configuration
 
-Playwright normally runs separate test files concurrently while running tests within each file in order. This project sets `fullyParallel: true` (Playwright default `false`), making tests within the same file eligible for concurrent execution. `workers` caps how many worker processes can run at once. Use a positive integer or a percentage string such as `'50%'`. Direct runs use two workers. The suite commands use one for Smoke and Sanity and two for Regression and All, both locally and in CI.
+Playwright normally runs separate test files concurrently while running tests within each file in order. This project sets `fullyParallel: true` (Playwright default `false`), making tests within the same file eligible for concurrent execution. `workers` caps how many worker processes can run at once. Use a positive integer or a percentage string such as `'50%'`. Direct runs use two workers. The suite defaults are one for Smoke and Sanity and two for Regression and All. Pass `--workers` or `-j` to override the limit.
 
 A project can set its own `workers` limit, for example `workers: 1` on a browser project that shares a constrained resource. The top-level limit still caps all projects combined. A project can also override `fullyParallel` to change its scheduling mode.
 
@@ -59,7 +59,7 @@ npx playwright test --fully-parallel --workers='50%'
 | Property | Project setting and supported values | CLI override |
 |---|---|---|
 | `forbidOnly` | Boolean. Enabled on CI to reject accidental `test.only()` and `test.describe.only()`. Playwright defaults to `false`. | `--forbid-only` |
-| `retries` | Non-negative integer. Local runs use the Playwright default of `0` and CI allows `2` retries after the initial attempt. | `--retries=2` |
+| `retries` | Non-negative integer. The project config sets `execution.localRetries` to `0` and `execution.ciRetries` to `2` retries after the initial attempt. | `--retries=2` |
 | `failOnFlakyTests` | Boolean. The project uses the default `false`. Enable it to fail the run if any test is flaky. | `--fail-on-flaky-tests` |
 | `retryStrategy` | Optional. `'immediate'` (default) schedules retries as workers become available. `'isolated'` runs retries one at a time after the main run. | Set in the config |
 
@@ -71,27 +71,30 @@ npx playwright test --forbid-only --retries=2 --fail-on-flaky-tests
 
 ### Timeout Management
 
-All timeout values are in milliseconds. The project uses Playwright's defaults.
+All timeout values are in milliseconds. Edit the test and assertion budgets under `execution` and the action and navigation budgets under `browser` in the project config.
 
 | Property | Default | Budget and CLI override |
 |---|---:|---|
 | `timeout` | `30_000` | Each test attempt. Use `--timeout=45000`. Zero disables the limit. |
 | `globalTimeout` | `0` | Entire run, including retries. Use `--global-timeout=300000`. Zero disables the limit. |
 | `expect.timeout` | `5_000` | Each retrying assertion. Set in the config or on the matcher call. |
-| `use.actionTimeout` | `0` | Individual actions such as clicks. Zero disables the action limit. Set in the config or on the action call. |
-| `use.navigationTimeout` | `0` | Individual navigations such as `page.goto()`. Zero disables the navigation limit. Set in the config or on the navigation call. |
+| `use.actionTimeout` | `10_000` | Individual actions such as clicks. Set in the config or on the action call. Zero disables the per-action limit. |
+| `use.navigationTimeout` | `30_000` | Individual navigations such as `page.goto()`. Set in the config or on the navigation call. Zero disables the per-navigation limit. |
 
 ```powershell
 npx playwright test --project=chromium --timeout=45000 --global-timeout=300000
+npm run test:regression -- --project=firefox --timeout=45000 --retries=0
 ```
 
 Use `test.setTimeout(45_000)` for one test and `test.describe.configure({ timeout: 45_000 })` for a suite. For one operation, use `expect(locator).toBeVisible({ timeout: 8_000 })`, `locator.click({ timeout: 3_000 })`, or `page.goto('/', { timeout: 10_000 })`. An explicit call timeout overrides that operation's default. The remaining test and global budgets can still cut the operation short. Raising the test timeout alone leaves the assertion and action budgets as configured.
 
 Fixture setup and `beforeEach` normally share the test body's budget. After the test body, `afterEach` and fixture teardown share a separate budget of the same length. `beforeAll` and `afterAll` each have their own budget of that length and can use `test.setTimeout()` inside the hook. A fixture can declare a separate timeout in its options, for example `{ scope: 'worker', timeout: 60_000 }` for slow worker setup.
 
+Use locator actionability, retrying assertions, and events armed before their triggering action. TC-08 gives its delayed-visibility assertion 10 seconds because the Lab reveals the confirmation after five seconds. Its text assertion uses the normal budget. TC-09 checks each shipment status with native retrying assertions. Shop order confirmation keeps its five-second assertion and submits the order once.
+
 ### Test Filtering Configuration
 
-`grep` includes matches and `grepInvert` excludes matches. Both are optional and disabled in the starter config. Each takes a regular expression or an array of regular expressions. Arrays match any entry. Playwright searches the project name, file name, suite titles, test title and tags together. Use `--grep` (`-g`) and `--grep-invert` (`-G`) for a single run.
+`grep` includes matches and `grepInvert` excludes matches. Named Smoke, Sanity, and Regression runs use a configuration filter for their suite tag. CLI file and title filters apply in addition to that restriction. All and direct Playwright runs have no suite tag restriction. Playwright searches the project name, file name, suite titles, test title and tags together. Use `--grep` (`-g`) and `--grep-invert` (`-G`) for a single run.
 
 ```powershell
 npx playwright test --grep '@smoke\b' --list --reporter=list
@@ -102,6 +105,13 @@ npx playwright test --grep '@regression\b' --grep-invert '@wip\b'
 ```
 
 Quote regexes in PowerShell so pipes and other metacharacters reach Playwright. A regex array is OR. Use lookaheads when both tags must match. The word boundary keeps these examples from matching tags such as `@smoketest`.
+
+```powershell
+npm test -- --grep TC-01 --list
+npm run test:regression -- automation/tests/lab --project=chromium --project=webkit --grep-invert TC-09 --list
+```
+
+Explicit CLI options take precedence over suite settings, then project defaults. Use repeated `--project=<name>` options to select multiple browsers and place file paths before a space-separated `--project` list. Suite commands retain their credential checks on execution. Use direct Playwright for a separate `--config`.
 
 ### Execution
 
@@ -449,7 +459,7 @@ All rows describe the installed Playwright 1.65.1 public configuration. Properti
 | `fullyParallel`, `workers` | Root/project | Yes | Enabled | 04 Parallel Execution | Two for direct runs. Suite commands select one or two. |
 | `forbidOnly`, `retries`, `failOnFlakyTests`, `retryStrategy` | Root; `retries` also project | Yes | Retries and focused-test checks configured; other settings use defaults | 05 Retry and Failure | Immediate strategy remains the default. |
 | `timeout`, `globalTimeout`, `expect.timeout`, `actionTimeout`, `navigationTimeout` | Root/project test and expect; root global; use action and navigation | Yes | Global budget uses the native default | 06 Timeout Management | Separate budgets. |
-| `grep`, `grepInvert` | Root/project | Yes | Optional | 07 Filtering | Regex or regex arrays. |
+| `grep`, `grepInvert` | Root/project | Yes | Suite tag filter active for Smoke, Sanity and Regression | 07 Filtering | CLI filters narrow the configured suite. |
 | `reporter`, `metadata`, `captureGitInfo` | Root; metadata also project | Yes | List, runtime export, HTML, JUnit, JSON and Allure active; GitHub conditional; metadata enabled; Git capture off | 08 Reporting | Reporter tuples take reporter-specific options. |
 | `outputDir`, `preserveOutput`, `screenshot`, `video`, `trace` | Root/project output; root retention; use recording | Yes | Configured | 09 Artifact Management | Scope and retention are independent. |
 | `headless`, `browserName`, `channel`, `launchOptions`, `connectOptions` | Use | Yes | Headless and project engine selection active; other options optional | 10 Browser Configuration | Runner connection type differs from runtime connection options. |
@@ -482,7 +492,7 @@ Edit [`config/project.config.ts`](../config/project.config.ts) to adapt the dash
 | `previewPath` | Project-relative loopback prefix, such as `/my-project/` |
 | `defaultEnvironment`, `environments` | Default selector and target URLs for both applications |
 | `publication` | Optional, explicit repository and environment binding and reviewed policy module path under `automation/` |
-| `execution` | Browser selection, full parallelism, suite workers, default workers, timeouts, and CI retries |
+| `execution` | Browser selection, full parallelism, suite workers, default workers, timeouts, and local and CI retries |
 | `browser` | Headless mode, test ID attribute, action timeout, and navigation timeout |
 | `evidence` | Native string modes for screenshots, videos, and traces |
 

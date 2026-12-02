@@ -16,6 +16,14 @@
 
 See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for current coverage.
 
+## Stage 2 command improvements
+
+| Task | Delivered |
+| --- | --- |
+| IMP-04 | `npm test` runs All, and `npm run report:allure` generates and opens the report in sequence. The existing commands remain available. |
+| IMP-05 | Suite commands accept native Playwright CLI overrides. Browser and worker overrides take precedence, and test filters narrow the suite. |
+| IMP-14 | Explicit action and navigation budgets, configurable local retries, confirmation diagnostics, and bounded local Firefox validation of checkout and Lab synchronization. |
+
 ## Optional reference configurations
 
 The [configuration reference](playwright-configuration.md) explains optional Playwright examples for mobile emulation, stored authentication, setup and teardown dependencies, local web servers, visual snapshots, and advanced runner settings.

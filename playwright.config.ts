@@ -4,7 +4,7 @@ import { validateShopSuiteCredentials } from './automation/fixtures/shop/shop-cr
 
 const {
   execution, browser, evidence, baseURL, reporter,
-  metadata, captureGitInfo, outputDir, projects,
+  metadata, captureGitInfo, outputDir, projects, workers, grep,
 } = resolvePlaywrightSettings(validateShopSuiteCredentials);
 
 export default defineConfig({
@@ -12,14 +12,15 @@ export default defineConfig({
   testDir: './automation/tests',
   testMatch: ['**/*.spec.ts', '**/*.test.ts'],
   respectGitIgnore: true,
+  grep,
 
   // Execution and parallelism
   fullyParallel: execution.fullyParallel,
-  workers: execution.workers,
+  workers,
 
   // Retries and timeouts
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? execution.ciRetries : 0,
+  retries: process.env.CI ? execution.ciRetries : execution.localRetries,
   timeout: execution.timeout,
   expect: { timeout: execution.assertionTimeout },
 

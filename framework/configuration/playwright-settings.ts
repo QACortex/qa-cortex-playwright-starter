@@ -17,7 +17,13 @@ export function resolvePlaywrightSettings(validateSuiteCredentials: (suite?: str
   }
 
   const { name: environment, baseURL } = project.resolveEnvironment();
-  if (!process.argv.includes('--list')) validateSuiteCredentials(process.env.QA_TEST_SUITE);
+  const suite = process.env.QA_TEST_SUITE;
+  const suiteSettings = suite && Object.hasOwn(execution.suites, suite)
+    ? execution.suites[suite as keyof typeof execution.suites]
+    : undefined;
+  const options = process.argv.slice(2);
+  const separator = options.indexOf('--');
+  if (!(separator === -1 ? options : options.slice(0, separator)).includes('--list')) validateSuiteCredentials(suite);
 
   const reporter: ReporterDescription[] = [
     ['list'],
@@ -31,6 +37,9 @@ export function resolvePlaywrightSettings(validateSuiteCredentials: (suite?: str
 
   return {
     execution,
+    workers: suiteSettings?.workers ?? execution.workers,
+    // Native CLI grep further narrows this configuration filter.
+    grep: suiteSettings && suite !== 'all' ? new RegExp('@' + suite + '\\b') : undefined,
     browser,
     evidence,
     baseURL,
@@ -40,7 +49,7 @@ export function resolvePlaywrightSettings(validateSuiteCredentials: (suite?: str
     outputDir: `artifacts/${paths.testResults}`,
     projects: execution.browsers.map(name => ({
       name,
-      default: true,
+      default: suiteSettings?.browsers.includes(name) ?? true,
       use: { ...devices[browserDevices[name]] },
     })),
   };

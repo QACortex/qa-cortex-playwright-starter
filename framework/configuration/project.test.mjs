@@ -81,17 +81,29 @@ test('invalid runtime selector errors do not include its value', () => {
 
 test('rejects invalid Playwright option values at configuration load', async () => {
   const fixture = syntheticProject({
-    execution: { ...project.settings.execution, fullyParallel: 'true' },
+    execution: { ...project.settings.execution, fullyParallel: 'true', timeout: 0, assertionTimeout: 0, localRetries: -1 },
     browser: { headless: 1, testIdAttribute: ' ', actionTimeout: -1, navigationTimeout: 0.5 },
     evidence: { screenshot: 'retain-on-failure', video: 'only-on-failure', trace: { mode: 'on' } },
   });
   await assert.rejects(fixture.load('configuration/project.cjs'), error => {
     for (const path of [
-      'execution.fullyParallel', 'browser.headless', 'browser.testIdAttribute', 'browser.actionTimeout',
+      'execution.fullyParallel', 'execution.timeout', 'execution.assertionTimeout', 'execution.localRetries',
+      'browser.headless', 'browser.testIdAttribute', 'browser.actionTimeout',
       'browser.navigationTimeout', 'evidence.screenshot', 'evidence.video', 'evidence.trace',
     ]) assert.ok(error.message.includes(path + ':'), path);
     return true;
   });
+});
+
+test('ships the approved timeout budgets, retry counts and failure evidence modes', () => {
+  const { execution, browser, evidence } = project.settings;
+  assert.equal(execution.timeout, 30_000);
+  assert.equal(execution.assertionTimeout, 5_000);
+  assert.equal(browser.actionTimeout, 10_000);
+  assert.equal(browser.navigationTimeout, 30_000);
+  assert.equal(execution.localRetries, 0);
+  assert.equal(execution.ciRetries, 2);
+  assert.deepEqual(evidence, { screenshot: 'only-on-failure', video: 'retain-on-failure', trace: 'retain-on-failure' });
 });
 
 test('passes consumer Playwright options through to a resolved browser project', () => {

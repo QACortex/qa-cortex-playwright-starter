@@ -59,7 +59,7 @@ await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 
 Install Git, Node.js with npm, and the Playwright browser binaries. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version explicitly in your Node version manager or installer. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. VS Code is optional.
 
-## Quick start
+## Quick Start
 
 Open a terminal in the project root, where `package.json` and the lockfile are located.
 
@@ -73,28 +73,63 @@ On Linux, use `npx playwright install --with-deps` if the browser system package
 
 Use `ENV=qa` and the `QA_` credential keys, or use `ENV=uat` and the `UAT_` keys in your local `.env`. Keep `.env` local. The shell takes precedence over the file, and each run uses credentials from its selected profile. See [test data and environment setup](docs/test-data-management.md) for required keys and custom profile naming.
 
-## Run the tests
+## Test Execution
 
 | Command | Batch 3 cases | Browser | Workers |
 | --- | --- | --- | ---: |
 | `npm run test:smoke` | TC-01 | Chromium | 1 |
 | `npm run test:sanity` | TC-02 | Chromium | 1 |
 | `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
-| `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
+| `npm test` or `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 
-Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
+Start with `npm run test:smoke` for a credential-free run. `npm test` runs All and requires the selected environment's Shop sign-in and registration credentials. Sanity requires sign-in credentials. Regression and All require both accounts even when an override selects only Lab tests. Discovery and direct Lab-only Playwright runs require no Shop credentials.
 
 ```powershell
-npm run typecheck
-npm run test:regression -- --list --reporter=list
-npx playwright test --project=chromium --workers=1 --grep TC-05
+npm run test:smoke
+npm test
+npm run test:all -- --list
 ```
 
 Each Lab test opens the configured Lab home page and uses the sidebar to select its scenario. TC-09 checks the shipment status in order from Pending through Delivered. TC-02 and TC-03 share the [shopping workflow](docs/e2e-scenario.md) and run in separate browser contexts.
 
-Run `npm run lint` to check JavaScript and TypeScript, including Playwright specs. Run `npm run lint:fix` to apply available fixes and review the resulting diff.
+## Flexible Execution Overrides
 
-### Developer commands
+Put native Playwright arguments after `--`. Explicit browser and worker choices take precedence over suite settings. Project defaults supply settings the suite leaves unspecified. File selection, `--grep` and `--grep-invert` narrow the selected suite.
+
+```powershell
+npm test -- --project=chromium
+npm test -- --project=chromium --project=firefox
+npm test -- --grep TC-01
+npm run test:regression -- --project=chromium --headed --workers=2
+npm run test:smoke -- automation/tests/lab/user-information.spec.ts --retries=1 --timeout=45000 --repeat-each=2 --max-failures=1
+```
+
+Use `--list` to preview the result before running tests. Use `--project` for browser selection. Suite commands use the checked-in config. To select a different config, run Playwright directly with `npx playwright test --config <file>`.
+
+## Reporting
+
+```powershell
+npm run test:fresh
+npm run report:html
+npm run report:allure
+```
+
+`report:allure` generates the report and opens it after generation succeeds. The separate generation and open commands remain available for CI and troubleshooting.
+
+Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs replace per-execution reports, dashboards, and failure artifacts. Historical runtime exports and legacy output are preserved. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
+
+Generate and preview the local dashboard after a fresh run.
+
+```powershell
+npm run test:fresh
+npm run report:allure:generate
+node framework/dashboard/build-dashboard.mjs
+node framework/dashboard/preview-dashboard.mjs
+```
+
+The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
+
+## Developer Tools
 
 Pass Playwright options and test filters after `--`.
 
@@ -109,27 +144,16 @@ For a failed-test rerun, use the same project selection and output directory as 
 
 Selecting a Lab test directly requires no Shop credentials. If you select a Shop scenario in UI or Inspector, supply the credentials for that scenario. Codegen runs independently of the test configuration.
 
-## Generate and open reports
+## Framework Validation
+
+Run the checks used by PR validation, then list the Playwright tests without running them.
 
 ```powershell
-npm run test:fresh
-npm run report:html
-npm run report:allure:generate
-npm run report:allure:open
+npm run check
+npm run test:all -- --list
 ```
 
-Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs replace per-execution reports, dashboards, and failure artifacts. Historical runtime exports and legacy output are preserved. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
-
-Generate and preview the local dashboard after a fresh run.
-
-```powershell
-npm run test:fresh
-npm run report:allure:generate
-node framework/dashboard/build-dashboard.mjs
-node framework/dashboard/preview-dashboard.mjs
-```
-
-The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
+Use `npm run lint`, `npm run typecheck`, or `npm run test:validation` to run one check. Use `npm run lint:fix` to apply available lint fixes.
 
 ## Run in GitHub Actions
 
