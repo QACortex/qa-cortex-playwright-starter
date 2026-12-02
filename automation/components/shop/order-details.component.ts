@@ -122,9 +122,13 @@ export class OrderDetailsComponent {
   }
 
   async verifyShippingAddress(expectedLines: readonly string[], soft = false): Promise<void> {
-    const assertAddress = soft ? expect.soft : expect;
-    // innerText keeps line breaks from the address markup and toHaveText normalises whitespace.
-    await assertAddress(this.shippingAddress, 'Shipping address matches checkout').toContainText(['Shipping Address', ...expectedLines].join(' '), { useInnerText: true });
+    // Compare in memory so the account email never appears in assertion output.
+    const normalize = (text: string) => text.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
+    const expected = normalize(['Shipping Address', ...expectedLines].join(' '));
+    await expect.configure({ soft }).poll(async () => {
+      const addresses = await this.shippingAddress.evaluateAll(elements => elements.map(element => (element as HTMLElement).innerText));
+      return addresses.length === 1 && normalize(addresses[0]).includes(expected);
+    }, { message: 'Shipping address matches checkout' }).toBe(true);
   }
 
   async verifyDeliveryMethod(expectedMethod: string): Promise<void> {

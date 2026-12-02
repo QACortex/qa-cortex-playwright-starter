@@ -71,7 +71,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 On Linux, use `npx playwright install --with-deps` if the browser system packages are missing. To create the local file in a POSIX shell, use `test -f .env || cp .env.example .env`.
 
-Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` with the demo sign-in values displayed by the shop. Keep `.env` local. Each environment profile maps both the Shop and Lab base URLs. The Shop scenarios read the QA credential keys explicitly. See [test data and environment setup](docs/test-data-management.md) for details.
+Use `ENV=qa` and the `QA_` credential keys, or use `ENV=uat` and the `UAT_` keys in your local `.env`. Keep `.env` local. The shell takes precedence over the file, and each run uses credentials from its selected profile. See [test data and environment setup](docs/test-data-management.md) for required keys and custom profile naming.
 
 ## Run the tests
 
@@ -137,7 +137,7 @@ Pull requests targeting `main` run ESLint, TypeScript checking, framework valida
 
 The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
-1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
+1. In **Settings → Secrets and variables → Actions**, configure the [secrets for the selected environment and suite](docs/github-actions.md#workflow-secrets).
 2. Open **Actions → QA Cortex Test Automation → Run workflow**, select the branch and inputs, then start the run.
 3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
 

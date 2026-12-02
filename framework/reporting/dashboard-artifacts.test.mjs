@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -35,6 +36,22 @@ function reportFor(status = 'passed') {
     }] }] }],
   };
 }
+
+test('public dashboard cannot apply QA approval to a UAT report', t => {
+  const reports = rootFor(t);
+  const json = join(reports, 'json');
+  mkdirSync(json);
+  const path = join(json, 'results.json');
+  writeFileSync(path, JSON.stringify({ ...reportFor(), config: { metadata: { environment: 'uat' } } }));
+  const result = spawnSync(process.execPath, ['framework/dashboard/build-dashboard.mjs', path], {
+    cwd: fixture.root, encoding: 'utf8', timeout: 30_000,
+    env: { ...process.env, ENV: 'qa', GITHUB_ACTIONS: 'false', REPORT_MODE: 'public', PUBLIC_DEMO_APPROVED: 'true' },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const summary = JSON.parse(readFileSync(join(dashboardDestination('public'), 'data', 'execution-summary.json'), 'utf8'));
+  assert.equal(summary.reportStatus.playwright.state, 'blocked-policy');
+  assert.equal(summary.reportStatus.allure.state, 'blocked-policy');
+});
 
 test('matches finalized exports to a passed attempt and excludes historical and staging files', async t => {
   const root = rootFor(t);

@@ -2,20 +2,7 @@ import { devices, type ReporterDescription } from '@playwright/test';
 import { dirname, resolve } from 'node:path';
 import project from './project.cjs';
 
-function validateSuiteCredentials() {
-  const { QA_TEST_SUITE: suite, QA_USERNAME: username, QA_REGISTRATION_EMAIL: registrationEmail } = process.env;
-  if (process.argv.includes('--list') || (suite !== 'sanity' && suite !== 'regression' && suite !== 'all')) return;
-
-  const keys = ['QA_USERNAME', 'QA_PASSWORD'];
-  if (suite !== 'sanity') keys.push('QA_REGISTRATION_EMAIL', 'QA_REGISTRATION_PASSWORD');
-  const missing = keys.filter(key => !process.env[key]?.trim());
-  if (missing.length) throw new Error('Missing Shop credentials for ' + suite + ': ' + missing.join(', '));
-  if (suite !== 'sanity' && username?.trim().toLowerCase() === registrationEmail?.trim().toLowerCase()) {
-    throw new Error('Use a distinct registration email for independent shopping scenarios.');
-  }
-}
-
-export function resolvePlaywrightSettings() {
+export function resolvePlaywrightSettings(validateSuiteCredentials: (suite?: string) => void) {
   try {
     process.loadEnvFile(resolve(project.root, '.env'));
   } catch (error) {
@@ -30,7 +17,7 @@ export function resolvePlaywrightSettings() {
   }
 
   const { name: environment, baseURL } = project.resolveEnvironment();
-  validateSuiteCredentials();
+  if (!process.argv.includes('--list')) validateSuiteCredentials(process.env.QA_TEST_SUITE);
 
   const reporter: ReporterDescription[] = [
     ['list'],

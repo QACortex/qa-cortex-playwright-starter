@@ -157,7 +157,10 @@ export class CheckoutPage {
     // Validate the account details that checkout pre-populates before filling the shipping fields.
     await expect(this.firstName).toHaveValue(firstName);
     await expect(this.lastName).toHaveValue(lastName);
-    await expect(this.emailAddress).toHaveValue(emailAddress);
+    await expect.poll(async () => {
+      const values = await this.emailAddress.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
+      return values.length === 1 && values[0] === emailAddress;
+    }, { message: 'Checkout email matches the signed-in account' }).toBe(true);
   }
 
   async verifyDeliveryMethodIsSelected(deliveryMethod: string): Promise<void> {

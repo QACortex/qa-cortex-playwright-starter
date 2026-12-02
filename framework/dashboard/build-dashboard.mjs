@@ -193,11 +193,16 @@ async function generate() {
     console.warn('Playwright results are missing or unreadable.');
   }
 
-  const env = { ENV: report?.config?.metadata?.environment ?? project.settings.defaultEnvironment, SELECTED_SUITE: 'all', ...process.env };
+  const reportedEnvironment = report?.config?.metadata?.environment;
+  const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: 'all', ...process.env };
+  const publicationEnvironmentMatches = env.ENV === project.settings.publication?.environment &&
+    (reportedEnvironment === undefined || reportedEnvironment === env.ENV);
+  if (mode === 'public' && !publicationEnvironmentMatches) env.PUBLIC_DEMO_APPROVED = 'false';
   env.SELECTED_BROWSER = selectBrowser(report, process.env.SELECTED_BROWSER);
   const summary = createSummary(report, env);
   if (mode === 'public' && process.env.GITHUB_ACTIONS === 'true' && (
     !['success', 'failure', 'cancelled', 'interrupted'].includes(env.TEST_OUTCOME) || summary.dataStatus === 'unavailable' || !publicationPolicy || !project.isHostedPublication(env)
+    || !publicationEnvironmentMatches
     || !summary.runUrl || !summary.commit || !summary.environment || !summary.browser || !summary.suite
   )) {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');

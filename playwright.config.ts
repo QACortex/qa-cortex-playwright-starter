@@ -1,10 +1,11 @@
 import { defineConfig } from '@playwright/test';
 import { resolvePlaywrightSettings } from './framework/configuration/playwright-settings';
+import { validateShopSuiteCredentials } from './automation/fixtures/shop/shop-credentials.cjs';
 
 const {
   execution, browser, evidence, baseURL, reporter,
   metadata, captureGitInfo, outputDir, projects,
-} = resolvePlaywrightSettings();
+} = resolvePlaywrightSettings(validateShopSuiteCredentials);
 
 export default defineConfig({
   // Test discovery

@@ -81,10 +81,14 @@ jobs:
       - name: Execute Playwright automation
         id: tests
         env:
-          QA_USERNAME: ${{ inputs.suite != 'smoke' && secrets.QA_USERNAME || '' }}
-          QA_PASSWORD: ${{ inputs.suite != 'smoke' && secrets.QA_PASSWORD || '' }}
-          QA_REGISTRATION_EMAIL: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_EMAIL || '' }}
-          QA_REGISTRATION_PASSWORD: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_PASSWORD || '' }}
+          QA_USERNAME: ${{ inputs.environment == 'qa' && inputs.suite != 'smoke' && secrets.QA_USERNAME || '' }}
+          QA_PASSWORD: ${{ inputs.environment == 'qa' && inputs.suite != 'smoke' && secrets.QA_PASSWORD || '' }}
+          QA_REGISTRATION_EMAIL: ${{ inputs.environment == 'qa' && (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_EMAIL || '' }}
+          QA_REGISTRATION_PASSWORD: ${{ inputs.environment == 'qa' && (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_PASSWORD || '' }}
+          UAT_USERNAME: ${{ inputs.environment == 'uat' && inputs.suite != 'smoke' && secrets.UAT_USERNAME || '' }}
+          UAT_PASSWORD: ${{ inputs.environment == 'uat' && inputs.suite != 'smoke' && secrets.UAT_PASSWORD || '' }}
+          UAT_REGISTRATION_EMAIL: ${{ inputs.environment == 'uat' && (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_EMAIL || '' }}
+          UAT_REGISTRATION_PASSWORD: ${{ inputs.environment == 'uat' && (inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_PASSWORD || '' }}
           QA_CI_RUNTIME_DIAGNOSTICS: '1'
         run: |
           case "$ENV" in
@@ -108,6 +112,8 @@ jobs:
             export QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD
             unset registration
           fi
+          # Show missing key names even when normal test output is suppressed.
+          node -e "try { require('./automation/fixtures/shop/shop-credentials.cjs').validateShopSuiteCredentials(process.env.SELECTED_SUITE) } catch (error) { console.error(error.message); process.exitCode = 1 }"
           approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './framework/security/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
           printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
           npm run reports:clean

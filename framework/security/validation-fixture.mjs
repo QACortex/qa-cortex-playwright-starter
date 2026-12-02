@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after } from 'node:test';
@@ -17,6 +17,9 @@ export function syntheticProject(overrides = {}) {
   });
   mkdirSync(join(root, 'config'));
   mkdirSync(join(root, 'automation'));
+  const shop = 'automation/fixtures/shop';
+  mkdirSync(join(root, shop), { recursive: true });
+  copyFileSync(join(checkout, shop, 'shop-credentials.cjs'), join(root, shop, 'shop-credentials.cjs'));
   // Resolve the installed reporter dependencies without copying application files.
   symlinkSync(resolve(checkout, 'node_modules'), join(root, 'node_modules'), 'junction');
   writeFileSync(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({

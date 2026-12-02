@@ -63,6 +63,7 @@ test('credential-free Smoke may enter content validation without granting other 
   assert.equal(demoCredentialsApproved({ SELECTED_SUITE: 'smoke' }), true);
   assert.equal(demoCredentialsApproved({ SELECTED_SUITE: 'smoke', QA_USERNAME: 'unreviewed' }), false);
   assert.equal(demoCredentialsApproved({ SELECTED_SUITE: 'all' }), false);
+  assert.equal(demoCredentialsApproved({ ENV: 'uat', SELECTED_SUITE: 'smoke' }), false);
 });
 
 test('only the reviewed Lab diagnostics and synthetic form values qualify', () => {
@@ -126,6 +127,13 @@ test('eligible hosted demo runs replace arbitrary registration secrets with appr
   assert.equal(demoCredentialsApproved({
     ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password,
   }), true);
+  const uat = {
+    ...env, ENV: 'uat', QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password,
+    UAT_USERNAME: env.QA_USERNAME, UAT_PASSWORD: env.QA_PASSWORD,
+    UAT_REGISTRATION_EMAIL: inputs.email, UAT_REGISTRATION_PASSWORD: inputs.password,
+  };
+  assert.equal(demoCredentialsApproved(uat), false);
+  assert.equal(publicRegistrationInputs(uat), null);
   assert.equal(demoCredentialsApproved({
     ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password, QA_PASSWORD: 'unreviewed',
   }), false);

@@ -15,7 +15,7 @@ A successful discovery run means the configuration loaded. It does not test the 
 
 ## Sign-in or configuration errors
 
-Use `ENV=qa` and supply both QA credential keys from the demo shop. Existing shell values override `.env`; clear stale overrides or run in a clean terminal. Keep the trailing slash in the base URL. A failing checkout origin or demo-payment check means the test reached an unexpected target or the simulator has changed. See [test data and environments](test-data-management.md).
+Use the credential keys for the selected profile. For example, `ENV=uat` uses the `UAT_` keys. Existing shell values override `.env`, including blank shell values. Clear stale overrides or run in a clean terminal. Keep the trailing slash in the base URL. A failing checkout origin or demo-payment check means the test reached an unexpected target or the simulator has changed. See [test data and environments](test-data-management.md).
 
 Inspect a failing run in headed mode, open the [report](reporting.md), or use `--debug` to step through the interaction. If a locator fails, inspect the current DOM and verify the URL before adjusting the selector. For invoices, use the attempt-specific path shown in the report; a subsequent test or cleanup can replace or remove local artifacts.
 
