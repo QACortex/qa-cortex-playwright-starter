@@ -51,7 +51,7 @@ await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 | Node.js | 26.13.1 |
 | npm | 11.20.0 |
 | Playwright Test | 1.65.1 |
-| TypeScript | 7.0.2 |
+| TypeScript | 6.0.3 |
 | Node.js type definitions | 26.6.11 |
 | Allure Playwright | 3.15.0 |
 | Allure Commandline | 2.46.2 |
@@ -91,6 +91,8 @@ npx playwright test --project=chromium --workers=1 --grep TC-05
 ```
 
 Each Lab test opens the configured Lab home page and uses the sidebar to select its scenario. TC-09 checks the shipment status in order from Pending through Delivered. TC-02 and TC-03 share the [shopping workflow](docs/e2e-scenario.md) and run in separate browser contexts.
+
+Run `npm run lint` to check JavaScript and TypeScript, including Playwright specs. Run `npm run lint:fix` to apply available fixes and review the resulting diff.
 
 ## Generate and open reports
 

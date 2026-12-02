@@ -5,6 +5,7 @@ import { DynamicElementStatesPage } from '../../pages/lab/dynamic-element-states
 test('TC-08 – Handling Dynamic Element States', { tag: '@regression' }, async ({ page }) => {
   const lab = new LabHomePage(page);
   const states = new DynamicElementStatesPage(page);
+
   await test.step('Open the Lab and select Dynamic Element States', async () => {
     await lab.open();
     await expect(lab.heading).toBeVisible();

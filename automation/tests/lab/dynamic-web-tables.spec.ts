@@ -7,6 +7,7 @@ test('TC-07 – Handling Dynamic Web Tables', { tag: '@regression' }, async ({ p
   const lab = new LabHomePage(page);
   const table = new DynamicWebTablesPage(page);
   const id = data.appointmentId;
+
   await test.step('Open the Lab and select Dynamic Web Tables', async () => {
     await lab.open();
     await expect(lab.heading).toBeVisible();
