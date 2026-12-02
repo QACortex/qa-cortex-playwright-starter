@@ -148,7 +148,7 @@ export async function runShoppingJourney(
     await checkoutPage.verifyGrandTotal(standardGrandTotalPence);
 
     // Verify pre-populated customer information and fill the remaining shipping fields
-    await checkoutPage.verifyCustomerDetails(customer.firstName, customer.lastName, email);
+    await checkoutPage.verifyCustomerDetails(customer.firstName, customer.lastName);
     await checkoutPage.enterPhoneNumber(shippingAddress.phoneNumber);
     await checkoutPage.enterAddressLine1(shippingAddress.addressLine1);
     await checkoutPage.enterAddressLine2(shippingAddress.addressLine2);

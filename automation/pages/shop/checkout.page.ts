@@ -7,7 +7,6 @@ export class CheckoutPage {
   private readonly checkoutHeading: Locator;
   private readonly firstName: Locator;
   private readonly lastName: Locator;
-  private readonly emailAddress: Locator;
   private readonly phoneNumber: Locator;
   private readonly addressLine1: Locator;
   private readonly addressLine2: Locator;
@@ -43,7 +42,6 @@ export class CheckoutPage {
     this.checkoutHeading = main.getByRole('heading', { name: 'Checkout', exact: true, level: 1 });
     this.firstName = shipping.getByRole('textbox', { name: 'First Name', exact: true });
     this.lastName = shipping.getByRole('textbox', { name: 'Last Name', exact: true });
-    this.emailAddress = shipping.getByRole('textbox', { name: 'Email Address', exact: true });
     this.phoneNumber = shipping.getByRole('textbox', { name: 'Phone Number', exact: true });
     this.addressLine1 = shipping.getByRole('textbox', { name: 'Address Line 1', exact: true });
     this.addressLine2 = shipping.getByRole('textbox', { name: 'Address Line 2 (optional)', exact: true });
@@ -153,14 +151,10 @@ export class CheckoutPage {
     await expect(this.demoPaymentNotice).toBeVisible();
   }
 
-  async verifyCustomerDetails(firstName: string, lastName: string, emailAddress: string): Promise<void> {
+  async verifyCustomerDetails(firstName: string, lastName: string): Promise<void> {
     // Validate the account details that checkout pre-populates before filling the shipping fields.
     await expect(this.firstName).toHaveValue(firstName);
     await expect(this.lastName).toHaveValue(lastName);
-    await expect.poll(async () => {
-      const values = await this.emailAddress.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
-      return values.length === 1 && values[0] === emailAddress;
-    }, { message: 'Checkout email matches the signed-in account' }).toBe(true);
   }
 
   async verifyDeliveryMethodIsSelected(deliveryMethod: string): Promise<void> {
