@@ -1,3 +1,6 @@
+import type {
+  PlaywrightTestConfig, PlaywrightTestOptions, PlaywrightWorkerOptions, ScreenshotMode, TraceMode, VideoMode,
+} from '@playwright/test';
 import type { FrameworkDefaults } from './defaults';
 
 type BrowserName = keyof FrameworkDefaults['browserDevices'];
@@ -19,7 +22,7 @@ export type ProjectConfig = {
   defaultEnvironment: string;
   environments: Readonly<Record<string, EnvironmentTargets>>;
   publication?: { policy: string; repository: string; environment: string };
-  execution: {
+  execution: Required<Pick<PlaywrightTestConfig, 'fullyParallel'>> & {
     browsers: readonly BrowserName[];
     workers: number;
     suites: Record<SuiteName, Suite>;
@@ -27,4 +30,7 @@ export type ProjectConfig = {
     assertionTimeout: number;
     ciRetries: number;
   };
+  browser: Pick<PlaywrightWorkerOptions, 'headless'> &
+    Pick<PlaywrightTestOptions, 'testIdAttribute' | 'actionTimeout' | 'navigationTimeout'>;
+  evidence: { screenshot: ScreenshotMode; video: VideoMode; trace: TraceMode };
 };

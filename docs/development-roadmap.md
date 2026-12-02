@@ -18,7 +18,7 @@ See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for
 
 ## Optional reference configurations
 
-Mobile emulation, stored authentication, setup and teardown dependencies, local web servers, visual snapshots, and advanced runner examples are commented in [the Playwright configuration](../playwright.config.ts). See the [configuration reference](playwright-configuration.md) before enabling an example.
+The [configuration reference](playwright-configuration.md) explains optional Playwright examples for mobile emulation, stored authentication, setup and teardown dependencies, local web servers, visual snapshots, and advanced runner settings.
 
 ## Future work
 

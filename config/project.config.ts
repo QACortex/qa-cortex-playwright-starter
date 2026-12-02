@@ -45,6 +45,7 @@ const settings = {
   },
 
   execution: {
+    fullyParallel: true,
     browsers,
     workers: fullSuite.workers,
     suites: {
@@ -57,6 +58,20 @@ const settings = {
     timeout: 30_000,
     assertionTimeout: 5_000,
     ciRetries: 2,
+  },
+
+  browser: {
+    headless: true,
+    testIdAttribute: 'data-test',
+    // Zero leaves actions and navigations subject to the test timeout.
+    actionTimeout: 0,
+    navigationTimeout: 0,
+  },
+
+  evidence: {
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
+    trace: 'retain-on-failure',
   },
 } satisfies ProjectConfig;
 

@@ -19,6 +19,11 @@ const publicationEnvironmentSelector = /^[a-z][a-z0-9-]{0,19}$/;
 const reservedProductionSelector = /^prod(?:uction)?(?:$|[-_])/;
 const suiteNames = ['smoke', 'sanity', 'regression', 'all'];
 const browserNames = Object.keys(defaults.browserDevices);
+const screenshotModes = ['off', 'on', 'only-on-failure', 'on-first-failure'];
+const recordingModes = [
+  'off', 'on', 'retain-on-failure', 'on-first-retry', 'on-all-retries',
+  'retain-on-first-failure', 'retain-on-failure-and-retries',
+];
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
 const objectRecord = value => value !== null && typeof value === 'object' &&
@@ -77,9 +82,10 @@ function validateProject() {
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
   if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
-    'links', 'defaultEnvironment', 'environments', 'publication', 'execution'])) {
+    'links', 'defaultEnvironment', 'environments', 'publication', 'execution', 'browser', 'evidence'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
-    const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution, publication } = settings;
+    const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
+      publication, browser, evidence } = settings;
     expect('titleLines', titleLines, Array.isArray(titleLines) && titleLines.length === 2 &&
       nonEmpty(titleLines[0]) && nonEmpty(titleLines[1]), 'two non-empty strings');
     expect('homeUrl', homeUrl, validUrl(homeUrl, true), 'an HTTPS URL without credentials, query or fragment');
@@ -105,7 +111,8 @@ function validateProject() {
       }
     }
     expect('defaultEnvironment', defaultEnvironment, isSupportedEnvironment(defaultEnvironment), 'a configured non-production environment');
-    if (record('execution', execution, ['browsers', 'workers', 'suites', 'timeout', 'assertionTimeout', 'ciRetries'])) {
+    if (record('execution', execution, ['fullyParallel', 'browsers', 'workers', 'suites', 'timeout', 'assertionTimeout', 'ciRetries'])) {
+      expect('execution.fullyParallel', execution.fullyParallel, typeof execution.fullyParallel === 'boolean', 'a boolean');
       browsers('execution.browsers', execution.browsers, browserNames);
       integer('execution.workers', execution.workers, 1);
       integer('execution.timeout', execution.timeout, 1);
@@ -120,6 +127,17 @@ function validateProject() {
           browsers(`${path}.browsers`, suite.browsers, selected.length ? selected : browserNames);
           integer(`${path}.workers`, suite.workers, 1);
         }
+      }
+    }
+    if (record('browser', browser, ['headless', 'testIdAttribute', 'actionTimeout', 'navigationTimeout'])) {
+      expect('browser.headless', browser.headless, typeof browser.headless === 'boolean', 'a boolean');
+      expect('browser.testIdAttribute', browser.testIdAttribute, nonEmpty(browser.testIdAttribute), 'a non-empty string');
+      integer('browser.actionTimeout', browser.actionTimeout, 0);
+      integer('browser.navigationTimeout', browser.navigationTimeout, 0);
+    }
+    if (record('evidence', evidence, ['screenshot', 'video', 'trace'])) {
+      for (const [name, modes] of Object.entries({ screenshot: screenshotModes, video: recordingModes, trace: recordingModes })) {
+        expect(`evidence.${name}`, evidence[name], modes.includes(evidence[name]), `one of ${modes.join(', ')}`);
       }
     }
     if (publication !== undefined && record('publication', publication, ['repository', 'environment', 'policy'])) {

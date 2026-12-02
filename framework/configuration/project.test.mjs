@@ -78,3 +78,50 @@ test('invalid runtime selector errors do not include its value', () => {
     return true;
   });
 });
+
+test('rejects invalid Playwright option values at configuration load', async () => {
+  const fixture = syntheticProject({
+    execution: { ...project.settings.execution, fullyParallel: 'true' },
+    browser: { headless: 1, testIdAttribute: ' ', actionTimeout: -1, navigationTimeout: 0.5 },
+    evidence: { screenshot: 'retain-on-failure', video: 'only-on-failure', trace: { mode: 'on' } },
+  });
+  await assert.rejects(fixture.load('configuration/project.cjs'), error => {
+    for (const path of [
+      'execution.fullyParallel', 'browser.headless', 'browser.testIdAttribute', 'browser.actionTimeout',
+      'browser.navigationTimeout', 'evidence.screenshot', 'evidence.video', 'evidence.trace',
+    ]) assert.ok(error.message.includes(path + ':'), path);
+    return true;
+  });
+});
+
+test('passes consumer Playwright options through to a resolved browser project', () => {
+  const browser = { headless: false, testIdAttribute: 'data-qa', actionTimeout: 1_000, navigationTimeout: 2_000 };
+  const evidence = { screenshot: 'on-first-failure', video: 'off', trace: 'on-first-retry' };
+  const fixture = syntheticProject({
+    execution: { ...project.settings.execution, fullyParallel: false },
+    browser,
+    evidence,
+  });
+  copyFileSync(new URL('../../playwright.config.ts', import.meta.url), join(fixture.root, 'playwright.config.ts'));
+  const spec = join(fixture.root, 'automation', 'tests');
+  mkdirSync(spec);
+  writeFileSync(join(spec, 'synthetic.spec.ts'), "import { test } from '@playwright/test'; test('no browser required', () => {});");
+  const reporter = join(fixture.root, 'probe.cjs');
+  writeFileSync(reporter, `module.exports = class {
+    onBegin(config) {
+      const chromium = config.projects.find(project => project.name === 'chromium');
+      console.log('PROBE ' + JSON.stringify({ fullyParallel: config.fullyParallel, use: chromium.use }));
+    }
+  };`);
+  const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
+  const result = spawnSync(process.execPath, [cli, 'test', '--project=chromium', '--reporter=./probe.cjs'], {
+    cwd: fixture.root, encoding: 'utf8', timeout: 30_000, env: { ...process.env, ENV: 'uat' },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const line = result.stdout.split(/\r?\n/).find(line => line.startsWith('PROBE '));
+  assert.ok(line, result.stdout);
+  const resolved = JSON.parse(line.slice('PROBE '.length));
+  assert.equal(resolved.fullyParallel, false);
+  for (const [key, value] of Object.entries({ ...browser, ...evidence })) assert.equal(resolved.use[key], value, key);
+  assert.equal(resolved.use.baseURL, project.settings.environments.uat.baseURL);
+});
