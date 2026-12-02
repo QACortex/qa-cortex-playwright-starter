@@ -85,7 +85,7 @@ Leave `ENV=qa` in the local `.env` and fill in `QA_USERNAME` and `QA_PASSWORD` w
 Smoke and individually selected Lab cases need no Shop credentials. Sanity needs the existing-account secrets. Regression and All also need the separate registration secrets.
 
 ```powershell
-npx tsc --noEmit
+npm run typecheck
 npm run test:regression -- --list --reporter=list
 npx playwright test --project=chromium --workers=1 --grep TC-05
 ```
@@ -133,6 +133,8 @@ The loopback preview opens the native reports and gives access to matching runti
 
 ## Run in GitHub Actions
 
+Pull requests targeting `main` run ESLint, TypeScript checking, framework validation tests, and Playwright discovery. Run the same checks locally with `npm run check` and `npx --no-install playwright test --list --reporter=list`. These checks require no Shop credentials, browser binaries, or hosted application access. See the [PR validation workflow guide](docs/github-actions.md#pull-request-validation).
+
 The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
 
 1. In **Settings → Secrets and variables → Actions**, confirm that the repository has `QA_USERNAME` and `QA_PASSWORD` secrets for the simulated shop.
@@ -179,7 +181,7 @@ Develop tests in `automation/`, configure targets and project identity in `confi
 | [End-to-end scenario](docs/e2e-scenario.md) | Nine stages and their assertions |
 | [Reporting](docs/reporting.md) | Commands, outputs, retention, and validation |
 | [Troubleshooting](docs/troubleshooting.md) | Common setup, test, and reporting failures |
-| [GitHub Actions](docs/github-actions.md) | Manual dispatch, secrets, and CI artifacts |
+| [GitHub Actions](docs/github-actions.md) | PR validation, manual dispatch, secrets, and CI artifacts |
 | [GitHub Pages](docs/github-pages.md) | Public dashboard, local preview, and deployment safeguards |
 | [Development roadmap](docs/development-roadmap.md) | Implemented phases and future work |
 
