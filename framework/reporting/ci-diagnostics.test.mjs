@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { syntheticProject } from '../security/validation-fixture.mjs';
 const fixture = syntheticProject();
@@ -85,4 +87,16 @@ test('allows diagnostics only for the expected spec and title pairs', () => {
     spec('chromium', attempt, { title: cases[3][0], file: cases[1][1] }),
   ] }] });
   assert.doesNotMatch(mismatched, /CASE-5/);
+});
+
+test('an omitted diagnostic map produces no attempt rows', async () => {
+  const fixture = syntheticProject();
+  appendFileSync(join(fixture.root, 'automation/synthetic-policy.mjs'), '\ndelete policy.diagnostics;\n');
+  const { publicationPolicy } = await fixture.load('security/publication-policy.mjs');
+  assert.ok(publicationPolicy);
+  const { renderAttemptDiagnostics: render } = await fixture.load('reporting/ci-diagnostics.mjs');
+  const report = { suites: [{ specs: [spec('chromium', [{ status: 'passed', retry: 0, duration: 25 }])] }] };
+  const markdown = render(report, null);
+  assert.match(markdown, /No approved test attempts were recorded/);
+  assert.doesNotMatch(markdown, /CASE-1|Record lifecycle|chromium/);
 });

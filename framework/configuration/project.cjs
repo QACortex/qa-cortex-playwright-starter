@@ -82,7 +82,7 @@ function validateProject() {
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
   if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
-    'links', 'defaultEnvironment', 'environments', 'suitePreflight', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
+    'links', 'defaultEnvironment', 'environments', 'suitePreflight', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
     const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
       publication, browser, evidence, qualityGates } = settings;
@@ -161,6 +161,23 @@ function validateProject() {
     if (settings.suitePreflight !== undefined) {
       expect('suitePreflight', settings.suitePreflight, Boolean(resolveAutomationModule(settings.suitePreflight, '.cjs')),
         'an existing .cjs file under automation/ with no symbolic links');
+    }
+    const reporting = settings.reporting;
+    const validLabel = label => nonEmpty(label) && /^[a-z0-9][a-z0-9 ._()-]{0,79}$/i.test(label);
+    if (reporting !== undefined && record('reporting', reporting, ['pdfLabel', 'publicPdfLabel', 'privatePdfName', 'runtimeLabels'])) {
+      for (const key of ['pdfLabel', 'publicPdfLabel']) {
+        if (reporting[key] !== undefined) expect(`reporting.${key}`, reporting[key], validLabel(reporting[key]), 'a short display label');
+      }
+      if (reporting.privatePdfName !== undefined) expect('reporting.privatePdfName', reporting.privatePdfName,
+        reporting.privatePdfName instanceof RegExp && !reporting.privatePdfName.global && !reporting.privatePdfName.sticky,
+        'a regular expression without global or sticky flags');
+      if (reporting.runtimeLabels !== undefined && record('reporting.runtimeLabels', reporting.runtimeLabels)) {
+        for (const [index, [id, label]] of Object.entries(reporting.runtimeLabels).entries()) {
+          const path = `reporting.runtimeLabels[entry #${index + 1}]`;
+          expect(`${path} key`, id, matches(id, /^[a-z0-9_-]{1,80}$/i), 'a test ID using letters, digits, hyphens or underscores');
+          expect(path, label, validLabel(label), 'a short display label');
+        }
+      }
     }
     if (publication !== undefined && record('publication', publication, ['repository', 'environment', 'policy'])) {
       expect('publication.repository', publication.repository, matches(publication.repository, repositoryPattern), 'an approved GitHub owner/repository');

@@ -29,25 +29,20 @@ export function syntheticProject(overrides = {}) {
       uat: { baseURL: 'https://uat.example.invalid/' },
     },
     suitePreflight: undefined,
+    reporting: undefined,
     publication: { policy: 'automation/synthetic-policy.mjs', repository, environment: 'qa' },
     ...overrides,
   }));
-  writeFileSync(join(root, 'automation/synthetic-policy.mjs'), `export default {
-    publicRegistrationInputs: () => ({ email: 'runner@example.invalid', password: 'disposable-synthetic' }),
+  writeFileSync(join(root, 'automation/synthetic-policy.mjs'), `const policy = {
     publicSuiteInputs: () => ({ QA_PUBLIC_TOKEN: 'fixture-public-token' }),
     demoCredentialsApproved: () => false,
     isPublicFillApproved: () => false,
     publicRuntimeRecord: record => record.data.resourceId === 'record-100' ? record : null,
     isPublicRuntimeExport: () => false,
-    runtimeLabel: () => 'Runtime JSON',
     isApprovedPhone: () => false,
     hasDemoCredential: () => false,
-    invoiceAttachmentName: 'Synthetic PDF',
-    invoiceFingerprint: 'a'.repeat(64),
-    invoiceText: ['Synthetic PDF'],
     approvedHosts: new Set(),
     approvedEmails: new Set(),
-    privateInvoiceName: /^synthetic[.]pdf$/,
     diagnostics: new Map([
       ['Record lifecycle', { file: 'records/lifecycle.spec.ts', id: 'CASE-1' }],
       ['Create record', { file: 'records/create.spec.ts', id: 'CASE-2' }],
@@ -55,7 +50,8 @@ export function syntheticProject(overrides = {}) {
       ['Read record', { file: 'records/read.spec.ts', id: 'CASE-4' }],
       ['Delete record', { file: 'records/delete.spec.ts', id: 'CASE-5' }],
     ]),
-  };`);
+  };
+  export default policy;`);
   return {
     root,
     load: path => import(pathToFileURL(join(root, 'framework', path)).href),

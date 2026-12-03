@@ -24,7 +24,15 @@ exports.validate = (suite, env) => {
 
 Omit the setting if your suites need no preflight. Discovery skips validation. Direct Playwright selections use their own fixtures to check scenario-specific requirements. The optional synchronous `unusedCredentialKeys(suite, env)` hook returns environment-prefixed credential names to blank in Quality Gate child processes. Keep credential values out of integration logs.
 
-For a Quality Gate eligible for public reporting, an approved publication policy can optionally expose `publicSuiteInputs(suite, env)` and return a map of environment-prefixed synthetic credential variables, or `null`. The gate applies the map before validation and still requires the existing approval and report checks. Local, unapproved and private-diagnostics runs skip this hook.
+For an eligible hosted suite or Quality Gate stage, an approved publication policy can optionally expose `publicSuiteInputs(suite, env)`. Return a map of environment-prefixed synthetic credential variables, or `null`. The runner applies the map before validation and still requires the existing approval and report checks. Local, unapproved and private-diagnostics runs skip this hook.
+
+### Reporting and publication
+
+Local and internal reporting work with the publication setting omitted. The default labels are **PDF attachment**, **Approved PDF attachment** and **Runtime JSON**. Customize them with `reporting.pdfLabel`, `reporting.publicPdfLabel` and `reporting.runtimeLabels` (a map keyed by test ID). Use `reporting.privatePdfName` to optionally restrict which PDF filenames appear in private dashboard downloads.
+
+An approved publication policy may omit `pdfProfile`. Playwright and Allure withhold PDF files and their download links in that case. For a reviewed PDF, provide `pdfProfile: { attachmentName, fingerprint, text }`. The fingerprint identifies the normalized document structure. The text array specifies the expected PDF text in order, with strings or regular expressions. The framework still checks the file shape, rejects active content and verifies that every PDF belongs to its report.
+
+The policy may also omit `diagnostics`. To enable a diagnostic row, map an exact test title to its report-relative spec file and a safe test ID. CI emits fixed diagnostic categories for matching attempts.
 
 ### Test Discovery Configuration
 

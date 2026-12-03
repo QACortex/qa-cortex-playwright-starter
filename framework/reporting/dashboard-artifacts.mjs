@@ -11,7 +11,7 @@ const runName = /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/;
 const exportName = /^[a-zA-Z0-9_-]+\.json$/;
 const binaryType = /\.(?:pdf|png|jpe?g|webm|zip)$/i;
 const reportType = /\.(?:html|js|css|json|csv|xml|txt|ico|woff2?|ttf|webmanifest|svg|pdf|png|jpe?g|webm|zip|md|dat)$/i;
-const labels = { '.pdf': 'Invoice PDF', '.png': 'Screenshot', '.jpg': 'Screenshot', '.jpeg': 'Screenshot', '.webm': 'Video', '.zip': 'Trace ZIP' };
+const labels = { '.pdf': project.settings.reporting?.pdfLabel ?? 'PDF attachment', '.png': 'Screenshot', '.jpg': 'Screenshot', '.jpeg': 'Screenshot', '.webm': 'Video', '.zip': 'Trace ZIP' };
 
 export function regularFile(path) {
   try {
@@ -67,7 +67,7 @@ export function collectPrivateReports(root, files, summary) {
     const filename = basename(name);
     // A generic arbitrary ZIP could contain credentials or state. Only Playwright traces qualify.
     if (/\.zip$/i.test(filename) && filename !== 'trace.zip') continue;
-    if (/\.pdf$/i.test(filename) && publicationPolicy?.privateInvoiceName && !publicationPolicy.privateInvoiceName.test(filename)) continue;
+    if (/\.pdf$/i.test(filename) && project.settings.reporting?.privatePdfName && !project.settings.reporting.privatePdfName.test(filename)) continue;
     const type = labels[filename.slice(filename.lastIndexOf('.')).toLowerCase()];
     const path = 'artifacts/test-results/' + name;
     files.set(path, bytes);
@@ -84,6 +84,11 @@ export function collectPrivateReports(root, files, summary) {
 
 export const publicRuntimeRecord = record => publicationPolicy?.publicRuntimeRecord(record) ?? null;
 export const isPublicRuntimeExport = record => publicationPolicy?.isPublicRuntimeExport(record) === true;
+
+function runtimeLabel(id) {
+  const labels = project.settings.reporting?.runtimeLabels ?? {};
+  return Object.hasOwn(labels, id) ? labels[id] : 'Runtime JSON';
+}
 
 function attemptKey(title, project, at, retry) {
   return JSON.stringify([title, project, Date.parse(at), retry]);
@@ -152,13 +157,13 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
     if (mode === 'public' && (!approved || !exported ||
         !/^[A-Za-z0-9_-]{1,80}$/.test(item.testId) ||
         !new RegExp('^' + item.testId + '-' + item.project + '-repeat' + item.repeatIndex + '-retry' + item.retry + '-[a-f0-9]{24}\\.json$').test(name))) { blocked++; continue; }
+    const type = runtimeLabel(item.testId);
     if (mode === 'public') {
-      try { scanJson(exported); } catch { blocked++; continue; }
+      try { scanJson(exported); scanJson(type); } catch { blocked++; continue; }
     }
     const path = 'runtime/' + name;
     const bytes = Buffer.from(JSON.stringify(exported, null, 2) + '\n');
     files.set(path, bytes);
-    const type = publicationPolicy?.runtimeLabel(item.testId) ?? 'Runtime JSON';
     summary.runtime.push({
       ...artifact(path, name, type, bytes), testId: item.testId, title: item.testTitle,
       browser: item.project, environment: item.environment, runId: item.runId, executedAt: item.executedAt,

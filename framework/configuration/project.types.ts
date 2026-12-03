@@ -22,6 +22,12 @@ export type ProjectConfig = {
   defaultEnvironment: string;
   environments: Readonly<Record<string, EnvironmentTargets>>;
   suitePreflight?: string;
+  reporting?: {
+    pdfLabel?: string;
+    publicPdfLabel?: string;
+    privatePdfName?: RegExp;
+    runtimeLabels?: Readonly<Record<string, string>>;
+  };
   publication?: { policy: string; repository: string; environment: string };
   execution: Required<Pick<PlaywrightTestConfig, 'fullyParallel'>> & {
     browsers: readonly BrowserName[];

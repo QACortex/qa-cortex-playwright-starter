@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { syntheticProject } from '../security/validation-fixture.mjs';
+import { repository, syntheticProject } from '../security/validation-fixture.mjs';
 const fixture = syntheticProject();
 const { collectPrivateReports, collectRuntimeData } = await fixture.load('reporting/dashboard-artifacts.mjs');
 const { createSummary, dashboardDestination } = await fixture.load('dashboard/build-dashboard.mjs');
@@ -110,12 +110,44 @@ test('partial execution reaches independent public checks and output paths are s
   const report = reportFor('failed');
   const summary = createSummary(report, { SELECTED_BROWSER: 'all' });
   const status = {};
-  const result = await preparePublicReports(root, summary, { PUBLIC_DEMO_APPROVED: 'true' }, report,
+  const result = await preparePublicReports(root, summary, {
+    PUBLIC_DEMO_APPROVED: 'true', GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', ENV: 'qa',
+  }, report,
     (name, state) => { status[name] = state; });
   assert.equal(result.size, 0);
   assert.deepEqual(status, { playwright: 'failed-validation', allure: 'not-generated' });
   assert.equal(new Set(['local', 'internal', 'public'].map(dashboardDestination)).size, 3);
   assert.throws(() => dashboardDestination('../site'), /REPORT_MODE/);
+});
+
+test('local and internal dashboards package generic PDFs and runtime data without a publication policy', () => {
+  const { root } = syntheticProject({ publication: undefined });
+  const reports = join(root, 'artifacts/reports');
+  const runtime = join(root, 'artifacts/runtime-exports', raw.runId);
+  for (const folder of ['json', 'playwright', 'allure']) mkdirSync(join(reports, folder), { recursive: true });
+  mkdirSync(runtime, { recursive: true });
+  const results = join(root, 'artifacts/test-results');
+  mkdirSync(results);
+  writeFileSync(join(results, 'inspection.pdf'), 'synthetic private PDF');
+  writeFileSync(join(reports, 'playwright/index.html'), 'Playwright fixture');
+  writeFileSync(join(reports, 'allure/index.html'), 'Allure fixture');
+  writeFileSync(join(reports, 'json/results.json'), JSON.stringify(reportFor()));
+  writeFileSync(join(runtime, 'record.json'), JSON.stringify(raw));
+  for (const mode of ['local', 'internal']) {
+    const result = spawnSync(process.execPath, ['framework/dashboard/build-dashboard.mjs'], {
+      cwd: root, encoding: 'utf8', timeout: 30_000,
+      env: { ...process.env, ENV: 'qa', REPORT_MODE: mode, SELECTED_SUITE: 'all', TEST_OUTCOME: 'success' },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const output = join(root, 'artifacts/dashboard', mode);
+    const summary = JSON.parse(readFileSync(join(output, 'data/execution-summary.json'), 'utf8'));
+    assert.equal(summary.artifacts.find(item => item.name === 'inspection.pdf')?.type, 'PDF attachment');
+    assert.equal(summary.runtime[0]?.type, 'Runtime JSON');
+    assert.deepEqual(JSON.parse(readFileSync(join(output, summary.runtime[0].path), 'utf8')), raw);
+    assert.equal(readFileSync(join(output, summary.runtimeZip)).subarray(0, 2).toString(), 'PK');
+    assert.deepEqual(summary.reports, { playwright: true, allure: true });
+  }
 });
 
 

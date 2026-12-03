@@ -40,6 +40,14 @@ const settings = {
   // Optional suite-level checks for the bundled examples.
   suitePreflight: 'automation/fixtures/shop/shop-credentials.cjs',
 
+  // Optional display labels and private attachment selection for the examples.
+  reporting: {
+    pdfLabel: 'Invoice PDF',
+    publicPdfLabel: 'Approved invoice PDF',
+    privatePdfName: /^QA-Cortex-Invoice-[A-Z0-9-]+\.pdf$/,
+    runtimeLabels: { 'TC-02': 'Order JSON', 'TC-03': 'Order JSON', 'TC-05': 'Invoice JSON' },
+  },
+
   // Public reports require a separately approved repository, environment and policy.
   publication: {
     repository: 'QACortex/qa-cortex-playwright-starter',

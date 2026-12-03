@@ -238,7 +238,7 @@ async function generate({ variables = process.env, jsonPath = process.argv[2], g
         const path = name + '/' + file;
         files.set(path, bytes);
         if (file.endsWith('.pdf')) {
-          summary.artifacts.push({ path, name: basename(file), type: 'Approved invoice PDF', size: bytes.length });
+          summary.artifacts.push({ path, name: basename(file), type: project.settings.reporting?.publicPdfLabel ?? 'Approved PDF attachment', size: bytes.length });
         }
       }
     }
@@ -252,7 +252,8 @@ async function generate({ variables = process.env, jsonPath = process.argv[2], g
   const runtimePath = gate ? project.gatePath(gate.run, gate.stage, project.defaults.reporting.paths.runtimeExports)
     : project.artifactPath(project.defaults.reporting.paths.runtimeExports);
   await collectRuntimeData(runtimePath, report, mode,
-    env.PUBLIC_DEMO_APPROVED === 'true' && summary.reportIntegrity, files, summary);
+    env.PUBLIC_DEMO_APPROVED === 'true' && project.isHostedPublication(env) &&
+      env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary);
   summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
   if (mode !== 'public' && !gate) resetPrivateOutput(output);
   files.set('data/execution-summary.json', JSON.stringify(summary, null, 2) + '\n');

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
 import { emptyCounts, evaluateStage, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
-import { demoCredentialsApproved, publicSuiteInputs } from '../security/public-reports.mjs';
+import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import suitePreflight from './suite-preflight.cjs';
 
@@ -151,8 +151,7 @@ try {
         try {
           const preflight = suitePreflight.loadSuitePreflight();
           preflight?.clearUnusedCredentials(stage.suite, env);
-          const inputs = await publicSuiteInputs(stage.suite, env);
-          if (inputs !== null) suitePreflight.applyCredentialInputs(env, inputs);
+          await preparePublicSuiteInputs(stage.suite, env);
           preflight?.validate(stage.suite, env);
         } catch {
           console.error(`Credential validation failed for ${stage.suite}.`);

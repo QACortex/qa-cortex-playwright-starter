@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { resolve } from 'node:path';
 import { repository, syntheticProject } from './validation-fixture.mjs';
@@ -13,6 +17,9 @@ const env = {
   GITHUB_REPOSITORY: repository,
   GITHUB_SHA: 'a'.repeat(40),
   GITHUB_RUN_ID: '123456789',
+  GITHUB_REF: 'refs/heads/main',
+  GITHUB_EVENT_NAME: 'workflow_dispatch',
+  ENV: 'qa',
 };
 const repositoryUrl = env.GITHUB_SERVER_URL + '/' + env.GITHUB_REPOSITORY;
 const ci = {
@@ -120,5 +127,87 @@ test('Allure case IDs accept observed short lowercase hex while rejecting unrela
   for (const id of ['0a', 'b'.repeat(17), 'C'.repeat(15), '../' + 'a'.repeat(15)]) {
     assert.equal(isReportOutputFile('allure/data/test-cases/' + id + '.json'), false);
   }
+});
+
+test('public reports withhold PDFs without a profile and publish only reviewed PDFs with a profile', async () => {
+  const root = fixture.root;
+  const policyPath = 'automation/synthetic-policy.mjs';
+  const stream = '(Synthetic document) Tj';
+  const pdf = `%PDF-1.3\n/Length ${stream.length}\nstream\n${stream}\nendstream\n%%EOF\n`;
+  const fingerprint = createHash('sha256').update('%PDF-1.3\n/Length {n}\nstream\n{stream}\nendstream\n%%EOF\n').digest('hex');
+  writeFileSync(resolve(root, 'sample.pdf'), pdf);
+  copyFileSync(new URL('../../playwright.config.ts', import.meta.url), resolve(root, 'playwright.config.ts'));
+  mkdirSync(resolve(root, 'automation/tests'));
+  writeFileSync(resolve(root, 'automation/tests/document.spec.ts'), `
+import { test } from '@playwright/test';
+test('Synthetic document', async ({}, info) => {
+  await info.attach('Reviewed document', { path: 'sample.pdf', contentType: 'application/pdf' });
+});`);
+
+  const require = createRequire(import.meta.url);
+  function run(args) {
+    const result = spawnSync(process.execPath, args, {
+      cwd: root, env: { ...process.env, CI: '', GITHUB_ACTIONS: '', ENV: 'qa', QA_TEST_SUITE: '' },
+      encoding: 'utf8', timeout: 60_000,
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr + result.error);
+  }
+  run([require.resolve('@playwright/test/cli'), 'test', '--project=chromium']);
+  run([resolve(require.resolve('allure-commandline/package.json'), '../bin/allure'), 'generate',
+    'artifacts/allure-results', '--output', 'artifacts/reports/allure']);
+  const reports = resolve(root, 'artifacts/reports');
+  const report = JSON.parse(readFileSync(resolve(reports, 'json/results.json'), 'utf8'));
+  const summary = createSummary(report, { TEST_OUTCOME: 'success', SELECTED_BROWSER: 'chromium' });
+  const approved = { ...env, PUBLIC_DEMO_APPROVED: 'true' };
+
+  async function verify(prepare, expected) {
+    const status = {};
+    const result = await prepare(reports, summary, approved, report, (kind, state, reason) => { status[kind] = { state, reason }; });
+    assert.deepEqual([...result.keys()], ['playwright', 'allure'], JSON.stringify(status));
+    for (const [kind, entries] of result) {
+      const pdfs = [...entries].filter(([path]) => path.endsWith('.pdf'));
+      assert.equal(pdfs.length, expected, kind);
+      if (expected) assert.equal(pdfs[0][1].toString(), pdf);
+    }
+    return result;
+  }
+  const safeWithoutProfile = await verify(preparePublicReports, 0);
+  const allureCase = [...safeWithoutProfile.get('allure')].find(([path]) => path.startsWith('data/test-cases/'));
+  assert.doesNotMatch(allureCase[1].toString(), /application\/pdf|[a-f0-9]+\.pdf/);
+
+  const reviewed = syntheticProject();
+  const reviewedPolicy = resolve(reviewed.root, policyPath);
+  const original = readFileSync(reviewedPolicy, 'utf8');
+  writeFileSync(reviewedPolicy, original.replace('const policy = {', `const policy = {
+    pdfProfile: { attachmentName: 'Reviewed document', fingerprint: '${fingerprint}', text: ['Synthetic document'] },`));
+  const { preparePublicReports: prepareReviewed } = await reviewed.load('security/public-reports.mjs');
+  const reviewedReports = await verify(prepareReviewed, 1);
+
+  for (const invalid of [{ ...approved, PUBLIC_DEMO_APPROVED: 'false' }, { ...approved, GITHUB_REPOSITORY: 'fork/example' },
+    { ...approved, PRIVATE_DIAGNOSTICS: 'true' }, { ...approved, ENV: 'uat' }]) {
+    assert.equal((await prepareReviewed(reports, summary, invalid, report)).size, 0);
+  }
+  for (const [kind, entries] of reviewedReports) {
+    const [path] = [...entries.keys()].filter(path => path.endsWith('.pdf'));
+    writeFileSync(resolve(reports, kind, path), pdf.replace('%%EOF', '/JavaScript\n%%EOF'));
+  }
+  assert.equal((await prepareReviewed(reports, summary, approved, report)).size, 0);
+});
+
+test('policy can omit synthetic preparation and diagnostics, but an invalid PDF profile fails closed', async () => {
+  const optional = syntheticProject();
+  const path = resolve(optional.root, 'automation/synthetic-policy.mjs');
+  const source = readFileSync(path, 'utf8');
+  writeFileSync(path, source + '\ndelete policy.publicSuiteInputs; delete policy.diagnostics;\n');
+  const { publicationPolicy } = await optional.load('security/publication-policy.mjs');
+  assert.ok(publicationPolicy);
+  const { publicSuiteInputs } = await optional.load('security/public-reports.mjs');
+  assert.equal(publicSuiteInputs('all', env), null);
+
+  const invalid = syntheticProject();
+  writeFileSync(resolve(invalid.root, 'automation/synthetic-policy.mjs'), source + '\npolicy.pdfProfile = {};\n');
+  const { preparePublicReports: prepare } = await invalid.load('security/public-reports.mjs');
+  const results = await prepare('unused', { dataStatus: 'complete' }, { ...env, PUBLIC_DEMO_APPROVED: 'true' });
+  assert.equal(results.size, 0);
 });
 
