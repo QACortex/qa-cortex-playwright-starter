@@ -2,7 +2,7 @@ const { spawnSync } = require('node:child_process');
 const { readdirSync, rmSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
 const project = require('../configuration/project.cjs');
-const { artifact, assertArtifactFile, assertArtifactTree, lockArtifacts, runArguments, selectRun } =
+const { artifact, assertArtifactFile, assertArtifactTree, lockArtifacts, runArguments, selectHostedRun, selectRun } =
   require('../configuration/run-selection.cjs');
 
 const { paths } = project.defaults.reporting;
@@ -63,7 +63,7 @@ if (require.main === module) {
     const [operation, ...args] = process.argv.slice(2);
     if (!['html', 'allure', 'allure-generate', 'allure-open', 'clean'].includes(operation)) throw new Error('Unknown report command.');
     const { id } = runArguments(args);
-    const run = selectRun(id, { legacyOnly: process.env.GITHUB_ACTIONS === 'true' });
+    const run = process.env.QA_CORTEX_HOSTED_REPORT === '1' ? selectHostedRun(id) : selectRun(id);
     const release = lockArtifacts(run);
     try {
       process.exitCode = execute(operation, run) ?? 0;

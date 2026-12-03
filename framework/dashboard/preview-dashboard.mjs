@@ -8,7 +8,7 @@ import { gateDashboardDestination, independentDashboardDestination } from './bui
 const mode = process.env.REPORT_MODE ?? 'local';
 const { id, remaining } = runSelection.runArguments(process.argv.slice(2), { allowPositionals: true });
 if (remaining.length > 1 || (id !== undefined && remaining.length)) throw new Error('Select one independent run or quality gate.');
-const run = remaining.length ? null : runSelection.selectRun(id, { legacyOnly: process.env.GITHUB_ACTIONS === 'true' });
+const run = remaining.length ? null : runSelection.selectRun(id);
 const root = remaining.length ? gateDashboardDestination(mode, remaining[0]) : independentDashboardDestination(mode, run);
 const port = Number(process.env.DASHBOARD_PORT ?? 8000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');

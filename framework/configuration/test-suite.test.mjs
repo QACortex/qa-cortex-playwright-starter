@@ -91,14 +91,14 @@ test('native filters intersect suite membership and preserve test exit codes', (
   const excluded = suite('sanity', ...defaults, '-G', 'TC-02', '--pass-with-no-tests');
   assert.equal(excluded.status, 0, excluded.output);
   assert.match(excluded.output, /Total: 0 tests/);
-  const empty = suite('smoke', '--grep=TC-02', '--reporter=list');
+  const empty = suite('smoke', '--grep=TC-02');
   assert.equal(empty.status, 1, empty.output);
   assert.match(empty.output, /No tests found/);
-  const selected = suite('regression', 'first.spec.ts', '--project=firefox', '--grep=TC-01', '--reporter=list');
+  const selected = suite('regression', 'first.spec.ts', '--project=firefox', '--grep=TC-01');
   // Discovery-only filters do not change the credential requirements of a named suite.
   assert.equal(selected.status, 1, selected.output);
   assert.match(selected.output, /Credential validation failed for regression/);
-  const passing = suite('smoke', '--project=firefox', '--grep=TC-01', '--reporter=list');
+  const passing = suite('smoke', '--project=firefox', '--grep=TC-01');
   assert.equal(passing.status, 0, passing.output);
   assert.match(passing.output, /1 passed/);
 });

@@ -234,7 +234,12 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
   const mode = variables.REPORT_MODE ?? 'local';
   validateDashboardMode(mode);
   const output = gate ? project.gatePath(gate.run, gate.stage, 'dashboard', mode) : independentDashboardDestination(mode, run);
-  if (run && mode === 'public') throw new Error('Public publication of isolated runs requires hosted run binding. Use the existing hosted workflow.');
+  if (run && mode === 'public' && (!run.hosted || run.status !== 'completed' ||
+      !['passed', 'failed'].includes(run.outcome) || run.application || variables.PRIVATE_DIAGNOSTICS === 'true' ||
+      variables.TEST_OUTCOME !== (run.outcome === 'passed' ? 'success' : 'failure') ||
+      !project.isHostedPublication(variables))) {
+    throw new Error('Public publication requires a matching authorized hosted execution.');
+  }
   project.assertArtifactPath(output);
   const paths = project.defaults.reporting.paths;
   const { reportPath, reportRoot } = resolveDashboardReportInputs(run ? runSelection.artifact(run, paths.json) : jsonPath);
@@ -250,10 +255,14 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
     }
   }
   let report;
-  try {
-    if (regularFile(reportPath)) report = JSON.parse(readFileSync(reportPath, 'utf8'));
-  } catch {
-    console.warn('Playwright results are missing or unreadable.');
+  if (run?.hosted) {
+    report = runSelection.readHostedReport(run);
+  } else {
+    try {
+      if (regularFile(reportPath)) report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    } catch {
+      console.warn('Playwright results are missing or unreadable.');
+    }
   }
 
   const reportedEnvironment = report?.config?.metadata?.environment;
@@ -271,6 +280,7 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
     env.ENV = run.environment;
     env.SELECTED_SUITE = run.suite;
     env.TEST_OUTCOME = { interrupted: 'interrupted', failed: 'failure', timedout: 'failure', passed: 'success' }[run.outcome];
+    if (mode === 'public') env.PUBLIC_DEMO_APPROVED = String(run.hosted.demoApproved && variables.PUBLIC_DEMO_APPROVED === 'true');
   }
   const publicationEnvironmentMatches = env.ENV === project.settings.publication?.environment &&
     (reportedEnvironment === undefined || reportedEnvironment === env.ENV);
@@ -284,6 +294,10 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
     || !summary.runUrl || !summary.commit || !summary.environment || !summary.browser || !summary.suite
   )) {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');
+  }
+  if (run && mode === 'public' && (summary.dataStatus !== 'complete' || !summary.reportIntegrity ||
+      project.settings.execution.suites[run.suite].browsers.some(browser => !run.browsers?.includes(browser)))) {
+    throw new Error('The hosted execution is incomplete. The existing Pages site is preserved.');
   }
 
   summary.mode = mode;
@@ -433,7 +447,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (jsonPath && resolve(jsonPath).startsWith(project.artifactPath('runs') + sep)) {
       throw new Error('Use --run=<run-id> to build from an isolated execution.');
     }
-    const run = jsonPath ? null : runSelection.selectRun(id, { legacyOnly: process.env.GITHUB_ACTIONS === 'true' });
+    const hosted = process.env.QA_CORTEX_HOSTED_REPORT === '1' ||
+      (process.env.GITHUB_ACTIONS === 'true' && process.env.REPORT_MODE === 'public');
+    if (hosted && jsonPath) throw new Error('Hosted dashboards require an explicit run ID.');
+    const run = hosted ? runSelection.selectHostedRun(id) : jsonPath ? null : runSelection.selectRun(id);
     const release = runSelection.lockArtifacts(run);
     try {
       await generate({ jsonPath, run });

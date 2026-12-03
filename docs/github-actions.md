@@ -50,6 +50,8 @@ The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci
 
 Playwright's exit status determines whether the test step fails. On failure, report generation still runs where inputs exist. Raw artifact upload is available only when a private repository explicitly enables private diagnostics. A setup failure can leave all report paths empty. The summary distinguishes the job result from the test step outcome, uses Playwright JSON statistics when valid, and reports unavailable counts without substituting zero. If JSON duration is unavailable, it uses the test step duration when recorded. Outside private diagnostics, the test step suppresses raw terminal output and detailed annotations. It reports failure with a fixed message. The summary shows aggregate counts and allowlisted per-attempt details for TC-01 through TC-09, including browser, retry number, status, duration, failure category, and runtime persistence status. A passing test can still fail the job if runtime persistence fails. Categories describe observable symptoms and narrow the next investigation.
 
+An independent run writes to `artifacts/runs/<run-id>/` and emits its ID before Playwright starts. Report generation, diagnostics and uploads use that explicit ID and verify the GitHub run, attempt, repository, ref and commit. Hosted commands never select through `latest.json`. The Pages step takes only the validated Public dashboard from the selected run. Missing, interrupted or mismatched execution data leaves the existing deployment in place.
+
 ## Download and open reports
 
 For a private run with diagnostics enabled, download the relevant ZIP under **Artifacts** or use the summary links. Public runs expose aggregate results and, for eligible demo executions, the validated interactive reports on Pages. The report artifact names end in the workflow attempt number. GitHub retains these uploads for 14 days. To preview a downloaded internal dashboard, extract its contents into `artifacts/dashboard/internal/`, set `REPORT_MODE=internal`, and start the Node preview. GitHub allows signed-in users with repository read access to download workflow artifacts. This repository is public, so the internal artifact and raw diagnostics stay disabled here. [GitHub artifact access documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
@@ -59,7 +61,7 @@ For a private run with diagnostics enabled, download the relevant ZIP under **Ar
 | `playwright-html` | Playwright HTML report with test steps and attachments |
 | `allure-html` | Generated Allure report |
 | `allure-raw-results` | Raw Allure results and attachment files for regeneration |
-| `junit-and-json` | Playwright JUnit XML and JSON results |
+| `junit-and-json` | Playwright JUnit XML and JSON results and runtime persistence diagnostics |
 | `internal-dashboard` | Dashboard, available native reports, permitted execution artifacts and matching runtime downloads |
 | `playwright-test-artifacts` | Per-test invoices and retained failure screenshots, videos, and traces |
 

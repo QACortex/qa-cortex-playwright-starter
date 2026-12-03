@@ -92,4 +92,4 @@ Pass an explicit allowlist of reusable business fields. Keep credentials, tokens
 
 ## Manual cleanup
 
-`test:fresh` creates an isolated run and preserves historical reports and exports. Managed exports live under `artifacts/runs/<run-id>/runtime-exports/<run-id>/`; direct and legacy suite executions retain `artifacts/runtime-exports/`. Stop the relevant processes before removing expired export folders or stale `.staging` directories. There is no automatic retention policy.
+Managed npm suite executions, including `test:fresh`, preserve earlier reports and exports. Their exports live under `artifacts/runs/<run-id>/runtime-exports/<run-id>/`. Direct Playwright still uses `artifacts/runtime-exports/`, where historical legacy exports remain readable. Hosted dashboards use exports from the verified run, and Public downloads must pass the existing policy. Stop the relevant processes before removing expired export folders or stale `.staging` directories. There is no automatic retention policy.

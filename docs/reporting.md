@@ -34,7 +34,7 @@ A custom reporter can be supplied as a module name or a relative path in the rep
 
 Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.
 
-`npm run test:fresh` runs All in a new isolated directory and keeps earlier reports, evidence, and runtime exports. Direct Playwright and ordinary suite commands still use the legacy paths by default. Those runs replace shared Playwright reports and can append raw Allure results.
+`npm run test:fresh` runs All in a new isolated directory and keeps earlier reports, evidence, and runtime exports. Other npm suite commands also isolate each execution by default. Direct Playwright, UI mode, and Inspector can update shared native reports and append raw Allure results.
 
 ```powershell
 npm run test:fresh
@@ -101,17 +101,7 @@ The [Pages dashboard](github-pages.md) publishes a separate summary containing a
 
 ## Select an isolated run
 
-Set `QA_CORTEX_ISOLATE_RUN=1` in the shell before running a suite command to try independent run isolation. For example, in PowerShell:
-
-```powershell
-$env:QA_CORTEX_ISOLATE_RUN = '1'
-npm run test:smoke
-Remove-Item Env:QA_CORTEX_ISOLATE_RUN
-```
-
-In Bash or Zsh, use `QA_CORTEX_ISOLATE_RUN=1 npm run test:smoke`. Use an environment configured for your project.
-
-The command prints a run ID. Find its summary, native reports, evidence and any finalized runtime exports in `artifacts/runs/<run-id>/`. Report and evidence folders appear as their producers write them. `artifacts/runs/latest.json` points to the latest completed isolated run, including a run that completed with test failures. Interrupted executions and discovery do not advance it.
+Run a suite such as `npm run test:smoke`. The command prints a run ID. Find its `summary.json`, `reports/`, `allure-results/`, `test-results/`, `runtime-exports/`, and generated `dashboard/` under `artifacts/runs/<run-id>/` as each becomes available. `artifacts/runs/latest.json` points to the latest completed managed run, including runs with test failures. Interrupted executions and discovery do not advance it.
 
 Replace the example value below with the printed ID. Omit `--run` to use the latest completed managed run. When no managed run exists, the commands use legacy artifacts. An invalid explicit ID, a missing pointer with managed history, or a cleaned report produces an error.
 
@@ -163,7 +153,7 @@ Build after a fresh execution and after generating Allure HTML. Managed dashboar
 | --- | --- | --- |
 | `local` (default) | `<execution-root>/dashboard/local/` | Node preview on loopback. Displays available native reports and diagnostic files. |
 | `internal` | `<execution-root>/dashboard/internal/` | Serve behind authenticated internal hosting or keep in trusted storage. |
-| `public` | `artifacts/dashboard/public/` for independent hosted runs | Existing eligible main-branch GitHub Actions workflow. Managed public builds await hosted run binding. |
+| `public` | `artifacts/runs/<run-id>/dashboard/public/` for independent hosted runs | Eligible QA main-branch dispatches. Publication verifies the explicit run ID, workflow run and attempt, authorization, complete results, and existing content safeguards. |
 
 Build and preview with the same mode and run ID. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Managed dashboards use the recorded suite and environment. For a legacy individual suite build, set `SELECTED_SUITE`. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
 

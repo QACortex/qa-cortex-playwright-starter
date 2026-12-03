@@ -135,7 +135,7 @@ npm run report:allure
 
 `report:allure` generates the report and opens it after generation succeeds. The separate generation and open commands remain available for CI and troubleshooting.
 
-`test:fresh` runs All in a new artifact directory and preserves earlier runs. Report commands use the latest completed isolated run by default. Pass `-- --run=<run-id>` to select an earlier run. `reports:clean` removes only the selected run's generated reports and evidence while retaining its summary and runtime exports. See [reporting and artifact handling](docs/reporting.md).
+Every npm suite execution writes to its own directory under `artifacts/runs/`. `test:fresh` runs All and preserves earlier runs. Report commands use the latest completed managed run by default. Pass `-- --run=<run-id>` to select an earlier run. `reports:clean` removes only that run's generated reports and evidence while retaining its summary and runtime exports. See [reporting and artifact handling](docs/reporting.md).
 
 Generate and preview the local dashboard after a fresh run.
 
@@ -242,6 +242,8 @@ See the [configuration guide](docs/playwright-configuration.md) for optional pre
 ## Development status
 
 Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. Phase 7 completed hosted validation. The manual GitHub Actions workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure verified that the job stayed failed and retained diagnostic artifacts. The live dashboard and interactive reports are published through GitHub Actions and GitHub Pages. See the [development roadmap](docs/development-roadmap.md).
+
+Stage 5 progress includes completed **IMP-10 – Reporting configuration and run isolation** and deferred **NEW-16 – Failure categorisation**. IMP-10 passed **129 framework tests** and **58 QA application test instances**, preserved **85 artifact files**, and passed manual dashboard verification. Live GitHub Actions and GitHub Pages validation for isolated reporting remains pending Stage 5 integration. See the [Stage 5 roadmap](docs/development-roadmap.md#stage-5-reporting-and-analytics).
 
 ## License
 

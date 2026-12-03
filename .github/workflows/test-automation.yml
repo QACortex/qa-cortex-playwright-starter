@@ -45,7 +45,6 @@ jobs:
     env:
       ENV: ${{ inputs.environment }}
       EXECUTION_STRATEGY: ${{ inputs.strategy || 'independent' }}
-      SELECTED_BROWSER: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && 'all' || 'chromium' }}
       SELECTED_SUITE: ${{ inputs.suite }}
       SELECTED_APPLICATION: ${{ inputs.application || 'all' }}
       PRIVATE_DIAGNOSTICS: ${{ inputs.private_diagnostics && github.event.repository.private == true && github.event.repository.visibility == 'private' && 'true' || 'false' }}
@@ -83,16 +82,24 @@ jobs:
 
       - name: Install browsers and system dependencies
         run: |
-          node -e 'const project = require("./framework/configuration/project.cjs"); const app = project.resolveApplication(process.env.SELECTED_APPLICATION); if (app && process.env.EXECUTION_STRATEGY !== "independent") throw new Error("Quality gates require all applications.")'
-          if [[ "$EXECUTION_STRATEGY" != independent ]]; then
-            selection="$(node -e 'const {settings}=require("./framework/configuration/project.cjs"); const key=process.env.EXECUTION_STRATEGY; if (!["quick","release"].includes(key)) process.exit(1); console.log([...new Set(settings.qualityGates[key].flatMap(stage => settings.execution.suites[stage].browsers))].join(" "))')"
-            read -r -a browsers <<< "$selection"
-            npx --no-install playwright install --with-deps "${browsers[@]}"
-          elif [[ "$SELECTED_BROWSER" == "all" ]]; then
-            npx --no-install playwright install --with-deps chromium firefox webkit
-          else
-            npx --no-install playwright install --with-deps chromium
-          fi
+          selection="$(node <<'NODE'
+          const project = require('./framework/configuration/project.cjs');
+          const strategy = process.env.EXECUTION_STRATEGY;
+          const app = project.resolveApplication(process.env.SELECTED_APPLICATION);
+          const { suites } = project.settings.execution;
+          let stages;
+          if (strategy === 'independent' && Object.hasOwn(suites, process.env.SELECTED_SUITE)) {
+            stages = [process.env.SELECTED_SUITE];
+          } else if (['quick', 'release'].includes(strategy) && !app) {
+            stages = project.settings.qualityGates[strategy];
+          } else {
+            throw new Error('Unsupported execution selection. Quality gates require all applications.');
+          }
+          console.log([...new Set(stages.flatMap(stage => suites[stage].browsers))].join(' '));
+          NODE
+          )"
+          read -r -a browsers <<< "$selection"
+          npx --no-install playwright install --with-deps "${browsers[@]}"
 
       - name: Execute Playwright automation
         id: tests
@@ -125,23 +132,35 @@ jobs:
           trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
           node framework/configuration/hosted-suite.mjs
 
+      - name: Resolve hosted execution artifacts
+        id: run_artifacts
+        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && steps.tests.outputs.managed_run_id != '' }}
+        env:
+          HOSTED_RUN_ID: ${{ steps.tests.outputs.managed_run_id }}
+        run: node framework/reporting/hosted-report.mjs inspect
+
       - name: Generate Allure HTML report
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && hashFiles('artifacts/allure-results/*-result.json') != '' }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.allure_available == 'true' }}
+        env:
+          HOSTED_RUN_ID: ${{ steps.tests.outputs.managed_run_id }}
+          QA_CORTEX_HOSTED_REPORT: '1'
         run: |
           if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
-            npm run report:allure:generate
-          elif ! npm run report:allure:generate >/dev/null 2>&1; then
+            npm run report:allure:generate -- "--run=$HOSTED_RUN_ID"
+          elif ! npm run report:allure:generate -- "--run=$HOSTED_RUN_ID" >/dev/null 2>&1; then
             echo "::error::Allure report generation failed. Reproduce locally for detailed diagnostics."
             exit 1
           fi
 
       - name: Build internal dashboard
         id: internal_dashboard
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.json_available == 'true' && env.PRIVATE_DIAGNOSTICS == 'true' }}
         env:
+          HOSTED_RUN_ID: ${{ steps.tests.outputs.managed_run_id }}
+          QA_CORTEX_HOSTED_REPORT: '1'
           REPORT_MODE: internal
           TEST_OUTCOME: ${{ steps.tests.outcome }}
-        run: node framework/dashboard/build-dashboard.mjs
+        run: node framework/dashboard/build-dashboard.mjs "--run=$HOSTED_RUN_ID"
 
       - name: Upload internal dashboard
         id: internal_dashboard_artifact
@@ -149,65 +168,69 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: internal-dashboard-${{ github.run_attempt }}
-          path: artifacts/dashboard/internal/
+          path: ${{ steps.run_artifacts.outputs.run_root }}/dashboard/internal/
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload Playwright HTML report
         id: playwright_html
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.run_root != '' && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-html-${{ github.run_attempt }}
-          path: artifacts/reports/playwright/
+          path: ${{ steps.run_artifacts.outputs.run_root }}/reports/playwright/
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload Allure HTML report
         id: allure_html
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.run_root != '' && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: allure-html-${{ github.run_attempt }}
-          path: artifacts/reports/allure/
+          path: ${{ steps.run_artifacts.outputs.run_root }}/reports/allure/
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload Allure raw results
         id: allure_raw
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.run_root != '' && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: allure-raw-results-${{ github.run_attempt }}
-          path: artifacts/allure-results/
+          path: ${{ steps.run_artifacts.outputs.run_root }}/allure-results/
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload JUnit and JSON reports
         id: machine_reports
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.run_root != '' && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: junit-and-json-${{ github.run_attempt }}
           path: |
-            artifacts/reports/junit/results.xml
-            artifacts/reports/json/results.json
+            ${{ steps.run_artifacts.outputs.run_root }}/reports/junit/results.xml
+            ${{ steps.run_artifacts.outputs.run_root }}/reports/json/results.json
+            ${{ steps.run_artifacts.outputs.run_root }}/reports/runtime-diagnostics.json
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload test execution artifacts
         id: test_artifacts
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.run_root != '' && env.PRIVATE_DIAGNOSTICS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-test-artifacts-${{ github.run_attempt }}
-          path: artifacts/test-results/
+          path: |
+            ${{ steps.run_artifacts.outputs.run_root }}/test-results/
+            !${{ steps.run_artifacts.outputs.run_root }}/test-results/.last-run.json
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Publish execution summary
         if: ${{ env.EXECUTION_STRATEGY == 'independent' && always() }}
         env:
+          HOSTED_RUN_ID: ${{ steps.tests.outputs.managed_run_id }}
           JOB_STATUS: ${{ job.status }}
           TEST_OUTCOME: ${{ steps.tests.outcome }}
           TEST_DURATION_SECONDS: ${{ steps.tests.outputs.duration_seconds }}
@@ -217,75 +240,17 @@ jobs:
           MACHINE_REPORTS_URL: ${{ steps.machine_reports.outputs.artifact-url }}
           INTERNAL_DASHBOARD_URL: ${{ steps.internal_dashboard_artifact.outputs.artifact-url }}
           TEST_ARTIFACTS_URL: ${{ steps.test_artifacts.outputs.artifact-url }}
-        run: |
-          node <<'NODE'
-          const { appendFileSync, readFileSync } = require('node:fs');
-          const env = process.env;
-
-          let stats;
-          try {
-            const report = JSON.parse(readFileSync('artifacts/reports/json/results.json', 'utf8'));
-            const counts = ['expected', 'unexpected', 'flaky', 'skipped'];
-            if (counts.every(key => Number.isSafeInteger(report.stats?.[key]) && report.stats[key] >= 0)) {
-              stats = report.stats;
-            }
-          } catch {
-            // An earlier setup failure or interrupted run can leave no readable report.
-          }
-
-          const fallback = env.TEST_DURATION_SECONDS;
-          const duration = Number.isFinite(stats?.duration) && stats.duration >= 0
-            ? `${(stats.duration / 1000).toFixed(1)} s (Playwright)`
-            : /^\d+$/.test(fallback ?? '') ? `${fallback} s (test step)` : 'Unavailable';
-
-          const lines = [
-            '## QA Cortex Test Automation',
-            '',
-            '| Selection or result | Value |',
-            '| --- | --- |',
-            `| Environment | ${env.ENV} |`,
-            `| Browser | ${env.SELECTED_BROWSER} |`,
-            `| Test suite | ${env.SELECTED_SUITE} |`,
-            `| Job status | ${env.JOB_STATUS} |`,
-            `| Test execution | ${env.TEST_OUTCOME || 'not run'} |`,
-            `| Execution duration | ${duration} |`,
-            `| Passed | ${stats?.expected ?? 'Unavailable'} |`,
-            `| Failed | ${stats?.unexpected ?? 'Unavailable'} |`,
-            `| Flaky | ${stats?.flaky ?? 'Unavailable'} |`,
-            `| Skipped | ${stats?.skipped ?? 'Unavailable'} |`,
-            '',
-            '### Available report artifacts',
-            '',
-          ];
-
-          const artifacts = [
-            ['Playwright HTML report', env.PLAYWRIGHT_HTML_URL],
-            ['Allure HTML report', env.ALLURE_HTML_URL],
-            ['Allure raw results', env.ALLURE_RAW_URL],
-            ['JUnit and JSON reports', env.MACHINE_REPORTS_URL],
-            ['Test execution artifacts', env.TEST_ARTIFACTS_URL],
-            ['Internal dashboard', env.INTERNAL_DASHBOARD_URL],
-          ].filter(([, url]) => url);
-
-          if (artifacts.length === 0) {
-            lines.push('No raw diagnostic artifacts were uploaded. Raw uploads require an explicit opt-in in a private repository.');
-          } else {
-            for (const [label, url] of artifacts) lines.push(`- [${label}](${url})`);
-            lines.push('', 'Artifact retention is 14 days.');
-          }
-
-          appendFileSync(env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
-          NODE
-          node framework/reporting/ci-diagnostics.mjs
+        run: node framework/reporting/hosted-report.mjs summary
 
       - name: Build public dashboard
-        if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && steps.publication.outputs.eligible == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        if: ${{ !cancelled() && steps.run_artifacts.outputs.json_available == 'true' && env.PRIVATE_DIAGNOSTICS != 'true' && steps.publication.outputs.eligible == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         id: public_dashboard
         env:
+          HOSTED_RUN_ID: ${{ steps.tests.outputs.managed_run_id }}
           REPORT_MODE: public
           TEST_OUTCOME: ${{ steps.tests.outcome }}
           PUBLIC_DEMO_APPROVED: ${{ steps.tests.outputs.demo_report_approved }}
-        run: node framework/dashboard/build-dashboard.mjs
+        run: node framework/dashboard/build-dashboard.mjs "--run=$HOSTED_RUN_ID"
 
       - name: Upload public Pages artifact
         if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && steps.public_dashboard.outcome == 'success' }}
@@ -293,7 +258,7 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           name: github-pages-${{ github.run_attempt }}
-          path: artifacts/dashboard/public
+          path: ${{ steps.run_artifacts.outputs.run_root }}/dashboard/public
 
       - name: Upload private quality gate artifacts
         if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' && steps.tests.outputs.gate_mode == 'internal' && steps.tests.outputs.gate_root != '' }}

@@ -1,13 +1,13 @@
 
 const { spawn } = require('node:child_process');
-const { mkdirSync, writeFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { constants } = require('node:os');
 const { dirname } = require('node:path');
 const { parseArgs } = require('node:util');
 const project = require('./project.cjs');
 const { root, settings, resolveApplication } = project;
 const { allocateRun, finishRun } = require('./independent-run.cjs');
-const { artifact, lockArtifacts, readArtifactJson, runArguments, selectRun } = require('./run-selection.cjs');
+const { artifact, hostedIdentity, lockArtifacts, readArtifactJson, runArguments, selectRun } = require('./run-selection.cjs');
 
 const [command, ...args] = process.argv.slice(2);
 const rerun = command === '--failed';
@@ -76,14 +76,15 @@ for (const token of tokens) {
   }
 }
 
-// Keep ordinary and hosted suites on their existing paths until hosted migration.
 const gate = project.gateStage();
 if (gate && (fresh || rerun)) throw new Error('Fresh runs and failed-test reruns are independent executions.');
-const isolated = Boolean(!gate && (fresh || source || (process.env.QA_CORTEX_ISOLATE_RUN === '1' && !rerun)));
+const isolated = !gate;
 const managed = isolated && !isList && !hasOption('help', 'h');
+const hosted = managed && process.env.QA_CORTEX_HOSTED_SUITE === '1'
+  ? { ...hostedIdentity(process.env), demoApproved: process.env.QA_CORTEX_HOSTED_DEMO_APPROVED === 'true' }
+  : undefined;
 const reporters = tokens.filter(token => token.kind === 'option' && token.name === 'reporter');
-const customReporter = reporters.length > 0 && (!isList || reporters.some(token => token.value !== 'list'));
-if (isolated && (customReporter || hasOption('output', 'add-reporter', 'ui', 'ui-host', 'ui-port', 'debug', 'last-failed', 'last-failed-file'))) {
+if (managed && (reporters.length || hasOption('output', 'add-reporter', 'ui', 'ui-host', 'ui-port', 'debug', 'last-failed', 'last-failed-file'))) {
   throw new Error('Isolated suite runs use framework artifact paths, reporters and non-interactive execution.');
 }
 if (rerun && (isList || hasOption('help', 'h', 'last-failed', 'last-failed-file', 'pass-with-no-tests'))) {
@@ -98,7 +99,6 @@ if (source && (tokens.some(token => token.kind === 'positional') ||
   throw new Error('A managed failed-test rerun uses the source run’s recorded test selection.');
 }
 let failureState;
-let releaseLegacy;
 let repeatEach = Number(tokens.find(token => token.kind === 'option' && token.name === 'repeat-each')?.value ?? 1);
 if (rerun) {
   const { paths } = project.defaults.reporting;
@@ -127,21 +127,19 @@ if (rerun) {
     }
     throw error;
   }
-  if (source) release();
-  else releaseLegacy = release;
+  release();
 }
 if (managed) project.loadLocalEnvironment();
 const run = managed ? allocateRun({
   suite, application: application?.id ?? null, browsers: source?.browsers ?? (hasOption('project') ? null : suites[suite].browsers),
-  sourceRunId: source?.runId, repeatEach, env: source ? { ENV: source.environment } : process.env,
+  sourceRunId: source?.runId, repeatEach, hosted, rerun, env: source ? { ENV: source.environment } : process.env,
 }) : null;
 const failureFile = rerun && artifact(run, project.defaults.reporting.paths.testResults, '.last-run.json');
-if (source) {
+if (rerun) {
   project.assertArtifactPath(failureFile, false);
   mkdirSync(dirname(failureFile), { recursive: true });
   writeFileSync(failureFile, JSON.stringify(failureState), { flag: 'wx' });
 }
-if (!gate && !managed && !isList && !hasOption('help', 'h') && !releaseLegacy) releaseLegacy = lockArtifacts(null);
 const managedEnvironment = isolated ? {
   PLAYWRIGHT_JSON_OUTPUT_FILE: '', PLAYWRIGHT_JSON_OUTPUT_DIR: '', PLAYWRIGHT_JSON_OUTPUT_NAME: '',
   PLAYWRIGHT_JUNIT_OUTPUT_FILE: '', PLAYWRIGHT_JUNIT_OUTPUT_DIR: '', PLAYWRIGHT_JUNIT_OUTPUT_NAME: '',
@@ -150,6 +148,9 @@ const managedEnvironment = isolated ? {
   PWDEBUG: '', PWTEST_WATCH: '',
 } : {};
 if (run) console.log(`Independent run: ${run.runId}`);
+if (hosted && process.env.GITHUB_OUTPUT) {
+  appendFileSync(process.env.GITHUB_OUTPUT, `managed_run_id=${run.runId}\n`);
+}
 
 const child = spawn(process.execPath, [
   require.resolve('@playwright/test/cli'),
@@ -165,6 +166,7 @@ const child = spawn(process.execPath, [
     ...process.env,
     ...managedEnvironment,
     ...(source && { ENV: source.environment }),
+    ...(hosted && { GITHUB_OUTPUT: '', QA_CORTEX_HOSTED_SUITE: '1', QA_CORTEX_HOSTED_DEMO_APPROVED: '' }),
     ...(run && { QA_CI_RUNTIME_DIAGNOSTICS: '1' }),
     QA_CORTEX_RUN_ID: run?.runId ?? '',
     QA_TEST_SUITE: rerun && !source ? '' : suite,
@@ -183,9 +185,6 @@ child.once('error', error => console.error('Could not start Playwright:', error.
 child.once('close', async (code, signal) => {
   for (const [name, handler] of handlers) process.off(name, handler);
   process.exitCode = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1);
-  if (releaseLegacy) {
-    try { releaseLegacy(); } catch { console.error('Could not release legacy report lock. See docs/reporting.md.'); }
-  }
   if (run) {
     try {
       const summary = await finishRun(run.runId, { code, signal: signal ?? requestedSignal });

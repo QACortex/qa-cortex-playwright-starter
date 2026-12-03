@@ -39,7 +39,7 @@ function fixture({ application = false } = {}) {
     try {
       const { stdout } = await execute(process.execPath, args, {
         cwd: root,
-        env: { ...process.env, ENV: 'qa', QA_CORTEX_ISOLATE_RUN: '1', QA_CI_RUNTIME_DIAGNOSTICS: '',
+        env: { ...process.env, ENV: 'qa', QA_CI_RUNTIME_DIAGNOSTICS: '',
           SYNTHETIC_FAIL: '0', ...overrides },
         timeout: 30_000,
       });
@@ -91,11 +91,21 @@ test('discovery and legacy reporting retain their existing paths and create no m
   assert.equal(existsSync(join(root, 'artifacts')), false);
   const native = await invoke([cli, 'test', '--grep=unrelated selection', '--project=chromium', '--output=custom-output', '--reporter=list']);
   assert.equal(native.code, 0, native.stdout + native.stderr);
-  const legacy = await suite([], { QA_CORTEX_ISOLATE_RUN: '' });
+  const legacy = await invoke([cli, 'test', '--grep=synthetic export', '--project=chromium']);
   assert.equal(legacy.code, 0, legacy.stdout + legacy.stderr);
   assert.equal(existsSync(join(root, 'artifacts/reports/playwright/index.html')), true);
   assert.equal(existsSync(join(root, 'artifacts/runtime-exports')), true);
   assert.equal(existsSync(runs), false);
+
+  const failure = await invoke([cli, 'test', '--grep=synthetic export', '--project=chromium'], { SYNTHETIC_FAIL: '1' });
+  assert.equal(failure.code, 1, failure.stdout + failure.stderr);
+  const legacyState = join(root, 'artifacts/test-results/.last-run.json');
+  const original = readFileSync(legacyState);
+  const rerun = await invoke(['framework/configuration/test-suite.cjs', '--failed', '--project=chromium']);
+  assert.equal(rerun.code, 0, rerun.stdout + rerun.stderr);
+  const rerunId = rerun.stdout.match(/Independent run: (\S+)/)[1];
+  assert.equal(readJson(runs, rerunId, 'summary.json').executionType, 'failed-test-rerun');
+  assert.deepEqual(readFileSync(legacyState), original);
 });
 
 test('sequential and concurrent Playwright runs isolate reports, evidence and runtime exports', async () => {
@@ -297,15 +307,14 @@ test('dashboard uses the selected run and native failure rerun preserves source 
   }
   const blocked = await invoke(build, { REPORT_MODE: 'public', PUBLIC_DEMO_APPROVED: 'true' });
   assert.equal(blocked.code, 1);
-  assert.match(blocked.stderr, /requires hosted run binding/);
+  assert.match(blocked.stderr, /requires a matching authorized hosted execution|An explicit hosted run ID is required|Invalid hosted workflow identity/);
   assert.equal(existsSync(join(runs, rerunId, 'dashboard/public')), false);
   const noFailures = await invoke(['framework/configuration/test-suite.cjs', '--failed']);
   assert.match(noFailures.stderr, /contains no failed tests/);
 
   mkdirSync(join(root, 'artifacts/reports'), { recursive: true });
   writeFileSync(join(root, 'artifacts/reports/legacy.txt'), 'previous execution');
-  const fresh = await invoke(['framework/configuration/test-suite.cjs', '--fresh', '--project=chromium', '--grep=synthetic export'],
-    { QA_CORTEX_ISOLATE_RUN: '' });
+  const fresh = await invoke(['framework/configuration/test-suite.cjs', '--fresh', '--project=chromium', '--grep=synthetic export']);
   assert.equal(fresh.code, 0, fresh.stdout + fresh.stderr);
   const freshId = fresh.stdout.match(/Independent run: (\S+)/)[1];
   assert.equal(readJson(runs, freshId, 'summary.json').suite, 'all');

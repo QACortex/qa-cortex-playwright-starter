@@ -3,6 +3,7 @@ const { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, rmS
 const { dirname } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const project = require('./project.cjs');
+const { reportBytes, reportDigest } = require('./run-selection.cjs');
 const { createRuntimeRunId, isRunId } = require('../utilities/data-export.mts');
 
 function readJson(path) {
@@ -26,7 +27,7 @@ function writeJson(path, value) {
   }
 }
 
-function allocateRun({ suite, application = null, browsers, sourceRunId, repeatEach, env = process.env }) {
+function allocateRun({ suite, application = null, browsers, sourceRunId, repeatEach, hosted, rerun, env = process.env }) {
   if (sourceRunId !== undefined) project.runPath(sourceRunId);
   const { name: environment } = project.resolveEnvironment(env);
   const runId = createRuntimeRunId();
@@ -38,9 +39,10 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     frameworkVersion: project.frameworkVersion.version,
     configurationSchemaVersion: project.configurationSchemaVersion,
     startedAt: new Date().toISOString(), completedAt: null,
-    status: 'running', outcome: null, executionType: sourceRunId ? 'failed-test-rerun' : 'independent',
+    status: 'running', outcome: null, executionType: rerun || sourceRunId ? 'failed-test-rerun' : 'independent',
     ...(repeatEach !== undefined && { repeatEach }),
     ...(sourceRunId !== undefined && { sourceRunId }),
+    ...(hosted && { hosted }),
   };
   writeJson(project.runPath(runId, 'summary.json'), summary);
   return summary;
@@ -109,6 +111,13 @@ async function finishRun(runId, { code, signal, completedAt = new Date().toISOSt
     if (code !== 0 && summary.outcome === 'passed') summary.outcome = 'failed';
   }
   summary.completedAt = completedAt;
+  if (summary.hosted) {
+    summary.hosted.digests = {};
+    for (const kind of ['json', 'runtimeDiagnostics']) {
+      const bytes = reportBytes(summary, kind);
+      if (bytes) summary.hosted.digests[kind] = reportDigest(bytes);
+    }
+  }
   writeJson(path, summary);
   if (summary.status === 'completed') await updateLatest(summary, completionTick);
   return summary;

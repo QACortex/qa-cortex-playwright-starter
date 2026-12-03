@@ -40,13 +40,26 @@ Improvement backlog totals after Stage 4 implementation are **25 completed, 1 de
 
 Stage 4 integration passed ESLint, TypeScript and **121 framework validation tests**. The QA runs passed **27/27** in a fresh cross-browser run and **29/29** in the Release Gate, with zero failures, flaky results or skips. Local and Internal stage dashboards exposed the native reports and eligible downloads. The local Public build check withheld private content when publication approval was absent.
 
+## Stage 5 reporting and analytics
+
+The improvement backlog now has **26 completed, 2 deferred and 16 pending**.
+
+| Improvement | Status | Outcome |
+| --- | --- | --- |
+| IMP-10 – Reporting configuration and run isolation | Completed | Managed executions isolate artifacts by default. Local and hosted reporting select the intended execution, and Public reporting verifies the hosted workflow run and attempt. |
+| NEW-16 – Failure categorisation | Deferred | Failure categorisation remains deferred as agreed. |
+
+IMP-10 validation passed **129 framework tests** and **58 QA application test instances**. The independent Smoke, Sanity and Regression runs accounted for 29 passing instances, and the Release Gate accounted for another 29. SHA-256 comparison confirmed that all **85 independent-run artifact files** were preserved through the Release Gate.
+
+Manual dashboard verification passed for Local, Internal and Quality Gate views, including run selection, application and browser filters, native reports, and runtime JSON, PDF and ZIP downloads. Live GitHub Actions and GitHub Pages validation for the isolated reporting workflow remains pending Stage 5 integration.
+
 ## Optional reference configurations
 
 The [configuration reference](playwright-configuration.md) explains optional Playwright examples for mobile emulation, stored authentication, setup and teardown dependencies, local web servers, visual snapshots, and advanced runner settings.
 
 ## Future work
 
-The [public dashboard and Pages workflow](github-pages.md) are implemented locally, with hosted deployment validation pending. Interactive Playwright and Allure exports for approved demo runs have passed local validation. Automatic triggers remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations.
+Automatic triggers remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations. See the [Pages workflow guide](github-pages.md).
 
 Regression and All cover TC-01 through TC-09 across Chromium, Firefox, and WebKit. TC-09 validates the shipment lifecycle using sequential Playwright locator assertions. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
 

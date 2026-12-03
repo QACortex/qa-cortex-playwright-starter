@@ -172,6 +172,8 @@ The Starter uses List, runtime export, HTML, JUnit, JSON, and Allure reporters. 
 
 Native reporter examples include `['list', { printSteps: true }]` for detailed terminal output and `['blob', { outputDir: 'artifacts/reports/blob' }]` for merging shard results. Choose optional reporters in a separate native config. Replacing the Starter reporter list removes runtime export support unless that reporter is included.
 
+Managed npm suite executions use a new directory under `artifacts/runs/` and reserve reporter and output paths. Use direct Playwright for custom `--reporter` and `--output` values. Discovery with `--list` uses the list reporter by default and creates no managed history. See [run selection and reporting](reporting.md#select-an-isolated-run).
+
 ### Artifact Management
 
 The Starter retains attempt output under `artifacts/test-results`. Set the string modes in `evidence` to control screenshots, videos and traces. The defaults capture screenshots on failure and retain failed-attempt videos and traces. Native Playwright also supports richer option objects in a separate config, for example:

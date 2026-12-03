@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const { lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { isRunId } = require('../utilities/data-export.mts');
@@ -58,16 +59,14 @@ function readRun(id) {
       (run.status === 'running' ? run.completedAt !== null : !timestamp(run.completedAt)) ||
       !['independent', 'failed-test-rerun'].includes(run.executionType) ||
       (run.repeatEach !== undefined && (!Number.isSafeInteger(run.repeatEach) || run.repeatEach < 1)) ||
-      (run.sourceRunId !== undefined && !isRunId(run.sourceRunId)) ||
-      (run.executionType === 'failed-test-rerun' && !isRunId(run.sourceRunId))) {
+      (run.sourceRunId !== undefined && (!isRunId(run.sourceRunId) || run.executionType !== 'failed-test-rerun'))) {
     throw new Error('Selected run has invalid or unsupported summary metadata.');
   }
   return run;
 }
 
-function selectRun(id, { legacyOnly = false } = {}) {
+function selectRun(id) {
   if (id !== undefined) return readRun(id);
-  if (legacyOnly) return null;
   let pointer;
   try {
     pointer = readArtifactJson(project.artifactPath('runs', 'latest.json'));
@@ -89,6 +88,53 @@ function selectRun(id, { legacyOnly = false } = {}) {
   const run = readRun(pointer.runId);
   if (run.status !== 'completed' || run.completedAt !== pointer.completedAt) throw new Error('Latest run metadata does not match its pointer.');
   return run;
+}
+
+function hostedIdentity(env) {
+  const identity = {
+    workflowRun: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, repository: env.GITHUB_REPOSITORY,
+    ref: env.GITHUB_REF, event: env.GITHUB_EVENT_NAME, commit: env.GITHUB_SHA,
+  };
+  if (env.GITHUB_ACTIONS !== 'true' || !/^[1-9]\d{0,19}$/.test(identity.workflowRun ?? '') ||
+      !/^[1-9]\d{0,9}$/.test(identity.attempt ?? '') ||
+      !/^[\w.-]+\/[\w.-]+$/.test(identity.repository ?? '') ||
+      !/^refs\/[\w./-]+$/.test(identity.ref ?? '') || !/^[a-z_]+$/.test(identity.event ?? '') ||
+      !/^[a-f0-9]{40}$/.test(identity.commit ?? '')) throw new Error('Invalid hosted workflow identity.');
+  return identity;
+}
+
+function selectHostedRun(id, env = process.env) {
+  if (!isRunId(id)) throw new Error('An explicit hosted run ID is required.');
+  const identity = hostedIdentity(env);
+  const run = readRun(id);
+  if (Object.entries(identity).some(([key, value]) => run.hosted?.[key] !== value) ||
+      typeof run.hosted?.demoApproved !== 'boolean' || run.executionType !== 'independent' ||
+      run.suite !== env.SELECTED_SUITE || run.environment !== project.resolveEnvironment(env).name ||
+      run.application !== (project.resolveApplication(env.SELECTED_APPLICATION)?.id ?? null) ||
+      run.status === 'running') throw new Error('Run does not match this hosted execution and attempt.');
+  return run;
+}
+
+function reportBytes(run, kind = 'json') {
+  const path = artifact(run, project.defaults.reporting.paths[kind]);
+  try {
+    assertArtifactFile(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+  return readFileSync(path);
+}
+
+function reportDigest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function readHostedReport(run, kind = 'json') {
+  const bytes = reportBytes(run, kind);
+  if (!bytes) return undefined;
+  if (reportDigest(bytes) !== run.hosted?.digests?.[kind]) throw new Error('Report does not match this hosted execution.');
+  return JSON.parse(bytes);
 }
 
 function exists(path) {
@@ -123,4 +169,7 @@ function assertArtifactTree(root) {
   }
 }
 
-module.exports = { artifact, assertArtifactFile, assertArtifactTree, lockArtifacts, readArtifactJson, runArguments, selectRun };
+module.exports = {
+  artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, readArtifactJson,
+  readHostedReport, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
+};

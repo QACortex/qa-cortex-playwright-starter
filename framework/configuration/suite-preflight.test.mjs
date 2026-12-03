@@ -23,7 +23,7 @@ test('generic consumer', { tag: '@smoke' }, ({ baseURL }) => {
 
 function run(fixture, token, ...args) {
   const result = spawnSync(process.execPath,
-    ['framework/configuration/test-suite.cjs', 'smoke', '--reporter=list', ...args], {
+    ['framework/configuration/test-suite.cjs', 'smoke', ...args], {
       cwd: fixture.root, env: { ...process.env, ENV: 'qa', ACCOUNT_TOKEN: token },
       encoding: 'utf8', timeout: 30_000,
     });

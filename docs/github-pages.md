@@ -31,7 +31,7 @@ Open [the local dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/).
 
 ## Data and safety
 
-The generator creates the dashboard and an allowlisted summary in the ignored `artifacts/dashboard/public/` directory. It can also include validated interactive reports under `playwright/` and `allure/`. Raw Playwright JSON, JUnit, raw Allure results, and diagnostic directories are excluded. The generator removes stale recognized files from previous public exports, refuses unexpected output entries, and leaves local reports and workflow artifacts intact.
+An independent hosted run stages its allowlisted dashboard under `artifacts/runs/<run-id>/dashboard/public/`. The builder verifies the explicit execution ID, GitHub workflow run and attempt, and the report recorded at completion. It can include validated interactive reports under `playwright/` and `allure/`. The execution summary, latest pointer, raw reports, native failure state and private diagnostics stay outside the Pages bundle. Quality Gates retain their own staging directories.
 
 One Playwright test entry per browser project is one logical test, irrespective of retry count. Pass rate is `passed / (passed + failed + flaky)`. Skipped tests are excluded, and an empty denominator displays as unavailable. Browser time is the sum of that browser's reported attempt durations. Overall time is Playwright's elapsed duration. A selected browser with no usable result is unavailable. An unselected browser is **Not Run**. An unreconciled report with usable outcomes is marked partial, with counts reflecting only those outcomes. A failed test step is shown as failed even if it produced partial data. An unreadable or missing report renders an unavailable local preview and blocks hosted publication.
 
@@ -57,7 +57,7 @@ The workflow defaults to `contents: read`. Only the deployment job gets `pages: 
 
 - Confirm **Settings → Pages → Source** is **GitHub Actions** and restrict the `github-pages` environment to `main` if it is not already restricted. Existing approval rules may require an authorized reviewer.
 - If deployment is skipped, check that the run was manual, started from `main` in the canonical repository, produced a valid summary, and was still the latest run attempt when the freshness check ran.
-- If artifact preparation reports an unexpected site entry, move that entry outside `artifacts/dashboard/public/` and rebuild. The generator preserves unknown files and fails closed.
+- If artifact preparation reports an unexpected site entry, inspect the selected run's `dashboard/public/` directory. The generator preserves unknown files and fails closed.
 - If deployment fails, inspect the artifact upload, freshness check, and deployment step logs. A freshness API error blocks deployment.
 - If a card is unavailable, check the Build public dashboard warning for the reason. A hosted pass alone does not approve an export. Build from matching JSON, Playwright HTML, and Allure HTML output from a fresh passing demo execution.
 

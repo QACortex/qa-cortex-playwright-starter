@@ -58,7 +58,8 @@ export function resolvePlaywrightSettings() {
     reporter: listing ? [['list']] satisfies ReporterDescription[] : reporter,
     metadata: { framework: name, environment, frameworkVersion: project.frameworkVersion.version,
       configurationSchemaVersion: project.configurationSchemaVersion, ...(application && { application: application.id }),
-      ...(!gate && process.env.QA_CORTEX_RUN_ID && { independentRunId: process.env.QA_CORTEX_RUN_ID }) },
+      ...(!gate && process.env.QA_CORTEX_HOSTED_SUITE !== '1' && process.env.QA_CORTEX_RUN_ID &&
+        { independentRunId: process.env.QA_CORTEX_RUN_ID }) },
     captureGitInfo: { commit: false, diff: false },
     outputDir: output(paths.testResults),
     projects: execution.browsers.map(name => ({
