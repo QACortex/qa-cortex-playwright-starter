@@ -40,6 +40,7 @@ mkdirSync(root);
 const summaryPath = resolve(root, 'summary.json');
 const summary = {
   schemaVersion: 1, runId, strategy, environment, startedAt: new Date().toISOString(), endedAt: null,
+  frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
   policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
   sequence: policy[strategy],

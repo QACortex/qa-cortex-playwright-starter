@@ -54,7 +54,8 @@ export function resolvePlaywrightSettings() {
     baseURL: application ? project.applicationBaseURL(application.id) : baseURL,
     testMatch,
     reporter,
-    metadata: { framework: name, environment, ...(application && { application: application.id }) },
+    metadata: { framework: name, environment, frameworkVersion: project.frameworkVersion.version,
+      configurationSchemaVersion: project.configurationSchemaVersion, ...(application && { application: application.id }) },
     captureGitInfo: { commit: false, diff: false },
     outputDir: output(paths.testResults),
     projects: execution.browsers.map(name => ({

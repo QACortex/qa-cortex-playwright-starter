@@ -58,6 +58,7 @@ function setStatus(id, value) {
 
 function render(summary) {
   if (!summary || summary.schemaVersion !== 1) throw new Error('Unexpected dashboard format.');
+  text('framework-version', summary.frameworkVersion ?? 'Unavailable');
   if (summary.qualityGate) {
     renderGate(summary.qualityGate, summary.mode);
     return;

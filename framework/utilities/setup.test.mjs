@@ -28,6 +28,9 @@ function fixture(t, options = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'framework/utilities'), { recursive: true });
   copyFileSync(new URL('./setup.mjs', import.meta.url), join(root, 'framework/utilities/setup.mjs'));
+  copyFileSync(new URL('./version.mjs', import.meta.url), join(root, 'framework/utilities/version.mjs'));
+  copyFileSync(new URL('./version-metadata.cjs', import.meta.url), join(root, 'framework/utilities/version-metadata.cjs'));
+  if (!options.missingFramework) copyFileSync(new URL('../version.json', import.meta.url), join(root, 'framework/version.json'));
   writeFileSync(join(root, 'package.json'), JSON.stringify({ engines: { node: options.range ?? range } }));
   writeFileSync(join(root, '.nvmrc'), options.pin ?? minimum);
   if (options.template !== false) writeFileSync(join(root, '.env.example'), 'ENV=preview\n');
@@ -82,6 +85,7 @@ test('installs dependencies before loading config and only installs configured b
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(app.calls(), [['ci'], ['config'], ['install', 'webkit', 'firefox']]);
   assert.match(result.output, /Project configuration · Field Records/);
+  assert.match(result.output, /Framework version · \S+ · configuration schema \d+/);
   assert.match(result.output, /Setup complete · Field Records/);
   assert.equal(readFileSync(join(app.root, '.env'), 'utf8'), 'ENV=preview\n');
 });
@@ -104,6 +108,14 @@ test('an incompatible runtime stops before installers and environment preparatio
   assert.match(result.output, /\[FAILED\] Node.js compatibility.*\.nvmrc/);
   assert.equal(app.calls().length, 0);
   assert.equal(existsSync(join(app.root, '.env')), false);
+});
+
+test('missing framework metadata stops before dependency installation', t => {
+  const app = fixture(t, { missingFramework: true });
+  const result = app.run();
+  assert.equal(result.status, 1);
+  assert.match(result.output, /\[FAILED\] Framework version.*framework\/version.json/);
+  assert.equal(app.calls().length, 0);
 });
 
 for (const [name, overrides, expected, calls] of [

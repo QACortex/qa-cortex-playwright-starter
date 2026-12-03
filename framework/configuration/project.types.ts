@@ -10,6 +10,7 @@ type Suite = { browsers: readonly BrowserName[]; workers: number };
 export type EnvironmentTargets = { baseURL: string; targets?: Readonly<Record<string, string>> };
 
 export type ProjectConfig = {
+  configurationSchemaVersion?: number;
   name: string;
   brand: string;
   brandMark: string;

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { evaluateStage, readTestInstances } from './gate-results.mjs';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
+import { loadFrameworkVersion } from '../utilities/version.mjs';
 
 const strict = { failOnFlaky: true, failOnSkipped: true };
 const env = {
@@ -90,6 +91,11 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
   const run = execute(fixture.root, 'release');
   assert.equal(run.code, 0, run.output);
   const { summary, dashboard } = readRun(run);
+  const version = loadFrameworkVersion();
+  assert.equal(summary.frameworkVersion, version.version);
+  assert.equal(summary.configurationSchemaVersion, version.configurationSchemaVersion);
+  const gateDashboard = JSON.parse(readFileSync(join(run.root, 'dashboard/local/data/execution-summary.json'), 'utf8'));
+  assert.equal(gateDashboard.frameworkVersion, version.version);
   assert.equal(summary.uniqueCases, 2);
   assert.equal(summary.planned, 8);
   assert.equal(summary.executed, 8);
@@ -98,6 +104,9 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
   assert.deepEqual(summary.stages.map(stage => stage.status), ['passed', 'passed', 'passed']);
   for (const stage of summary.stages) {
     for (const kind of ['playwright', 'json', 'junit', 'allureResults']) assert.ok(existsSync(join(run.root, stage.artifacts[kind])), kind);
+    const { config: { metadata } } = JSON.parse(readFileSync(join(run.root, stage.artifacts.json), 'utf8'));
+    assert.equal(metadata.frameworkVersion, version.version);
+    assert.equal(metadata.configurationSchemaVersion, version.configurationSchemaVersion);
   }
   assert.ok(existsSync(join(run.root, summary.stages[0].artifacts.runtime)));
   assert.ok(existsSync(join(run.root, summary.stages[2].artifacts.runtime)));

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -15,6 +15,10 @@ function fixture(t, options = {}) {
     engines: { node: '>=26.13.1 <27' }, devDependencies: { '@playwright/test': '1.65.1', 'allure-commandline': '2.46.2' },
   }));
   writeFileSync(join(root, '.nvmrc'), '26.13.1\n');
+  if (!options.missingManifest) {
+    mkdirSync(join(root, 'framework'));
+    copyFileSync(new URL('../version.json', import.meta.url), join(root, 'framework/version.json'));
+  }
   if (!options.missingDependencies) {
     mkdirSync(join(root, 'node_modules/@playwright/test'), { recursive: true });
     writeFileSync(join(root, 'node_modules/@playwright/test/package.json'), '{}');
@@ -42,8 +46,9 @@ function fixture(t, options = {}) {
       const probe = args[1];
       if (probe.includes('suite-preflight')) {
         tools.push('configuration');
-        return options.badConfig ? { status: 1, stderr: secret } : { status: 0, output: [null, null, null, JSON.stringify({
-          name: 'Field Records', environment: !options.badEnvironment, applications: 0,
+        return options.badConfig ? { status: 1, stderr: secret } : { status: 0, output: [null, null, null, JSON.stringify(
+          options.unsupportedSchema ? { unsupportedSchema: true } : {
+          name: 'Field Records', environment: !options.badEnvironment, applications: 0, schema: 1,
           browsers: options.browsers ?? ['chromium'], headless: true, credentials: options.credentials,
         })] };
       }
@@ -88,9 +93,19 @@ const row = (result, name) => result.rows.find(item => item.check === name);
 test('healthy single-application consumer needs no examples, Git metadata, local env file or preflight', t => {
   const result = fixture(t, { noGitMetadata: true });
   assert.equal(result.brand, 'Field Records');
-  assert.deepEqual(result.totals, { PASS: 15, WARN: 0, FAIL: 0, SKIP: 4 });
+  assert.deepEqual(result.totals, { PASS: 16, WARN: 0, FAIL: 0, SKIP: 4 });
   assert.equal(row(result, 'Repository').status, 'SKIP');
   for (const suite of suits) assert.match(row(result, suite).detail, /2 test instances/);
+});
+
+test('missing framework metadata and incompatible schema fail and skip discovery', t => {
+  const missing = fixture(t, { missingManifest: true });
+  assert.equal(row(missing, 'Framework version').status, 'FAIL');
+  assert.equal(row(missing, 'Configuration').status, 'SKIP');
+  const incompatible = fixture(t, { unsupportedSchema: true });
+  assert.equal(row(incompatible, 'Configuration schema').status, 'FAIL');
+  assert.equal(row(incompatible, 'all').status, 'SKIP');
+  assert.equal(incompatible.exitCode, 1);
 });
 
 test('unsupported Node and missing dependencies skip dependent checks but retain independent diagnostics', t => {

@@ -3,7 +3,8 @@ import { constants, copyFileSync, existsSync, lstatSync, readFileSync, realpathS
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stripVTControlCharacters } from 'node:util';
+import { loadFrameworkVersion, safeProjectName } from './version.mjs';
+export { safeProjectName } from './version.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -33,12 +34,6 @@ export function checkNodeVersion(version, requirement, pinned) {
     throw new Error('Switch to the Node.js version in .nvmrc, then run npm run setup again.');
   }
   return preferred.join('.');
-}
-
-export function safeProjectName(name) {
-  return typeof name === 'string'
-    ? stripVTControlCharacters(name).replace(/[\p{Cc}\u2028\u2029]/gu, ' ').trim().slice(0, 100)
-    : '';
 }
 
 function runInstaller(cli, args) {
@@ -88,6 +83,11 @@ function setup() {
       if (typeof engines?.node === 'string') guidance = error.message;
       throw error;
     }
+
+    step = 'Framework version';
+    guidance = 'Restore framework/version.json from the installed framework.';
+    const framework = loadFrameworkVersion();
+    console.log(`[OK] ${step} · ${framework.version} · configuration schema ${framework.configurationSchemaVersion}`);
 
     step = 'Dependency installation';
     guidance = 'Check the lockfile, npm registry access and network connection. Run npm ci separately for details.';

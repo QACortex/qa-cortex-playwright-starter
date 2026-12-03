@@ -71,6 +71,8 @@ Setup installs locked dependencies and the configured browsers, validates the pr
 
 Run `npm run doctor` to diagnose Node.js, dependencies, configuration, browser installations, suite discovery and reporting prerequisites. Doctor leaves installations and settings alone. [Doctor guide](docs/doctor.md)
 
+Run `npm run framework:version` to see the installed framework version and check configuration schema compatibility. Your project's package version is independent. [Version management](docs/version-management.md)
+
 For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and the `UAT_` keys. The shell takes precedence over the file. [Environment and credential setup](docs/test-data-management.md)
 
 ## Test Execution

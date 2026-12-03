@@ -17,7 +17,7 @@ async function fixture(t) {
   const files = [
     'framework/configuration/project.cjs', 'framework/configuration/defaults.ts',
     'framework/reporting/runtime-data.setup.ts', 'framework/reporting/runtime-data.reporter.ts',
-    'framework/utilities/data-export.mts',
+    'framework/utilities/data-export.mts', 'framework/utilities/version-metadata.cjs', 'framework/version.json',
   ];
   for (const file of files) {
     await mkdir(join(root, require('node:path').dirname(file)), { recursive: true });

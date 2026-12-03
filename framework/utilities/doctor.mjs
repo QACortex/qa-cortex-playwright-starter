@@ -4,15 +4,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNodeVersion, safeProjectName } from './setup.mjs';
+import { loadFrameworkVersion } from './version.mjs';
 
 const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
 const suites = ['smoke', 'sanity', 'regression', 'all'];
 const browsers = ['chromium', 'firefox', 'webkit'];
 
 const configurationProbe = `
-  const project = require('./framework/configuration/project.cjs');
+  const fs = require('node:fs');
+  let project;
+  try {
+    project = require('./framework/configuration/project.cjs');
+  } catch (error) {
+    if (error.code !== 'CONFIG_SCHEMA_UNSUPPORTED') throw error;
+    fs.writeFileSync(3, JSON.stringify({ unsupportedSchema: true }));
+    return;
+  }
   const { name, execution, browser } = project.settings;
-  const result = { name, browsers: execution.browsers, headless: browser.headless,
+  const result = { name, browsers: execution.browsers, headless: browser.headless, schema: project.configurationSchemaVersion,
     applications: Object.keys(project.settings.applications ?? {}).length, environment: false };
   try {
     project.loadLocalEnvironment();
@@ -27,7 +36,7 @@ const configurationProbe = `
       });
     } catch { result.invalidPreflight = true; }
   }
-  require('node:fs').writeFileSync(3, JSON.stringify(result));
+  fs.writeFileSync(3, JSON.stringify(result));
 `;
 
 const browserProbe = `
@@ -136,12 +145,21 @@ export function diagnose({
   else add('PASS', 'Playwright', available.version);
 
   group = 'Project Configuration';
-  const config = nodeCompatible && installed ? node(configurationProbe) : null;
-  if (!nodeCompatible || !installed) add('SKIP', 'Configuration', 'Requires compatible Node.js and installed dependencies.');
+  let framework;
+  try {
+    framework = loadFrameworkVersion(join(root, 'framework/version.json'));
+    add('PASS', 'Framework version', `${framework.version} · supports schema ${framework.configurationSchemaVersion}`);
+  } catch {
+    add('FAIL', 'Framework version', 'Restore framework/version.json from the installed framework.');
+  }
+  const probe = nodeCompatible && installed && framework ? node(`(() => { ${configurationProbe} })()`) : null;
+  const config = probe?.unsupportedSchema ? null : probe;
+  if (!nodeCompatible || !installed || !framework) add('SKIP', 'Configuration', 'Requires compatible Node.js, installed dependencies and framework metadata.');
+  else if (probe?.unsupportedSchema) add('FAIL', 'Configuration schema', `Use schema ${framework.configurationSchemaVersion}. See docs/version-management.md.`);
   else if (!config) add('FAIL', 'Configuration', 'Check config/project.config.ts and its referenced directories.');
   else {
     brand = safeProjectName(config.name);
-    add('PASS', 'Configuration', 'Project configuration validated.');
+    add('PASS', 'Configuration', `Project configuration validated · schema ${config.schema} compatible.`);
   }
   if (!config) add('SKIP', 'Selected environment', 'Requires valid project configuration.');
   else if (config.environment) add('PASS', 'Selected environment', 'Configured environment resolved.');
