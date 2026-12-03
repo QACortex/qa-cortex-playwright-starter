@@ -247,6 +247,10 @@ Stage 5 progress includes completed **IMP-10 – Reporting configuration and run
 
 **IMP-09 – Runtime export simplification** is complete through verification of the existing two-argument API and updates to the [runtime export guide](docs/runtime-data-export.md).
 
+**IMP-11 – Public reporting security modularisation** is complete. Shared scanning moved into `public-content-validation.mjs`, with publication rules, eligibility and artifact contracts unchanged. Validation recorded **130 passing framework tests**, **35 passing targeted security and reporting tests**, and **38 matching Public bundle entries**. Live hosted validation remains pending Stage 5 integration.
+
+The improvement backlog stands at **28 completed, 2 deferred and 14 pending**.
+
 ## License
 
 The source and documentation are available under the [MIT License](LICENSE).

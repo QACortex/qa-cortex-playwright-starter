@@ -42,17 +42,20 @@ Stage 4 integration passed ESLint, TypeScript and **121 framework validation tes
 
 ## Stage 5 reporting and analytics
 
-The improvement backlog now has **27 completed, 2 deferred and 15 pending**.
+The improvement backlog now has **28 completed, 2 deferred and 14 pending**.
 
 | Improvement | Status | Outcome |
 | --- | --- | --- |
 | IMP-10 – Reporting configuration and run isolation | Completed | Managed executions isolate artifacts by default. Local and hosted reporting select the intended execution, and Public reporting verifies the hosted workflow run and attempt. |
 | IMP-09 – Runtime export simplification | Completed | Verified the existing two-argument staging call and clarified optional case IDs, finalization, run paths and Public approval in the [runtime export guide](runtime-data-export.md). |
+| IMP-11 – Public reporting security modularisation | Completed | Extracted shared Public content validation into [`public-content-validation.mjs`](../framework/security/public-content-validation.mjs). Publication rules, eligibility and artifact contracts remain unchanged. |
 | NEW-16 – Failure categorisation | Deferred | Failure categorisation remains deferred as agreed. |
 
 IMP-10 validation passed **129 framework tests** and **58 QA application test instances**. The independent Smoke, Sanity and Regression runs accounted for 29 passing instances, and the Release Gate accounted for another 29. SHA-256 comparison confirmed that all **85 independent-run artifact files** were preserved through the Release Gate.
 
 Manual dashboard verification passed for Local, Internal and Quality Gate views, including run selection, application and browser filters, native reports, and runtime JSON, PDF and ZIP downloads. Live GitHub Actions and GitHub Pages validation for the isolated reporting workflow remains pending Stage 5 integration.
+
+IMP-11 validation passed **130 framework tests** and **35 targeted security and reporting tests**. The before-and-after comparison matched **38 Public bundle entries** after excluding ZIP container timestamps. Live hosted validation remains pending Stage 5 integration.
 
 ## Optional reference configurations
 

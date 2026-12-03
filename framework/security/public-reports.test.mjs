@@ -9,6 +9,7 @@ import { repository, syntheticProject } from './validation-fixture.mjs';
 
 const fixture = syntheticProject();
 const { isPlaywrightRunMetadataApproved, isReportOutputFile, preparePublicReports, scanJson } = await fixture.load('security/public-reports.mjs');
+const { check, ReportBlocked, scanJson: sharedScanJson } = await fixture.load('security/public-content-validation.mjs');
 const { createSummary, resolveDashboardReportInputs } = await fixture.load('dashboard/build-dashboard.mjs');
 
 const env = {
@@ -28,6 +29,26 @@ const ci = {
   buildHref: repositoryUrl + '/actions/runs/' + env.GITHUB_RUN_ID,
 };
 const metadata = { framework: 'Synthetic Project', environment: 'qa', actualWorkers: 1 };
+
+test('the shared scanner preserves the compatibility export, fixed errors and callback order', () => {
+  assert.equal(scanJson, sharedScanJson);
+  assert.throws(() => check(false, 'Fixed rejection.'), { constructor: ReportBlocked, message: 'Fixed rejection.' });
+  for (const scan of [scanJson, sharedScanJson]) {
+    const value = { nested: [{ detail: 'Bearer synthetic-credential-123456' }] };
+    const visited = [];
+    scan(value, object => {
+      visited.push(object);
+      if ('detail' in object) object.detail = 'Approved synthetic text';
+    });
+    assert.deepEqual(visited, [value, value.nested[0]]);
+    assert.equal(value.nested[0].detail, 'Approved synthetic text');
+    for (const [rejected, message] of [
+      [{ session_id: 'synthetic-value' }, 'An authentication or session data field was detected.'],
+      ['Bearer synthetic-credential-123456', 'Credential-shaped data or a machine-specific path was detected.'],
+      ['07123456789', 'A phone number outside the approved demo fixture was detected.'],
+    ]) assert.throws(() => scan(rejected), { constructor: ReportBlocked, message });
+  }
+});
 
 test('accepts local metadata and the approved GitHub Actions metadata', () => {
   assert.equal(isPlaywrightRunMetadataApproved(metadata, {}), true);
@@ -190,8 +211,16 @@ test('Synthetic document', async ({}, info) => {
   for (const [kind, entries] of reviewedReports) {
     const [path] = [...entries.keys()].filter(path => path.endsWith('.pdf'));
     writeFileSync(resolve(reports, kind, path), pdf.replace('%%EOF', '/JavaScript\n%%EOF'));
+    const status = {};
+    const retained = await prepareReviewed(reports, summary, approved, report, (reportKind, state, reason) => {
+      status[reportKind] = { state, reason };
+    });
+    assert.deepEqual([...retained.keys()], [kind === 'allure' ? 'playwright' : 'allure']);
+    assert.deepEqual(status[kind], {
+      state: 'failed-validation', reason: 'Active content is not permitted in public PDF attachments.',
+    });
+    writeFileSync(resolve(reports, kind, path), pdf);
   }
-  assert.equal((await prepareReviewed(reports, summary, approved, report)).size, 0);
 });
 
 test('policy can omit synthetic preparation and diagnostics, but an invalid PDF profile fails closed', async () => {

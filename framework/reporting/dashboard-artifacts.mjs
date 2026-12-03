@@ -1,6 +1,6 @@
 import project from '../configuration/project.cjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
-import { scanJson } from '../security/public-reports.mjs';
+import { scanJson } from '../security/public-content-validation.mjs';
 import { createRequire } from 'node:module';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';

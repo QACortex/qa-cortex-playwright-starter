@@ -4,7 +4,8 @@ import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { publicationPolicy } from '../security/publication-policy.mjs';
-import { isReportOutputFile, preparePublicReports, scanJson } from '../security/public-reports.mjs';
+import { isReportOutputFile, preparePublicReports } from '../security/public-reports.mjs';
+import { scanJson } from '../security/public-content-validation.mjs';
 import { recordedFrameworkVersion } from '../utilities/version.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
 
