@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demoCredentialsApproved, isPublicFillApproved, publicRegistrationInputs } from '../framework/security/public-reports.mjs';
+import { demoCredentialsApproved, isPublicFillApproved, publicSuiteInputs } from '../framework/security/public-reports.mjs';
 import { isPublicRuntimeExport, publicRuntimeRecord } from '../framework/reporting/dashboard-artifacts.mjs';
 import { renderAttemptDiagnostics } from '../framework/reporting/ci-diagnostics.mjs';
 
@@ -121,26 +121,28 @@ test('eligible hosted demo runs replace arbitrary registration secrets with appr
   };
   assert.equal(demoCredentialsApproved(env), false);
   assert.equal(demoCredentialsApproved({ ...env, QA_REGISTRATION_EMAIL: '', QA_REGISTRATION_PASSWORD: '' }), false);
-  const inputs = publicRegistrationInputs(env);
-  assert.ok(inputs);
-  assert.notEqual(inputs.password, publicRegistrationInputs(env).password);
-  assert.equal(demoCredentialsApproved({
-    ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password,
-  }), true);
+  const stageInputs = publicSuiteInputs('regression', env);
+  assert.notEqual(stageInputs.QA_REGISTRATION_PASSWORD, publicSuiteInputs('regression', env).QA_REGISTRATION_PASSWORD);
+  assert.deepEqual(Object.keys(stageInputs), ['QA_REGISTRATION_EMAIL', 'QA_REGISTRATION_PASSWORD']);
+  assert.equal(demoCredentialsApproved({ ...env, ...stageInputs }), true);
+  assert.equal(publicSuiteInputs('sanity', env), null);
   const uat = {
-    ...env, ENV: 'uat', QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password,
+    ...env, ENV: 'uat', ...stageInputs,
     UAT_USERNAME: env.QA_USERNAME, UAT_PASSWORD: env.QA_PASSWORD,
-    UAT_REGISTRATION_EMAIL: inputs.email, UAT_REGISTRATION_PASSWORD: inputs.password,
+    UAT_REGISTRATION_EMAIL: stageInputs.QA_REGISTRATION_EMAIL, UAT_REGISTRATION_PASSWORD: stageInputs.QA_REGISTRATION_PASSWORD,
   };
   assert.equal(demoCredentialsApproved(uat), false);
-  assert.equal(publicRegistrationInputs(uat), null);
+  assert.equal(publicSuiteInputs('all', uat), null);
   assert.equal(demoCredentialsApproved({
-    ...env, QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password, QA_PASSWORD: 'unreviewed',
+    ...env, ...stageInputs, QA_PASSWORD: 'unreviewed',
   }), false);
   for (const overrides of [
     { GITHUB_ACTIONS: '' }, { GITHUB_REF: 'refs/heads/fix/public-report-publishing' },
     { GITHUB_REPOSITORY: 'example/fork' }, { GITHUB_EVENT_NAME: 'push' },
     { PRIVATE_DIAGNOSTICS: 'true' }, { SELECTED_SUITE: 'sanity' },
     { QA_PASSWORD: 'unreviewed' }, { ENV: 'uat' },
-  ]) assert.equal(publicRegistrationInputs({ ...env, ...overrides }), null);
+  ]) {
+    const altered = { ...env, ...overrides };
+    assert.equal(publicSuiteInputs(altered.SELECTED_SUITE, altered), null);
+  }
 });

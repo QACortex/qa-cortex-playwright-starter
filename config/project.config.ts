@@ -7,11 +7,11 @@ const product = 'Playwright Starter';
 const environments = {
   qa: {
     baseURL: 'https://qacortex.com/shop/',
-    labBaseURL: 'https://qacortex.com/lab-app/',
+    targets: { lab: 'https://qacortex.com/lab-app/' },
   },
   uat: {
     baseURL: 'https://qacortex.com/shop/',
-    labBaseURL: 'https://qacortex.com/lab-app/',
+    targets: { lab: 'https://qacortex.com/lab-app/' },
   },
 } satisfies ProjectConfig['environments'];
 
@@ -30,12 +30,26 @@ const settings = {
   previewPath: `/${repository.split('/')[1]}/`,
   links: [
     { label: 'QA Cortex Shop', url: environments.qa.baseURL },
-    { label: 'Test Automation Lab', url: environments.qa.labBaseURL },
+    { label: 'Test Automation Lab', url: environments.qa.targets.lab },
   ],
 
   // Use ENV in .env or the shell to select a configured non-production target.
   defaultEnvironment: 'qa',
   environments,
+
+  // Apps can opt in with their own login and session validation fixture.
+  authentication: { enabled: false, reuse: 'worker', maxAgeMinutes: 60 },
+
+  // Optional suite-level checks for the bundled examples.
+  suitePreflight: 'automation/fixtures/shop/shop-credentials.cjs',
+
+  // Optional display labels and private attachment selection for the examples.
+  reporting: {
+    pdfLabel: 'Invoice PDF',
+    publicPdfLabel: 'Approved invoice PDF',
+    privatePdfName: /^QA-Cortex-Invoice-[A-Z0-9-]+\.pdf$/,
+    runtimeLabels: { 'TC-02': 'Order JSON', 'TC-03': 'Order JSON', 'TC-05': 'Invoice JSON' },
+  },
 
   // Public reports require a separately approved repository, environment and policy.
   publication: {

@@ -1,0 +1,40 @@
+import { spawn } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import project from './project.cjs';
+import preflight from './suite-preflight.cjs';
+import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
+
+const suite = process.env.SELECTED_SUITE;
+if (!Object.hasOwn(project.settings.execution.suites, suite)) throw new Error('Unsupported suite.');
+project.resolveEnvironment();
+const env = { ...process.env };
+try {
+  await preparePublicSuiteInputs(suite, env);
+  preflight.loadSuitePreflight()?.validate(suite, env);
+  const approved = project.isHostedPublication(env) && env.PRIVATE_DIAGNOSTICS !== 'true' && demoCredentialsApproved(env);
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `demo_report_approved=${approved}\n`);
+} catch {
+  console.error(`Credential validation or approval failed for ${suite}.`);
+  process.exitCode = 1;
+}
+
+if (!process.exitCode) {
+  project.cleanExecution();
+  const launcher = fileURLToPath(new URL('./test-suite.cjs', import.meta.url));
+  const privateDiagnostics = env.PRIVATE_DIAGNOSTICS === 'true';
+  const child = spawn(process.execPath, [launcher, suite], {
+    cwd: project.root, env, stdio: privateDiagnostics ? 'inherit' : 'ignore',
+  });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => child.kill(signal));
+  child.once('error', () => {
+    console.error('Could not start Playwright execution.');
+    process.exitCode = 1;
+  });
+  child.once('exit', (code, signal) => {
+    if (code !== 0 && !privateDiagnostics) {
+      console.error('::error::Playwright execution failed. See the run summary for allowlisted diagnostics.');
+    }
+    process.exitCode = code ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1);
+  });
+}

@@ -117,26 +117,7 @@ jobs:
           # Keep the test exit code and record a fallback duration for interrupted runs.
           SECONDS=0
           trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
-          # Detailed output can include credential fills, browser state and customer data.
-          # Capture disposable registration inputs without echoing them to the job log.
-          set +x
-          registration="$(node --input-type=module -e "import { publicRegistrationInputs } from './framework/security/public-reports.mjs'; const inputs = publicRegistrationInputs(process.env); if (inputs) console.log(inputs.email + ' ' + inputs.password)")"
-          if [[ -n "$registration" ]]; then
-            read -r QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD <<< "$registration"
-            export QA_REGISTRATION_EMAIL QA_REGISTRATION_PASSWORD
-            unset registration
-          fi
-          # Show missing key names even when normal test output is suppressed.
-          node -e "try { require('./automation/fixtures/shop/shop-credentials.cjs').validateShopSuiteCredentials(process.env.SELECTED_SUITE) } catch (error) { console.error(error.message); process.exitCode = 1 }"
-          approval="$(node --input-type=module -e "import { demoCredentialsApproved } from './framework/security/public-reports.mjs'; console.log(demoCredentialsApproved(process.env))")"
-          printf 'demo_report_approved=%s\n' "$approval" >> "$GITHUB_OUTPUT"
-          npm run reports:clean
-          if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then
-            npm run "test:$SELECTED_SUITE"
-          elif ! npm run "test:$SELECTED_SUITE" >/dev/null 2>&1; then
-            echo "::error::Playwright execution failed. See the run summary for allowlisted diagnostics."
-            exit 1
-          fi
+          node framework/configuration/hosted-suite.mjs
 
       - name: Generate Allure HTML report
         if: ${{ env.EXECUTION_STRATEGY == 'independent' && !cancelled() && hashFiles('artifacts/allure-results/*-result.json') != '' }}

@@ -16,7 +16,7 @@ const approvedFill = new Set([
   'Apple', 'QA10', 'Test User', '4242424242424242', '123',
 ]);
 const approvedUrls = new Set(['qacortex.com', 'github.com', 'playwright.dev']);
-export function publicRegistrationInputs(env) {
+function publicRegistrationInputs(env) {
   if (env.ENV !== 'qa' || !['all', 'regression'].includes(env.SELECTED_SUITE)) return null;
   const { fields: { username, password } } = readShopCredentials(env);
   if (username.value !== demoEmail || password.value !== demoPassword) return null;
@@ -122,16 +122,19 @@ const tests = new Map([
 ]);
 
 export default {
-  publicRegistrationInputs,
+  publicSuiteInputs: (suite, env) => {
+    const inputs = publicRegistrationInputs({ ...env, SELECTED_SUITE: suite });
+    return inputs && { QA_REGISTRATION_EMAIL: inputs.email, QA_REGISTRATION_PASSWORD: inputs.password };
+  },
   demoCredentialsApproved,
   isPublicFillApproved,
-  invoiceAttachmentName: 'Order Invoice',
-  invoiceFingerprint: '52cb2349add450180c2d276c833273800b223a2265fa6adc15b527130254f8a9',
-  invoiceText,
+  pdfProfile: {
+    attachmentName: 'Order Invoice',
+    fingerprint: '52cb2349add450180c2d276c833273800b223a2265fa6adc15b527130254f8a9',
+    text: invoiceText,
+  },
   publicRuntimeRecord,
   isPublicRuntimeExport,
-  runtimeLabel: id => shopTitles.has(id) ? 'Order JSON' : id === 'TC-05' ? 'Invoice JSON' : 'Runtime JSON',
-  privateInvoiceName: /^QA-Cortex-Invoice-[A-Z0-9-]+\.pdf$/,
   diagnostics: new Map([...tests].map(([title, file]) => [title, { file, id: title.slice(0, 5) }])),
   approvedHosts: approvedUrls,
   approvedEmails: new Set([demoEmail, registrationEmail, ...approvedLabEmails]),

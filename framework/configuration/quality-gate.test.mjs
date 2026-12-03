@@ -9,8 +9,7 @@ import { repository, syntheticProject } from '../security/validation-fixture.mjs
 const strict = { failOnFlaky: true, failOnSkipped: true };
 const env = {
   ...process.env, ENV: 'qa', CI: '', GITHUB_ACTIONS: 'false', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '',
-  PRIVATE_DIAGNOSTICS: 'false', QA_USERNAME: 'fixture@example.invalid', QA_PASSWORD: 'fixture-private-password',
-  QA_REGISTRATION_EMAIL: 'registration@example.invalid', QA_REGISTRATION_PASSWORD: 'fixture-registration-password',
+  PRIVATE_DIAGNOSTICS: 'false', QA_ACCOUNT_TOKEN: 'fixture-private-password', QA_SERVICE_TOKEN: 'fixture-private-service-token',
 };
 const launch = 'framework/configuration/quality-gate.mjs';
 
@@ -108,12 +107,24 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
 });
 
 test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
-  const fixture = syntheticProject();
+  const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs' });
+  const credentialModule = join(fixture.root, 'automation', 'preflight.cjs');
+  writeFileSync(credentialModule, `
+exports.validate = (suite, env) => {
+  if (suite !== 'smoke' && !env[env.ENV.toUpperCase() + '_ACCOUNT_TOKEN']) throw new Error('Missing token');
+};
+exports.unusedCredentialKeys = (suite, env) => suite === 'smoke' ? [env.ENV.toUpperCase() + '_SERVICE_TOKEN'] : [];
+`);
   writeFileSync(join(fixture.root, 'framework', 'configuration', 'test-suite.cjs'), `
 const { mkdirSync, writeFileSync } = require('node:fs');
 const project = require('./project.cjs');
 const [suite, flag] = process.argv.slice(2);
 const listing = flag === '--list';
+if (suite === 'smoke' && process.env[process.env.ENV.toUpperCase() + '_SERVICE_TOKEN'] !== '') {
+  throw new Error('Unused credential was passed through');
+}
+if (process.env.EXPECT_PUBLIC_INPUT === 'true' &&
+    Boolean(process.env.QA_PUBLIC_TOKEN) !== !listing) throw new Error('Unexpected publication inputs');
 const empty = suite === process.env.PROBE_EMPTY;
 const failure = suite === process.env.PROBE_FAIL && !listing;
 const status = listing ? 'skipped' : failure ? 'unexpected' : 'expected';
@@ -151,7 +162,7 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   for (const [overrides, reason] of [
     [{ PROBE_EMPTY: 'smoke' }, 'no-tests-discovered'],
     [{ PROBE_MISSING: 'smoke' }, 'missing-or-invalid-result'],
-    [{ QA_PASSWORD: '' }, 'credential-error'],
+    [{ QA_ACCOUNT_TOKEN: '' }, 'credential-error'],
   ]) {
     const run = execute(fixture.root, 'quick', overrides);
     assert.equal(run.code, 1, run.output);
@@ -166,13 +177,15 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   assert.equal(interrupted.code, 130, interrupted.output);
   assert.equal(readRun(interrupted).summary.reason, 'interrupted');
   const uat = execute(fixture.root, 'quick', { ENV: 'uat', GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
-    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', UAT_USERNAME: '', UAT_PASSWORD: '' });
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', UAT_ACCOUNT_TOKEN: '' });
   assert.equal(uat.code, 1);
+  assert.equal(readRun(uat).summary.reason, 'credential-error');
   assert.ok(!existsSync(join(uat.root, 'dashboard', 'public')));
   const policy = join(fixture.root, 'automation', 'synthetic-policy.mjs');
   writeFileSync(policy, readFileSync(policy, 'utf8').replace('demoCredentialsApproved: () => false', 'demoCredentialsApproved: () => true'));
   const publicQa = execute(fixture.root, 'quick', { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
-    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40) });
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40),
+    EXPECT_PUBLIC_INPUT: 'true', QA_PUBLIC_TOKEN: '' });
   assert.equal(publicQa.code, 0, publicQa.output);
   const { dashboard } = readRun(publicQa, 'public');
   assert.ok(dashboard.stages.every(stage => !stage.reports.playwright && !stage.reports.allure));
@@ -183,13 +196,12 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
     assert.equal(stage.reportStatus.playwright.state, 'failed-validation');
   }
 
-  const credentialModule = join(fixture.root, 'automation', 'fixtures', 'shop', 'shop-credentials.cjs');
   writeFileSync(credentialModule, readFileSync(credentialModule, 'utf8') + `
-const validate = module.exports.validateShopSuiteCredentials;
-module.exports.validateShopSuiteCredentials = (suite, env) => {
+const validate = module.exports.validate;
+module.exports.validate = (suite, env) => {
   validate(suite, env);
   if (suite === 'regression') {
-    throw new Error([env.QA_USERNAME, env.QA_PASSWORD, env.QA_REGISTRATION_EMAIL, env.QA_REGISTRATION_PASSWORD].join(' '));
+    throw new Error([env.QA_ACCOUNT_TOKEN, env.QA_SERVICE_TOKEN].join(' '));
   }
 };
 `);
@@ -199,7 +211,7 @@ module.exports.validateShopSuiteCredentials = (suite, env) => {
   const { summary } = readRun(credentialFailure);
   assert.equal(summary.blockingStage, 'regression');
   assert.equal(summary.reason, 'credential-error');
-  for (const value of [env.QA_USERNAME, env.QA_PASSWORD, env.QA_REGISTRATION_EMAIL, env.QA_REGISTRATION_PASSWORD]) {
+  for (const value of [env.QA_ACCOUNT_TOKEN, env.QA_SERVICE_TOKEN]) {
     assert.equal(credentialFailure.output.includes(value), false, 'Console exposed a synthetic credential');
     assert.equal(JSON.stringify(summary).includes(value), false, 'Summary exposed a synthetic credential');
   }

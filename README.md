@@ -206,6 +206,16 @@ qa-cortex-playwright-starter/
 
 Develop tests in `automation/`, edit project identity and environment targets in [`config/project.config.ts`](config/project.config.ts), and open outputs from `artifacts/`. Keep secrets and runtime overrides in `.env` or the shell. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
 
+### Replace the bundled examples
+
+1. In your copy, remove the Shop and Lab subfolders under `automation/` and remove the example publication policy and its test. Put your own specs under `automation/tests/`.
+2. Edit `config/project.config.ts`. Set your project identity and replace the environment profiles with your own. One application needs only `baseURL`, for example `environments: { qa: { baseURL: 'http://localhost:3000/' } }`. Remove the example `suitePreflight`, `publication` and `reporting` settings.
+3. Update your copy of `.env.example` and replace the example secret mappings in the manual workflow with the credentials your application needs. Keep actual values in your local `.env`, shell, or GitHub secrets. Local and Internal reporting require no publication policy.
+4. Tag your Smoke tests with `@smoke`, your Sanity tests with `@sanity`, and every test intended for Regression with `@regression`. The All suite discovers every spec. Start your application, then run `npm run check`, `npm run test:all -- --list`, and `npm run test:smoke`.
+
+See the [configuration guide](docs/playwright-configuration.md) for optional preflight checks and publication approval.
+
+
 ## Documentation
 
 | Guide | What it covers |

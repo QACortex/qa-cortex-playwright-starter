@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
 import { emptyCounts, evaluateStage, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
-import { demoCredentialsApproved, publicRegistrationInputs } from '../security/public-reports.mjs';
+import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
-import shop from '../../automation/fixtures/shop/shop-credentials.cjs';
+import suitePreflight from './suite-preflight.cjs';
 
 const require = createRequire(import.meta.url);
 const { paths } = project.defaults.reporting;
@@ -91,16 +91,10 @@ function runNode(file, args, env, capture = false) {
 }
 
 function stageEnvironment(stage) {
-  const full = stage === 'all' || stage === 'regression';
-  const env = {
+  return {
     ...process.env, ...safeCliEnvironment, ENV: environment, SELECTED_SUITE: stage,
     QA_TEST_SUITE: stage, QA_CORTEX_GATE_RUN: runId, QA_CORTEX_GATE_STAGE: stage,
   };
-  // Unused credentials stay out of each stage child process.
-  const { fields } = shop.readShopCredentials(env);
-  if (stage === 'smoke') env[fields.username.name] = env[fields.password.name] = '';
-  if (!full) env[fields.registrationEmail.name] = env[fields.registrationPassword.name] = '';
-  return env;
 }
 
 function block(stage, reason) {
@@ -118,7 +112,9 @@ try {
   for (const stage of summary.stages) {
     if (interrupted) break;
     try {
-      const result = await runNode(launcher, [stage.suite, '--list', '--reporter=json', '--pass-with-no-tests'], stageEnvironment(stage.suite), true);
+      const env = stageEnvironment(stage.suite);
+      suitePreflight.loadSuitePreflight()?.clearUnusedCredentials(stage.suite, env);
+      const result = await runNode(launcher, [stage.suite, '--list', '--reporter=json', '--pass-with-no-tests'], env, true);
       if (result.code !== 0) throw new Error('Discovery failed.');
       const report = JSON.parse(result.stdout);
       const instances = readTestInstances(report);
@@ -152,19 +148,21 @@ try {
       else {
         project.assertArtifactPath(stagePath);
         mkdirSync(stagePath);
-        const registration = publicRegistrationInputs(env);
-        if (registration) {
-          env.QA_REGISTRATION_EMAIL = registration.email;
-          env.QA_REGISTRATION_PASSWORD = registration.password;
-        }
         try {
-          shop.validateShopSuiteCredentials(stage.suite, env);
+          const preflight = suitePreflight.loadSuitePreflight();
+          preflight?.clearUnusedCredentials(stage.suite, env);
+          await preparePublicSuiteInputs(stage.suite, env);
+          preflight?.validate(stage.suite, env);
         } catch {
           console.error(`Credential validation failed for ${stage.suite}.`);
           block(stage, 'credential-error');
         }
         if (stage.status === 'running') {
-          decisions.set(stage.suite, { approved: demoCredentialsApproved(env) });
+          try {
+            decisions.set(stage.suite, { approved: demoCredentialsApproved(env) });
+          } catch {
+            throw new Error('Public credential approval failed.');
+          }
           const result = await runNode(launcher, [stage.suite], env);
           stage.exitCode = result.code;
           try {

@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import project from '../configuration/project.cjs';
+import preflight from '../configuration/suite-preflight.cjs';
 import { publicationPolicy } from './publication-policy.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -29,9 +30,14 @@ function isAllureReportData(name) {
   return name.startsWith(prefix) ? allurePdf.test(name.slice(prefix.length)) : allureCase.test(name) || allureData.test(name);
 }
 
-export function publicRegistrationInputs(env) {
+export function publicSuiteInputs(suite, env) {
   if (!project.isHostedPublication(env) || env.PRIVATE_DIAGNOSTICS === 'true') return null;
-  return publicationPolicy?.publicRegistrationInputs(env) ?? null;
+  return publicationPolicy?.publicSuiteInputs?.(suite, { ...env }) ?? null;
+}
+
+export async function preparePublicSuiteInputs(suite, env) {
+  const inputs = await publicSuiteInputs(suite, env);
+  if (inputs !== null) preflight.applyCredentialInputs(env, inputs);
 }
 
 export function demoCredentialsApproved(env) {
@@ -120,13 +126,13 @@ export function scanJson(value, onObject = () => {}) {
 }
 
 // Public PDFs must match the reviewed uncompressed document profile and drawing operators.
-function validateInvoice(bytes) {
+function validateReviewedPdf(bytes, profile) {
   const pdf = bytes.toString('latin1');
   const staticPdf = pdf.replace(/^\/OpenAction \[\d+ 0 R \/FitH null\]\r?$/gm, '');
   check(!/\/(?:JavaScript|JS|OpenAction|AA|Launch|RichMedia|EmbeddedFile|Filespec|URI|SubmitForm|ImportData|XFA)\b/.test(staticPdf),
     'Active content is not permitted in public PDF attachments.');
   const match = /^(.*?\bstream\n)([\s\S]+?)(\nendstream[\s\S]+)$/s.exec(pdf);
-  check(match && /^%PDF-1\.3\n/.test(pdf), 'Unrecognized demo invoice document.');
+  check(match && /^%PDF-1\.3\n/.test(pdf), 'Unrecognized reviewed PDF document.');
   const [, prefix, stream, suffix] = match;
   const structural = (prefix + '{stream}' + suffix)
     .replace(/\/Length \d+/g, '/Length {n}')
@@ -134,22 +140,22 @@ function validateInvoice(bytes) {
     .replace(/\/ID \[ <[A-F0-9]{32}> <[A-F0-9]{32}> \]/gi, '/ID {id}')
     .replace(/^\d{10}( \d{5} [fn] )$/gm, '{offset}$1')
     .replace(/startxref\n\d+/g, 'startxref\n{offset}');
-  check(sha(Buffer.from(structural, 'latin1')) === publicationPolicy.invoiceFingerprint,
-    'Unrecognized demo invoice structure or metadata.');
-  check(Number(/\/Length (\d+)/.exec(prefix)?.[1]) === stream.length, 'Invalid demo invoice stream length.');
+  check(sha(Buffer.from(structural, 'latin1')) === profile.fingerprint,
+    'Unrecognized reviewed PDF structure or metadata.');
+  check(Number(/\/Length (\d+)/.exec(prefix)?.[1]) === stream.length, 'Invalid reviewed PDF stream length.');
 
   const text = [];
   for (const line of stream.split('\n')) {
     const literal = /^\((.*)\) Tj$/.exec(line);
     if (literal) text.push(literal[1]);
     else check(!line || /^(?:(?:-?\d+(?:\.\d*)?|\.\d+|\/F[12]) )*(?:w|G|rg|re|f|BT|Tf|TL|g|Td|ET|m|l|c|h|RG|S)$/.test(line.trim()),
-      'Unsupported content in the demo invoice.');
+      'Unsupported content in the reviewed PDF.');
   }
 
-  const expected = publicationPolicy.invoiceText;
+  const expected = profile.text;
   check(text.length === expected.length && expected.every((pattern, i) =>
     typeof pattern === 'string' ? text[i] === pattern : pattern.test(text[i])),
-  'Invoice text differs from the approved demo fixture.');
+  'PDF text differs from the approved profile.');
 }
 
 const embeddedZip = /(<template id="playwrightReportBase64">data:application\/zip;base64,)([\w+/=]+)(<\/template>)/;
@@ -343,10 +349,14 @@ async function preparePlaywright(root, summary, env, expectedAttempts) {
             object.attachments[index] = { name: 'Failure context omitted', contentType: 'text/plain', body: 'Private diagnostic omitted.' };
             continue;
           }
-          check(attachment?.name === publicationPolicy.invoiceAttachmentName && attachment.contentType === 'application/pdf'
-            && !('body' in attachment) && playwrightPdf.test(attachment.path),
+          check(attachment?.contentType === 'application/pdf' && !('body' in attachment) && playwrightPdf.test(attachment.path) &&
+            (!publicationPolicy.pdfProfile || attachment.name === publicationPolicy.pdfProfile.attachmentName),
           'An unsupported Playwright attachment was detected.');
           attachments.add(attachment.path);
+          if (!publicationPolicy.pdfProfile) {
+            scanJson(attachment);
+            object.attachments[index] = { name: 'PDF attachment omitted', contentType: 'text/plain', body: 'PDF withheld.' };
+          }
         }
       }
     });
@@ -360,9 +370,10 @@ async function preparePlaywright(root, summary, env, expectedAttempts) {
       continue;
     }
     check(playwrightPdf.test(name) && attachments.has(name), 'An unsupported or unreferenced Playwright output file was detected.');
-    validateInvoice(bytes);
+    if (publicationPolicy.pdfProfile) validateReviewedPdf(bytes, publicationPolicy.pdfProfile);
   }
-  check([...attachments].every(name => files.has(name)), 'A Playwright invoice attachment is missing.');
+  check([...attachments].every(name => files.has(name)), 'A Playwright PDF attachment is missing.');
+  if (!publicationPolicy.pdfProfile) for (const name of attachments) files.delete(name);
   const publicZip = (await writePlaywrightZip(publicEntries)).toString('base64');
   files.set('index.html', html.replace(embeddedZip, (_full, open, _old, close) => open + publicZip + close));
   return files;
@@ -377,7 +388,7 @@ function prepareAllure(root, summary, expectedAttempts) {
   const cleanHtml = html.replace(/^.*<script async src="https:\/\/www\.googletagmanager\.com[\s\S]*?(?=<\/body>)/m, '');
   const exported = new Map([['index.html', cleanHtml]]);
   const attachments = new Set();
-  const invoices = new Set();
+  const pdfs = new Set();
   const runnerLabels = new Set();
   const omittedContexts = new Set();
   const verifiedAttempts = new Map();
@@ -403,8 +414,9 @@ function prepareAllure(root, summary, expectedAttempts) {
     } else {
       check(isAllureReportData(name), 'An unsupported Allure report file was detected.');
       if (name.endsWith('.pdf')) {
-        validateInvoice(bytes);
-        invoices.add(name.slice('data/attachments/'.length));
+        pdfs.add(name.slice('data/attachments/'.length));
+        if (!publicationPolicy.pdfProfile) continue;
+        validateReviewedPdf(bytes, publicationPolicy.pdfProfile);
       } else if (name.endsWith('.json')) {
         const data = JSON.parse(bytes.toString('utf8'));
         if (name.startsWith('data/test-cases/')) {
@@ -448,10 +460,11 @@ function prepareAllure(root, summary, expectedAttempts) {
                 omittedContexts.add(path);
                 return false;
               }
-              check(attachment?.name === publicationPolicy.invoiceAttachmentName && attachment.type === 'application/pdf'
-                && allurePdf.test(attachment.source), 'An unsupported Allure attachment was detected.');
+              check(attachment?.type === 'application/pdf' && allurePdf.test(attachment.source) &&
+                (!publicationPolicy.pdfProfile || attachment.name === publicationPolicy.pdfProfile.attachmentName), 'An unsupported Allure attachment was detected.');
               attachments.add(attachment.source);
-              return true;
+              if (!publicationPolicy.pdfProfile) scanJson(attachment);
+              return Boolean(publicationPolicy.pdfProfile);
             });
           }
         });
@@ -466,8 +479,8 @@ function prepareAllure(root, summary, expectedAttempts) {
   assertSameAttempts(expectedAttempts, verifiedAttempts);
   check(Object.entries(primaryCounts).every(([status, count]) => (statistic[status] ?? 0) === count),
     'Allure outcome counts do not match its primary cases.');
-  check(attachments.size === invoices.size && [...attachments].every(name => invoices.has(name)),
-    'Allure invoice attachments are missing or unreferenced.');
+  check(attachments.size === pdfs.size && [...attachments].every(name => pdfs.has(name)),
+    'Allure PDF attachments are missing or unreferenced.');
   for (const [name, contents] of exported) {
     if (!/\.(?:json|csv)$/.test(name)) continue;
     const material = contents.toString();
@@ -480,11 +493,20 @@ function prepareAllure(root, summary, expectedAttempts) {
 
 export async function preparePublicReports(reportRoot, summary, env, report, diagnostic = () => {}) {
   const exports = new Map();
-  if (!publicationPolicy || env.PUBLIC_DEMO_APPROVED !== 'true' || (summary.dataStatus !== 'complete' && !summary.reportIntegrity)) {
-    const reason = !publicationPolicy ? 'No approved application publication policy is configured.' : env.PUBLIC_DEMO_APPROVED !== 'true' ? 'Synthetic inputs were not approved.' : 'Execution evidence could not be reconciled.';
+  const authorized = publicationPolicy && project.isHostedPublication(env) && env.PRIVATE_DIAGNOSTICS !== 'true';
+  if (!authorized || env.PUBLIC_DEMO_APPROVED !== 'true' || (summary.dataStatus !== 'complete' && !summary.reportIntegrity)) {
+    const reason = !authorized ? 'No approved application publication policy for this run.' : env.PUBLIC_DEMO_APPROVED !== 'true' ? 'Application inputs were not approved.' : 'Execution evidence could not be reconciled.';
     for (const name of ['playwright', 'allure']) diagnostic(name, 'blocked-policy', reason);
     console.warn('Full public reports require reconcilable execution evidence and approved synthetic inputs.');
     return exports;
+  }
+  if (publicationPolicy.pdfProfile) {
+    try {
+      scanText(project.settings.reporting?.publicPdfLabel ?? '');
+    } catch {
+      for (const name of ['playwright', 'allure']) diagnostic(name, 'blocked-policy', 'The configured PDF label failed security validation.');
+      return exports;
+    }
   }
 
   let expectedAttempts;

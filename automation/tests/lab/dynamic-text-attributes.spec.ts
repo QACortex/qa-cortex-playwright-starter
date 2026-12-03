@@ -1,15 +1,13 @@
-import { expect, test } from '@playwright/test';
-import { LabHomePage } from '../../pages/lab/lab-home.page';
+import { expect, test } from '../../fixtures/lab/lab.fixture';
 import { DynamicTextAttributesPage } from '../../pages/lab/dynamic-text-attributes.page';
 
-test('TC-09 – Handling Dynamic Text', { tag: '@regression' }, async ({ page }) => {
-  const lab = new LabHomePage(page);
+test('TC-09 – Handling Dynamic Text', { tag: '@regression' }, async ({ page, labHomePage }) => {
   const shipment = new DynamicTextAttributesPage(page);
 
   await test.step('Open the Lab and select Dynamic Text & Attributes', async () => {
-    await lab.open();
-    await expect(lab.heading).toBeVisible();
-    await lab.sideNavigation.selectMenuItem('Dynamic Elements & Waits', 'Dynamic Text & Attributes');
+    await labHomePage.open();
+    await expect(labHomePage.heading).toBeVisible();
+    await labHomePage.sideNavigation.selectMenuItem('Dynamic Elements & Waits', 'Dynamic Text & Attributes');
     await expect(page).toHaveURL(url => url.hash === '#/dynamic-elements-waits/dynamic-text-attributes');
     await expect(shipment.heading).toBeVisible();
   });

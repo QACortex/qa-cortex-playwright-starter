@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { syntheticProject } from '../security/validation-fixture.mjs';
 
-const fixture = syntheticProject();
+const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs' });
+writeFileSync(join(fixture.root, 'automation/preflight.cjs'), `
+exports.validate = (suite, env) => {
+  if (suite === 'regression' && !env.UAT_ACCOUNT_TOKEN) throw new Error('Missing token');
+};`);
 const checkout = new URL('../../', import.meta.url);
 const scripts = JSON.parse(readFileSync(new URL('package.json', checkout), 'utf8')).scripts;
 for (const file of ['package.json', 'playwright.config.ts']) {
@@ -13,13 +17,13 @@ for (const file of ['package.json', 'playwright.config.ts']) {
 }
 const specs = join(fixture.root, 'automation', 'tests');
 mkdirSync(specs);
-writeFileSync(join(specs, 'lab.spec.ts'), `
+writeFileSync(join(specs, 'first.spec.ts'), `
 import { test } from '@playwright/test';
-test('TC-01 synthetic Lab', { tag: ['@smoke', '@regression'] }, () => {});
+test('TC-01 synthetic first case', { tag: ['@smoke', '@regression'] }, () => {});
 `);
-writeFileSync(join(specs, 'shop.spec.ts'), `
+writeFileSync(join(specs, 'second.spec.ts'), `
 import { test } from '@playwright/test';
-test('TC-02 synthetic Shop', { tag: ['@sanity', '@regression'] }, () => {});
+test('TC-02 synthetic second case', { tag: ['@sanity', '@regression'] }, () => {});
 `);
 writeFileSync(join(fixture.root, 'probe.cjs'), `module.exports = class {
   onBegin(config, suite) {
@@ -30,7 +34,7 @@ writeFileSync(join(fixture.root, 'probe.cjs'), `module.exports = class {
   }
 };`);
 
-const env = { ...process.env, CI: '', ENV: 'uat', UAT_USERNAME: '', UAT_PASSWORD: '', UAT_REGISTRATION_EMAIL: '', UAT_REGISTRATION_PASSWORD: '' };
+const env = { ...process.env, CI: '', ENV: 'uat', UAT_ACCOUNT_TOKEN: '' };
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: fixture.root, env, encoding: 'utf8', timeout: 45_000, ...options });
   if (result.error) throw result.error;
@@ -81,7 +85,7 @@ test('suite defaults and native CLI overrides resolve through Playwright', () =>
 
 test('native filters intersect suite membership and preserve test exit codes', () => {
   const defaults = ['--list', '--reporter=list'];
-  const bounded = suite('smoke', 'shop.spec.ts', ...defaults, '--grep', 'TC-02', '--pass-with-no-tests');
+  const bounded = suite('smoke', 'second.spec.ts', ...defaults, '--grep', 'TC-02', '--pass-with-no-tests');
   assert.equal(bounded.status, 0, bounded.output);
   assert.match(bounded.output, /Total: 0 tests/);
   const excluded = suite('sanity', ...defaults, '-G', 'TC-02', '--pass-with-no-tests');
@@ -90,10 +94,10 @@ test('native filters intersect suite membership and preserve test exit codes', (
   const empty = suite('smoke', '--grep=TC-02', '--reporter=list');
   assert.equal(empty.status, 1, empty.output);
   assert.match(empty.output, /No tests found/);
-  const selected = suite('regression', 'lab.spec.ts', '--project=firefox', '--grep=TC-01', '--reporter=list');
+  const selected = suite('regression', 'first.spec.ts', '--project=firefox', '--grep=TC-01', '--reporter=list');
   // Discovery-only filters do not change the credential requirements of a named suite.
   assert.equal(selected.status, 1, selected.output);
-  assert.match(selected.output, /UAT_USERNAME, UAT_PASSWORD, UAT_REGISTRATION_EMAIL, UAT_REGISTRATION_PASSWORD/);
+  assert.match(selected.output, /Credential validation failed for regression/);
   const passing = suite('smoke', '--project=firefox', '--grep=TC-01', '--reporter=list');
   assert.equal(passing.status, 0, passing.output);
   assert.match(passing.output, /1 passed/);

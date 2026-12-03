@@ -6,15 +6,22 @@ async function loadPublicationPolicy() {
   if (!path) return null;
   try {
     const { default: policy } = await import(pathToFileURL(path).href);
-    const callbacks = ['publicRegistrationInputs', 'demoCredentialsApproved', 'isPublicFillApproved',
-      'publicRuntimeRecord', 'isPublicRuntimeExport', 'runtimeLabel',
+    const callbacks = ['demoCredentialsApproved', 'isPublicFillApproved',
+      'publicRuntimeRecord', 'isPublicRuntimeExport',
       'isApprovedPhone', 'hasDemoCredential'];
+    const pdf = policy?.pdfProfile;
+    const diagnostics = policy?.diagnostics;
     if (!policy || !callbacks.every(key => typeof policy[key] === 'function') ||
-        typeof policy.invoiceAttachmentName !== 'string' || !policy.invoiceAttachmentName.trim() ||
-        !/^[a-f0-9]{64}$/.test(policy.invoiceFingerprint ?? '') || !Array.isArray(policy.invoiceText) ||
-        !policy.invoiceText.length || !policy.invoiceText.every(value => typeof value === 'string' || value instanceof RegExp) ||
-        !(policy.diagnostics instanceof Map) || !(policy.approvedHosts instanceof Set) ||
-        !(policy.approvedEmails instanceof Set) || !(policy.privateInvoiceName instanceof RegExp)) return null;
+        (policy.publicSuiteInputs !== undefined && typeof policy.publicSuiteInputs !== 'function') ||
+        (pdf !== undefined && (!pdf || typeof pdf.attachmentName !== 'string' || !pdf.attachmentName.trim() ||
+          typeof pdf.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(pdf.fingerprint) ||
+          !Array.isArray(pdf.text) || !pdf.text.length || !pdf.text.every(value => typeof value === 'string' ||
+            (value instanceof RegExp && !value.global && !value.sticky)))) ||
+        (diagnostics !== undefined && (!(diagnostics instanceof Map) || [...diagnostics].some(([title, identity]) =>
+          typeof title !== 'string' || !title.trim() || typeof identity?.file !== 'string' ||
+          !/^(?:[\w-]+\/)*[\w.-]+\.(?:spec|test)\.[cm]?[jt]s$/.test(identity.file) ||
+          typeof identity.id !== 'string' || !/^[A-Za-z0-9_-]{1,30}$/.test(identity.id)))) ||
+        !(policy.approvedHosts instanceof Set) || !(policy.approvedEmails instanceof Set)) return null;
     return policy;
   } catch {
     return null;

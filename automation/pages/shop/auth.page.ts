@@ -53,15 +53,6 @@ export class AuthPage {
     await this.signInButton.click();
   }
 
-  // Business flow methods
-  async signIn(email: string, password: string, rememberMe: boolean): Promise<void> {
-    await this.verifySignInTabIsSelected();
-    await this.enterEmail(email);
-    await this.enterPassword(password);
-    await this.setRememberMe(rememberMe);
-    await this.clickSignIn();
-  }
-
   // Verification methods
   async verifyPageLoaded(): Promise<void> {
     await expect(this.page).toHaveURL(/\/shop\/index\.html$/);

@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after } from 'node:test';
@@ -17,9 +17,6 @@ export function syntheticProject(overrides = {}) {
   });
   mkdirSync(join(root, 'config'));
   mkdirSync(join(root, 'automation'));
-  const shop = 'automation/fixtures/shop';
-  mkdirSync(join(root, shop), { recursive: true });
-  copyFileSync(join(checkout, shop, 'shop-credentials.cjs'), join(root, shop, 'shop-credentials.cjs'));
   // Resolve the installed reporter dependencies without copying application files.
   symlinkSync(resolve(checkout, 'node_modules'), join(root, 'node_modules'), 'junction');
   writeFileSync(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({
@@ -27,24 +24,25 @@ export function syntheticProject(overrides = {}) {
     name: 'Synthetic Project', brand: 'Synthetic', brandMark: 'SP',
     description: 'Synthetic execution results', titleLines: ['Synthetic', 'Project'],
     homeUrl: 'https://example.invalid/', repository, previewPath: '/synthetic-project/', links: [],
+    environments: {
+      qa: { baseURL: 'https://qa.example.invalid/' },
+      uat: { baseURL: 'https://uat.example.invalid/' },
+    },
+    suitePreflight: undefined,
+    reporting: undefined,
     publication: { policy: 'automation/synthetic-policy.mjs', repository, environment: 'qa' },
     ...overrides,
   }));
-  writeFileSync(join(root, 'automation/synthetic-policy.mjs'), `export default {
-    publicRegistrationInputs: () => ({ email: 'runner@example.invalid', password: 'disposable-synthetic' }),
+  writeFileSync(join(root, 'automation/synthetic-policy.mjs'), `const policy = {
+    publicSuiteInputs: () => ({ QA_PUBLIC_TOKEN: 'fixture-public-token' }),
     demoCredentialsApproved: () => false,
     isPublicFillApproved: () => false,
     publicRuntimeRecord: record => record.data.resourceId === 'record-100' ? record : null,
     isPublicRuntimeExport: () => false,
-    runtimeLabel: () => 'Runtime JSON',
     isApprovedPhone: () => false,
     hasDemoCredential: () => false,
-    invoiceAttachmentName: 'Synthetic PDF',
-    invoiceFingerprint: 'a'.repeat(64),
-    invoiceText: ['Synthetic PDF'],
     approvedHosts: new Set(),
     approvedEmails: new Set(),
-    privateInvoiceName: /^synthetic[.]pdf$/,
     diagnostics: new Map([
       ['Record lifecycle', { file: 'records/lifecycle.spec.ts', id: 'CASE-1' }],
       ['Create record', { file: 'records/create.spec.ts', id: 'CASE-2' }],
@@ -52,7 +50,8 @@ export function syntheticProject(overrides = {}) {
       ['Read record', { file: 'records/read.spec.ts', id: 'CASE-4' }],
       ['Delete record', { file: 'records/delete.spec.ts', id: 'CASE-5' }],
     ]),
-  };`);
+  };
+  export default policy;`);
   return {
     root,
     load: path => import(pathToFileURL(join(root, 'framework', path)).href),

@@ -1,8 +1,9 @@
 import { devices, type ReporterDescription } from '@playwright/test';
 import { dirname } from 'node:path';
 import project from './project.cjs';
+import { loadSuitePreflight } from './suite-preflight.cjs';
 
-export function resolvePlaywrightSettings(validateSuiteCredentials: (suite?: string) => void) {
+export function resolvePlaywrightSettings() {
   project.loadLocalEnvironment();
 
   const { execution, browser, evidence, name } = project.settings;
@@ -22,7 +23,8 @@ export function resolvePlaywrightSettings(validateSuiteCredentials: (suite?: str
     : undefined;
   const options = process.argv.slice(2);
   const separator = options.indexOf('--');
-  if (!(separator === -1 ? options : options.slice(0, separator)).includes('--list')) validateSuiteCredentials(suite);
+  const preflight = loadSuitePreflight();
+  if (!(separator === -1 ? options : options.slice(0, separator)).includes('--list')) preflight?.validate(suite);
 
   const reporter: ReporterDescription[] = [
     ['list'],

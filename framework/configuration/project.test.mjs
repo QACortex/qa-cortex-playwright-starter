@@ -15,7 +15,7 @@ test('aggregates invalid settings and omits secret values and unknown keys', asy
     brandMark: null,
     repository: 'invalid repository',
     links: [{ label: '', url: 'http://example.invalid/', [secret]: true }],
-    environments: { qa: { baseURL: `https://user:${secret}@example.invalid/`, labUrl: 'ftp://example.invalid/' } },
+    environments: { qa: { baseURL: `https://user:${secret}@example.invalid/`, extra: true, targets: { [secret + '!']: 'ftp://example.invalid/' } } },
     defaultEnvironment: 'uat',
     publication: { repository: null, environment: 'uat', policy: 'automation/missing.mjs' },
     execution: {
@@ -32,7 +32,7 @@ test('aggregates invalid settings and omits secret values and unknown keys', asy
     assert.match(error.message, /^Invalid configuration in config\/project\.config\.ts:/);
     for (const path of [
       'name:', 'brandMark:', 'repository:', 'links[0]:', 'links[0].label:', 'links[0].url:',
-      'environments[profile #1]:', 'environments[profile #1].baseURL:', 'environments[profile #1].labBaseURL:',
+      'environments[profile #1]:', 'environments[profile #1].baseURL:', 'environments[profile #1].targets[target #1] name:', 'environments[profile #1].targets[target #1]:',
       'defaultEnvironment:', 'publication.repository:', 'publication.environment:', 'publication.policy:',
       'execution.browsers[1]:', 'execution.workers:', 'execution.timeout:', 'execution.assertionTimeout:',
       'execution.ciRetries:', 'execution.suites.smoke.browsers:', 'execution.suites.smoke.workers:',
@@ -135,5 +135,5 @@ test('passes consumer Playwright options through to a resolved browser project',
   const resolved = JSON.parse(line.slice('PROBE '.length));
   assert.equal(resolved.fullyParallel, false);
   for (const [key, value] of Object.entries({ ...browser, ...evidence })) assert.equal(resolved.use[key], value, key);
-  assert.equal(resolved.use.baseURL, project.settings.environments.uat.baseURL);
+  assert.equal(resolved.use.baseURL, 'https://uat.example.invalid/');
 });

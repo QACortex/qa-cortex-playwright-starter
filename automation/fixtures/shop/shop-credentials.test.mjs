@@ -4,11 +4,12 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import shop from '../../automation/fixtures/shop/shop-credentials.cjs';
-import project from './project.cjs';
-import { syntheticProject } from '../security/validation-fixture.mjs';
+import shop from './shop-credentials.cjs';
+import project from '../../../framework/configuration/project.cjs';
+import { syntheticProject } from '../../../framework/security/validation-fixture.mjs';
 
 const { requireShopCredentials, validateShopSuiteCredentials } = shop;
+const shopModule = 'automation/fixtures/shop/shop-credentials.cjs';
 const qa = { QA_USERNAME: 'qa-user@example.invalid', QA_PASSWORD: 'synthetic-qa-password' };
 const uat = {
   ENV: 'uat', UAT_USERNAME: 'uat-user@example.invalid', UAT_PASSWORD: 'synthetic-uat-password',
@@ -31,6 +32,8 @@ test('custom profiles get distinct shell-safe prefixes', async () => {
   const fixture = syntheticProject({
     environments: { ...project.settings.environments, 'team-preview': targets, team_preview: targets, 'qa-registration': targets },
   });
+  mkdirSync(dirname(join(fixture.root, shopModule)), { recursive: true });
+  copyFileSync(new URL('./shop-credentials.cjs', import.meta.url), join(fixture.root, shopModule));
   const { default: configured } = await fixture.load('../automation/fixtures/shop/shop-credentials.cjs');
   for (const [ENV, prefix] of [
     ['team-preview', 'TEAM_HPREVIEW'], ['team_preview', 'TEAM_UPREVIEW'], ['qa-registration', 'QA_HREGISTRATION'],
@@ -69,10 +72,10 @@ test('validates only required keys and reports missing or duplicate accounts wit
 });
 
 test('Playwright honours shell precedence and checks only the selected Shop fixture', () => {
-  const fixture = syntheticProject();
-  const checkout = new URL('../../', import.meta.url);
+  const fixture = syntheticProject({ suitePreflight: shopModule });
+  const checkout = new URL('../../../', import.meta.url);
   const files = [
-    'playwright.config.ts', 'automation/fixtures/shop/shop.fixture.ts',
+    'playwright.config.ts', 'automation/fixtures/shop/shop.fixture.ts', shopModule,
     'automation/pages/shop/auth.page.ts', 'automation/pages/shop/shop-url.ts',
   ];
   for (const file of files) {

@@ -1,17 +1,15 @@
-import { expect, test } from '@playwright/test';
-import { LabHomePage } from '../../pages/lab/lab-home.page';
+import { expect, test } from '../../fixtures/lab/lab.fixture';
 import { DynamicWebTablesPage } from '../../pages/lab/dynamic-web-tables.page';
 import data from '../../test-data/lab/appointment.json';
 
-test('TC-07 – Handling Dynamic Web Tables', { tag: '@regression' }, async ({ page }) => {
-  const lab = new LabHomePage(page);
+test('TC-07 – Handling Dynamic Web Tables', { tag: '@regression' }, async ({ page, labHomePage }) => {
   const table = new DynamicWebTablesPage(page);
   const id = data.appointmentId;
 
   await test.step('Open the Lab and select Dynamic Web Tables', async () => {
-    await lab.open();
-    await expect(lab.heading).toBeVisible();
-    await lab.sideNavigation.selectMenuItem('Web Tables & Data', 'Dynamic Web Tables');
+    await labHomePage.open();
+    await expect(labHomePage.heading).toBeVisible();
+    await labHomePage.sideNavigation.selectMenuItem('Web Tables & Data', 'Dynamic Web Tables');
     await expect(page).toHaveURL(url => url.hash === '#/web-tables-data/dynamic-web-tables');
     await expect(table.heading).toBeVisible();
     await expect(table.appointments).toBeVisible();

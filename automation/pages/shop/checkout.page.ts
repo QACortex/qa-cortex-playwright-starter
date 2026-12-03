@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { formatShopPrice } from '../../utilities/shop/shop-price';
 
 export class CheckoutPage {
   private readonly page: Page;
@@ -174,7 +175,7 @@ export class CheckoutPage {
   }
 
   async verifyProductPrice(productName: string, expectedPence: number): Promise<void> {
-    await expect(this.getOrderSummaryProduct(productName).locator(':scope > strong')).toHaveText(this.formatPrice(expectedPence));
+    await expect(this.getOrderSummaryProduct(productName).locator(':scope > strong')).toHaveText(formatShopPrice(expectedPence));
   }
 
   async verifyTotalItems(expectedCount: number): Promise<void> {
@@ -182,7 +183,7 @@ export class CheckoutPage {
   }
 
   async verifyOrderSubtotal(expectedPence: number): Promise<void> {
-    await expect(this.orderSubtotal).toHaveText(this.formatPrice(expectedPence));
+    await expect(this.orderSubtotal).toHaveText(formatShopPrice(expectedPence));
   }
 
   async verifyCouponApplied(couponCode: string): Promise<void> {
@@ -190,25 +191,20 @@ export class CheckoutPage {
   }
 
   async verifyDiscount(expectedPence: number): Promise<void> {
-    await expect(this.discount).toHaveText(this.formatPrice(0 - expectedPence));
+    await expect(this.discount).toHaveText(formatShopPrice(0 - expectedPence));
   }
 
   async verifyDeliveryCharge(expectedPence: number): Promise<void> {
     // Standard shows a Free prefix, while Express shows only its amount.
-    const expectedAmount = this.formatPrice(expectedPence);
+    const expectedAmount = formatShopPrice(expectedPence);
     await expect(this.deliveryCharge).toHaveText(expectedPence === 0 ? `Free · ${expectedAmount}` : expectedAmount);
   }
 
   async verifyGrandTotal(expectedPence: number): Promise<void> {
-    await expect(this.grandTotal).toHaveText(this.formatPrice(expectedPence));
+    await expect(this.grandTotal).toHaveText(formatShopPrice(expectedPence));
   }
 
   async verifyTermsAndConditionsIsChecked(): Promise<void> {
     await expect(this.termsAndConditions).toBeChecked();
-  }
-
-  private formatPrice(pence: number): string {
-    // Keep the expected amount in integer pence until formatting it for the UI.
-    return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100);
   }
 }
