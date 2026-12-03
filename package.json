@@ -11,6 +11,7 @@
     "doctor": "node framework/utilities/doctor.mjs",
     "framework:version": "node framework/utilities/version.mjs",
     "framework:upgrade:preview": "node framework/utilities/upgrade-preview.mjs",
+    "generate": "node framework/utilities/generate.mjs",
     "test": "node framework/configuration/test-suite.cjs all",
     "gate:quick": "node framework/configuration/quality-gate.mjs quick",
     "gate:release": "node framework/configuration/quality-gate.mjs release",

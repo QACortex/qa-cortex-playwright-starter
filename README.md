@@ -75,6 +75,8 @@ Run `npm run framework:version` to see the installed framework version and check
 
 Run `npm run framework:upgrade:preview -- --source=<local-release-directory>` to compare a candidate release before making manual changes. [Upgrade preview](docs/upgrade-preview.md)
 
+Run `npm run generate -- --type=page --app=banking --name=login --dry-run` to preview an automation scaffold. [Code scaffolding](docs/code-generation.md)
+
 For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and the `UAT_` keys. The shell takes precedence over the file. [Environment and credential setup](docs/test-data-management.md)
 
 ## Test Execution
