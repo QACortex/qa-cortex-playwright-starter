@@ -7,7 +7,7 @@ import version from './version-metadata.cjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 const { loadFrameworkVersion, isFrameworkVersion, safeProjectName } = version;
-export const { isSchemaVersion, resolveConfigurationSchema, recordedFrameworkVersion } = version;
+export const { isSchemaVersion, resolveConfigurationSchema, recordedFrameworkVersion, validateFrameworkVersion } = version;
 export { loadFrameworkVersion, isFrameworkVersion, safeProjectName };
 
 function consumerConfiguration() {

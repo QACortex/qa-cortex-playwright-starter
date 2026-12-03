@@ -28,6 +28,10 @@ function loadFrameworkVersion(file = manifestURL) {
   } catch {
     throw new Error('Framework version manifest is missing or unreadable. Restore framework/version.json from the installed framework.');
   }
+  return validateFrameworkVersion(entry);
+}
+
+function validateFrameworkVersion(entry) {
   if (!entry || typeof entry.name !== 'string' || !entry.name.trim() || safeProjectName(entry.name) !== entry.name ||
       !isFrameworkVersion(entry.version) || !isSchemaVersion(entry.configurationSchemaVersion) ||
       typeof entry.repository !== 'string' || !/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(entry.repository)) {
@@ -55,4 +59,5 @@ function recordedFrameworkVersion(metadata) {
   return { frameworkVersion: metadata.frameworkVersion, configurationSchemaVersion: metadata.configurationSchemaVersion };
 }
 
-module.exports = { loadFrameworkVersion, isFrameworkVersion, isSchemaVersion, resolveConfigurationSchema, recordedFrameworkVersion, safeProjectName };
+module.exports = { loadFrameworkVersion, validateFrameworkVersion, isFrameworkVersion, isSchemaVersion,
+  resolveConfigurationSchema, recordedFrameworkVersion, safeProjectName };

@@ -73,6 +73,8 @@ Run `npm run doctor` to diagnose Node.js, dependencies, configuration, browser i
 
 Run `npm run framework:version` to see the installed framework version and check configuration schema compatibility. Your project's package version is independent. [Version management](docs/version-management.md)
 
+Run `npm run framework:upgrade:preview -- --source=<local-release-directory>` to compare a candidate release before making manual changes. [Upgrade preview](docs/upgrade-preview.md)
+
 For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and the `UAT_` keys. The shell takes precedence over the file. [Environment and credential setup](docs/test-data-management.md)
 
 ## Test Execution
