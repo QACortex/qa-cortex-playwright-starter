@@ -18,7 +18,8 @@ export function resolvePlaywrightSettings() {
   const suite = process.env.QA_TEST_SUITE;
   const gate = project.gateStage();
   if (gate && (gate.stage !== suite || application)) throw new Error('Quality gate stages require the selected suite and all applications.');
-  const output = (path: string) => gate ? project.executionArtifactPath(path) : `artifacts/${path}`;
+  const output = (path: string) => gate || process.env.QA_CORTEX_RUN_ID
+    ? project.executionArtifactPath(path) : `artifacts/${path}`;
   const suiteSettings = suite && Object.hasOwn(execution.suites, suite)
     ? execution.suites[suite as keyof typeof execution.suites]
     : undefined;

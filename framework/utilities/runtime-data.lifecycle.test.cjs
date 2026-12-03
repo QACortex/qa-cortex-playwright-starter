@@ -16,6 +16,7 @@ async function fixture(t) {
   await mkdir(join(root, 'specs'));
   const files = [
     'framework/configuration/project.cjs', 'framework/configuration/defaults.ts',
+    'framework/configuration/independent-run.cjs',
     'framework/reporting/runtime-data.setup.ts', 'framework/reporting/runtime-data.reporter.ts',
     'framework/utilities/data-export.mts', 'framework/utilities/version-metadata.cjs', 'framework/version.json',
   ];

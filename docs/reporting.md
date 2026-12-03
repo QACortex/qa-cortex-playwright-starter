@@ -99,6 +99,24 @@ QA Cortex Shop is a public automation practice application that uses demo accoun
 
 The [Pages dashboard](github-pages.md) publishes a separate summary containing approved fields such as browser, outcome, counts, and duration. Validated demo copies of the interactive Playwright and Allure reports can accompany the summary. The originals, raw JUnit and JSON, logs, traces, screenshots, videos, and unapproved attachments belong in restricted storage. Approved simulator invoices can appear inside the reviewed report copies. Review the complete publishable bundle, including embedded data and linked files. GitHub Actions log masking does not sanitize generated artifacts, and signed-in users with read access to a public repository can download its Actions artifacts.
 
+## Preview isolated suite artifacts
+
+Set `QA_CORTEX_ISOLATE_RUN=1` in the shell before running a suite command to try independent run isolation. For example, in PowerShell:
+
+```powershell
+$env:QA_CORTEX_ISOLATE_RUN = '1'
+npm run test:smoke
+Remove-Item Env:QA_CORTEX_ISOLATE_RUN
+```
+
+In Bash or Zsh, use `QA_CORTEX_ISOLATE_RUN=1 npm run test:smoke`. Use an environment configured for your project.
+
+The command prints a run ID. Find its summary, native reports, evidence and any finalized runtime exports in `artifacts/runs/<run-id>/`. Report and evidence folders appear as their producers write them. `artifacts/runs/latest.json` points to the latest completed isolated run, including a run that completed with test failures. Interrupted executions and discovery do not advance it.
+
+During this preview, the existing report, dashboard, rerun and cleanup commands still target the legacy paths. To inspect an isolated Playwright report, use `npx playwright show-report artifacts/runs/<run-id>/reports/playwright` with the printed ID. Run `test:fresh` with isolation unset if you want its usual legacy cleanup. Use the preview with ordinary suite executions and their default output and reporters. UI mode, artifact overrides and failed-test reruns are outside the preview.
+
+If an abrupt shutdown leaves a run marked as running or leaves `artifacts/runs/.latest-lock` behind, check that all isolated suite processes have stopped before removing the empty lock directory. Keep the run directory if you need its partial evidence.
+
 ## Verified execution and failure artifacts
 
 The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. Playwright HTML and Allure showed all nine named stages and an invoice attachment for each browser. The generated JUnit and JSON reports each recorded three passing tests, and Allure HTML generation completed with Java 21.

@@ -327,8 +327,8 @@ function isHostedPublication(env) {
     env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.ENV === settings.publication.environment;
 }
 
-function assertArtifactPath(path) {
-  checkedPath(artifactRoot, path);
+function assertArtifactPath(path, isDirectory = true) {
+  checkedPath(artifactRoot, path, isDirectory);
 }
 
 function gatePath(runId, ...parts) {
@@ -350,7 +350,19 @@ function gateStage(env = process.env) {
 
 function executionArtifactPath(...parts) {
   const gate = gateStage();
-  return gate ? gatePath(gate.run, gate.stage, ...parts) : artifactPath(...parts);
+  if (gate) return gatePath(gate.run, gate.stage, ...parts);
+  const runId = process.env.QA_CORTEX_RUN_ID;
+  return runId ? runPath(runId, ...parts) : artifactPath(...parts);
+}
+
+function runPath(runId, ...parts) {
+  const { isRunId } = require('../utilities/data-export.mts');
+  if (!isRunId(runId)) throw new Error('Invalid independent run ID.');
+  const run = artifactPath('runs', runId);
+  assertArtifactPath(run);
+  const path = resolve(run, ...parts);
+  if (path !== run && !path.startsWith(run + sep)) throw new Error('Artifact path escapes its run.');
+  return path;
 }
 
 function loadLocalEnvironment() {
@@ -381,7 +393,7 @@ function cleanExecution() {
 module.exports = {
   settings, defaults, root, repositoryUrl, frameworkVersion, configurationSchemaVersion, artifactPath, assertArtifactPath, resolveEnvironment,
   isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
-  resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution,
+  resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution, runPath,
   gatePath, gateStage, executionArtifactPath, loadLocalEnvironment,
 };
 

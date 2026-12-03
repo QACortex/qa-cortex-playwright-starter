@@ -1,17 +1,20 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import project from '../configuration/project.cjs';
-import type { FullResult, Reporter, TestCase, TestResult } from '@playwright/test/reporter';
+import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
+import { recordRunOutcome } from '../configuration/independent-run.cjs';
 import { cleanRuntimeStaging, persistRuntimeData, type RuntimeAttempt } from '../utilities/data-export.mjs';
 
 export default class RuntimeDataReporter implements Reporter {
   private readonly passedAttempts: RuntimeAttempt[] = [];
+  private browsers: string[] = [];
 
   constructor(private readonly options: { environment: string }) {}
 
-  onBegin(): void {
+  onBegin(_config: FullConfig, suite: Suite): void {
     const runId = process.env.QA_CORTEX_RUNTIME_RUN_ID;
     if (runId) process.env.QA_CORTEX_RUNTIME_REPORTER_RUN_ID = runId;
+    this.browsers = suite.suites.map(projectSuite => projectSuite.title);
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
@@ -81,6 +84,9 @@ export default class RuntimeDataReporter implements Reporter {
       }
     }
     await this.writeDiagnostics(failed ? 'failed' : finalized ? 'completed' : 'not-finalized', attempts);
+    if (!project.gateStage() && process.env.QA_CORTEX_RUN_ID === runId) {
+      recordRunOutcome(runId, failed && result.status === 'passed' ? 'failed' : result.status, this.browsers);
+    }
     if (failed) return { status: 'failed' };
   }
 }
