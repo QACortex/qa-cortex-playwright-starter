@@ -13,43 +13,43 @@ const lab = new LabHomePage(page);
 const alerts = new JavaScriptAlertsPage(page);
 ```
 
-The [user information test](../automation/tests/lab/user-information.spec.ts) imports `test` and `expect` from the [Lab fixture module](../automation/fixtures/lab/lab.fixture.ts). Its callback requests the built-in `page` and the custom `lab` and `form` objects:
+The [user information test](../automation/tests/lab/user-information.spec.ts) imports `test` and `expect` from the [Lab fixture module](../automation/fixtures/lab/lab.fixture.ts). Its callback requests the built-in `page` and two typed page objects:
 
 ```typescript
-test('TC-01 – User Information Form', { tag: ['@smoke', '@regression'] }, async ({ page, lab, form }) => {
-  // The test uses lab to navigate, page to verify the URL, and form to interact with the fields.
+test('TC-01 – User Information Form', { tag: ['@smoke', '@regression'] }, async ({ page, labHomePage, userInformationPage }) => {
+  // Use labHomePage to navigate, page to verify the URL, and userInformationPage to complete the form.
 });
 ```
 
-Both styles use the same page object classes and native assertions. The choice determines where the objects are constructed.
+Both styles use the same page object classes and native assertions. A hybrid test can request a reusable object and construct another directly. For example, [TC-06](../automation/tests/lab/frames-iframes.spec.ts) requests `labHomePage` and constructs `new FramesIframesPage(page)`.
 
 ## Define a typed fixture
 
-The [Shop fixture](../automation/fixtures/shop/shop.fixture.ts) extends the built-in test with one page object:
+This excerpt from the [Lab fixture](../automation/fixtures/lab/lab.fixture.ts) shows how to wrap the built-in `page`:
 
 ```typescript
 import { test as base } from '@playwright/test';
-import { AuthPage } from '../../pages/shop/auth.page';
+import { LabHomePage } from '../../pages/lab/lab-home.page';
 
-type ShopFixtures = {
-  authPage: AuthPage;
+type LabFixtures = {
+  labHomePage: LabHomePage;
 };
 
-export const test = base.extend<ShopFixtures>({
-  authPage: async ({ page }, use) => {
-    await use(new AuthPage(page));
+export const test = base.extend<LabFixtures>({
+  labHomePage: async ({ page }, use) => {
+    await use(new LabHomePage(page));
   },
 });
 
 export { expect } from '@playwright/test';
 ```
 
-The type describes what the test receives. The callback does setup before `await use(...)` and can clean up resources after it. These page objects need no extra teardown because Playwright closes the browser context. A test-scoped fixture runs only for tests or dependencies that request it, and each attempt gets its own value. A worker-scoped fixture lives across tests in one worker and suits resources that can safely be shared. Browser-bound page objects in this project stay test-scoped.
+The type describes what the test receives. These page-object fixtures use Playwright's default test scope and initialise only when requested by a test or another fixture. Each attempt gets its own object wrapping that attempt's built-in page. Playwright closes the native browser context. Navigation, business actions and assertions stay in the test or its flow.
 
 ## Use fixtures where they remove repeated setup
 
 Both [Shop scenarios](../automation/tests/shop/shopping-e2e.spec.ts) request `authPage` and pass it to the [shopping flow](../automation/business-flows/shop/shopping.flow.ts). TC-02 uses that same instance to open the sign-in page. TC-03 registers in its own context before passing the instance to the flow. The fixture constructs a page object and leaves navigation, sign-in, and registration in the existing scenario.
 
-The remaining shopping pages are used only in the shopping flow, so the flow constructs them. Registration has one caller, and the invoice popup uses a different page at runtime. Direct construction keeps ownership clear in both places. Other Lab tests give examples of traditional POM.
+The shopping flow constructs its own scenario pages, and the Shop spec constructs its registration page where it is used. TC-05 requests `labHomePage` for parent-page navigation and constructs `InvoicePage` from the actual popup. TC-04 remains a runnable traditional POM example.
 
 For a new application, create a module under `automation/fixtures/<app>/`, define a type for the objects it provides, and use `test.extend()` with native fixtures such as `page`. Export `test` and `expect`, then import them in the specs that need the new fixtures. Leave shared framework code unchanged. Use direct construction for one-off objects, or for objects already created by a business flow or bound to a popup.

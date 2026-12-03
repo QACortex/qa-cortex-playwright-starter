@@ -56,4 +56,4 @@ The [shopping spec](../automation/tests/shop/shopping-e2e.spec.ts) imports its [
 
 ## Fixture-based page objects
 
-The Lab user information test requests `lab` and `form` from its extended `test`. The Shop scenarios request `authPage` and pass it into the shopping flow so each scenario reuses a single authentication object. The other Lab specs still construct their page objects directly. See the [fixture guide](fixtures.md) for actual examples and fixture lifecycle details.
+TC-01 requests `labHomePage` and `userInformationPage` from its extended `test`. TC-05 through TC-09 use a hybrid style. They request `labHomePage` and construct scenario-specific page objects directly. TC-04 uses traditional POM. The Shop scenarios request `authPage` and pass it into the shopping flow so each scenario reuses a single authentication object. See the [fixture guide](fixtures.md) for examples and fixture lifecycle details.

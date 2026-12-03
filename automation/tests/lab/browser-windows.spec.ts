@@ -1,17 +1,15 @@
-import { expect, test } from '@playwright/test';
-import { LabHomePage } from '../../pages/lab/lab-home.page';
+import { expect, test } from '../../fixtures/lab/lab.fixture';
 import { BrowserWindowsPage } from '../../pages/lab/browser-windows.page';
 import { InvoicePage, isInvoiceData } from '../../pages/lab/invoice.page';
 import { readStagedRuntimeData, stageRuntimeData } from '../../../framework/utilities/data-export.mjs';
 
-test('TC-05 – Handling Multiple Windows', { tag: '@regression' }, async ({ page }, testInfo) => {
-  const lab = new LabHomePage(page);
+test('TC-05 – Handling Multiple Windows', { tag: '@regression' }, async ({ page, labHomePage }, testInfo) => {
   const windows = new BrowserWindowsPage(page);
 
   await test.step('Open the Lab and select Browser Windows & Tabs', async () => {
-    await lab.open();
-    await expect(lab.heading).toBeVisible();
-    await lab.sideNavigation.selectMenuItem('Alerts, Frames & Windows', 'Browser Windows & Tabs');
+    await labHomePage.open();
+    await expect(labHomePage.heading).toBeVisible();
+    await labHomePage.sideNavigation.selectMenuItem('Alerts, Frames & Windows', 'Browser Windows & Tabs');
     await expect(page).toHaveURL(url => url.hash === '#/alerts-frames-windows/browser-windows-tabs');
     await expect(windows.heading).toBeVisible();
   });

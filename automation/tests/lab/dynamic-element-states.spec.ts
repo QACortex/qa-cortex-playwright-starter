@@ -1,15 +1,13 @@
-import { expect, test } from '@playwright/test';
-import { LabHomePage } from '../../pages/lab/lab-home.page';
+import { expect, test } from '../../fixtures/lab/lab.fixture';
 import { DynamicElementStatesPage } from '../../pages/lab/dynamic-element-states.page';
 
-test('TC-08 – Handling Dynamic Element States', { tag: '@regression' }, async ({ page }) => {
-  const lab = new LabHomePage(page);
+test('TC-08 – Handling Dynamic Element States', { tag: '@regression' }, async ({ page, labHomePage }) => {
   const states = new DynamicElementStatesPage(page);
 
   await test.step('Open the Lab and select Dynamic Element States', async () => {
-    await lab.open();
-    await expect(lab.heading).toBeVisible();
-    await lab.sideNavigation.selectMenuItem('Dynamic Elements & Waits', 'Dynamic Element States');
+    await labHomePage.open();
+    await expect(labHomePage.heading).toBeVisible();
+    await labHomePage.sideNavigation.selectMenuItem('Dynamic Elements & Waits', 'Dynamic Element States');
     await expect(page).toHaveURL(url => url.hash === '#/dynamic-elements-waits/dynamic-element-states');
     await expect(states.heading).toBeVisible();
   });
