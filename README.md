@@ -135,7 +135,7 @@ npm run report:allure
 
 `report:allure` generates the report and opens it after generation succeeds. The separate generation and open commands remain available for CI and troubleshooting.
 
-Run `npm run reports:clean` to delete generated reports without running tests. Normal runs append Allure raw results. Fresh runs replace per-execution reports, dashboards, and failure artifacts. Historical runtime exports and legacy output are preserved. See [reporting and artifact handling](docs/reporting.md) before sharing outputs.
+`test:fresh` runs All in a new artifact directory and preserves earlier runs. Report commands use the latest completed isolated run by default. Pass `-- --run=<run-id>` to select an earlier run. `reports:clean` removes only the selected run's generated reports and evidence while retaining its summary and runtime exports. See [reporting and artifact handling](docs/reporting.md).
 
 Generate and preview the local dashboard after a fresh run.
 
@@ -154,12 +154,12 @@ Pass Playwright options and test filters after `--`.
 
 | Command | Example |
 | --- | --- |
-| Rerun failed tests from your last Chromium run | `npm run test:failed -- --project=chromium` |
+| Rerun failures from a selected isolated execution | `npm run test:failed -- --run=<run-id>` |
 | Open UI mode with the Chromium tests available to inspect and run | `npm run test:ui -- --project=chromium` |
 | Step through the Lab form test in Playwright Inspector | `npm run test:debug -- automation/tests/lab/user-information.spec.ts --project=chromium` |
 | Record interactions against a local app using this repo's test ID attribute | `npm run codegen -- --test-id-attribute=data-test http://localhost:3000` |
 
-For a failed-test rerun, use the same project selection and output directory as the preceding run. The default state file is `artifacts/test-results/.last-run.json`. Rerun before `npm run reports:clean`, `npm run test:fresh`, or another test run. Explicit cleanup removes this file, and Playwright can run the full selection when the file is missing. If the earlier run used `--output` or `--last-failed-file`, pass the same option and path again.
+For a managed rerun, report selection supplies the original suite, environment, application, and browser selection. The rerun creates a new execution and leaves the source intact. Run it before cleaning the source's evidence. For custom native output or failure-state paths, use native Playwright.
 
 Selecting a Lab test directly requires no Shop credentials. If you select a Shop scenario in UI or Inspector, supply the credentials for that scenario. Codegen runs independently of the test configuration.
 

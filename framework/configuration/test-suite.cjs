@@ -1,12 +1,21 @@
 
 const { spawn } = require('node:child_process');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const { constants } = require('node:os');
+const { dirname } = require('node:path');
 const { parseArgs } = require('node:util');
 const project = require('./project.cjs');
 const { root, settings, resolveApplication } = project;
 const { allocateRun, finishRun } = require('./independent-run.cjs');
+const { artifact, lockArtifacts, readArtifactJson, runArguments, selectRun } = require('./run-selection.cjs');
 
-const [suite, ...extra] = process.argv.slice(2);
+const [command, ...args] = process.argv.slice(2);
+const rerun = command === '--failed';
+const fresh = command === '--fresh';
+const selection = rerun ? runArguments(args, { allowPositionals: true }) : null;
+const source = selection ? selectRun(selection.id) : null;
+const suite = source?.suite ?? (fresh || rerun ? 'all' : command);
+const extra = selection?.remaining ?? args;
 
 const { suites } = settings.execution;
 if (!Object.hasOwn(suites, suite)) {
@@ -31,7 +40,7 @@ const applicationOptions = tokens.filter(token => token.kind === 'option' && tok
 if (applicationOptions.length > 1 || (applicationOptions.length && !applicationOptions[0].value)) {
   throw new Error('Specify one application as --app=<id>.');
 }
-const application = resolveApplication(applicationOptions[0]?.value);
+const application = resolveApplication(source?.application ?? applicationOptions[0]?.value);
 if (application && tokens.some(token => token.kind === 'option' && token.name === 'pass-with-no-tests')) {
   throw new Error('Application selection requires matching tests. Remove --pass-with-no-tests.');
 }
@@ -67,18 +76,72 @@ for (const token of tokens) {
   }
 }
 
-// Opt in while report commands and hosted consumers still use the legacy paths.
-const isolated = process.env.QA_CORTEX_ISOLATE_RUN === '1' && !project.gateStage();
+// Keep ordinary and hosted suites on their existing paths until hosted migration.
+const gate = project.gateStage();
+if (gate && (fresh || rerun)) throw new Error('Fresh runs and failed-test reruns are independent executions.');
+const isolated = Boolean(!gate && (fresh || source || (process.env.QA_CORTEX_ISOLATE_RUN === '1' && !rerun)));
 const managed = isolated && !isList && !hasOption('help', 'h');
 const reporters = tokens.filter(token => token.kind === 'option' && token.name === 'reporter');
 const customReporter = reporters.length > 0 && (!isList || reporters.some(token => token.value !== 'list'));
-if (isolated && (customReporter || hasOption('output', 'add-reporter', 'ui', 'ui-host', 'ui-port', 'last-failed', 'last-failed-file'))) {
+if (isolated && (customReporter || hasOption('output', 'add-reporter', 'ui', 'ui-host', 'ui-port', 'debug', 'last-failed', 'last-failed-file'))) {
   throw new Error('Isolated suite runs use framework artifact paths, reporters and non-interactive execution.');
+}
+if (rerun && (isList || hasOption('help', 'h', 'last-failed', 'last-failed-file', 'pass-with-no-tests'))) {
+  throw new Error('Use test:failed to execute recorded failures. Use a suite command for discovery.');
+}
+if (source && (source.status !== 'completed' || !source.browsers?.length ||
+    source.browsers.some(browser => !settings.execution.browsers.includes(browser)))) {
+  throw new Error('The source must be a completed run with compatible browser selection.');
+}
+if (source && (tokens.some(token => token.kind === 'positional') ||
+    hasOption('app', 'project', 'grep', 'grep-invert', 'repeat-each', 'shard', 'test-list', 'test-list-invert'))) {
+  throw new Error('A managed failed-test rerun uses the source run’s recorded test selection.');
+}
+let failureState;
+let releaseLegacy;
+let repeatEach = Number(tokens.find(token => token.kind === 'option' && token.name === 'repeat-each')?.value ?? 1);
+if (rerun) {
+  const { paths } = project.defaults.reporting;
+  const release = lockArtifacts(source);
+  try {
+    const native = readArtifactJson(artifact(source, paths.testResults, '.last-run.json'));
+    if (!['passed', 'failed', 'timedout', 'interrupted'].includes(native?.status) ||
+        !Array.isArray(native.failedTests) || native.failedTests.some(id => typeof id !== 'string' || !/^[a-f0-9]{20}-[a-f0-9]{20}$/.test(id))) {
+      throw new Error('Incompatible Playwright failure state. Run the suite again to create compatible state.');
+    }
+    if (!native.failedTests.length) throw new Error('The selected execution contains no failed tests.');
+    failureState = native;
+    if (source) {
+      const report = source.repeatEach === undefined ? readArtifactJson(artifact(source, paths.json)) : null;
+      repeatEach = source.repeatEach ?? Math.max(1, ...(report.config?.projects ?? []).map(entry => entry.repeatEach ?? 1));
+      if (!Number.isSafeInteger(repeatEach) || repeatEach < 1) throw new Error('Incompatible repeat selection.');
+    }
+  } catch (error) {
+    release();
+    if (error instanceof SyntaxError) {
+      console.error('Playwright failure state or required report metadata is invalid. Run the suite again.');
+      process.exit(1);
+    }
+    if (error.code === 'ENOENT') {
+      throw new Error('Playwright failure state or required report metadata is missing or unreadable. Run the suite again.', { cause: error });
+    }
+    throw error;
+  }
+  if (source) release();
+  else releaseLegacy = release;
 }
 if (managed) project.loadLocalEnvironment();
 const run = managed ? allocateRun({
-  suite, application: application?.id ?? null, browsers: hasOption('project') ? null : suites[suite].browsers,
+  suite, application: application?.id ?? null, browsers: source?.browsers ?? (hasOption('project') ? null : suites[suite].browsers),
+  sourceRunId: source?.runId, repeatEach, env: source ? { ENV: source.environment } : process.env,
 }) : null;
+const failureFile = rerun && artifact(run, project.defaults.reporting.paths.testResults, '.last-run.json');
+if (source) {
+  project.assertArtifactPath(failureFile, false);
+  mkdirSync(dirname(failureFile), { recursive: true });
+  writeFileSync(failureFile, JSON.stringify(failureState), { flag: 'wx' });
+}
+if (!gate && !managed && !isList && !hasOption('help', 'h') && !releaseLegacy) releaseLegacy = lockArtifacts(null);
 const managedEnvironment = isolated ? {
   PLAYWRIGHT_JSON_OUTPUT_FILE: '', PLAYWRIGHT_JSON_OUTPUT_DIR: '', PLAYWRIGHT_JSON_OUTPUT_NAME: '',
   PLAYWRIGHT_JUNIT_OUTPUT_FILE: '', PLAYWRIGHT_JUNIT_OUTPUT_DIR: '', PLAYWRIGHT_JUNIT_OUTPUT_NAME: '',
@@ -91,6 +154,9 @@ if (run) console.log(`Independent run: ${run.runId}`);
 const child = spawn(process.execPath, [
   require.resolve('@playwright/test/cli'),
   'test',
+  ...(rerun ? ['--last-failed', '--last-failed-file', failureFile] : []),
+  ...(source ? [...source.browsers.map(browser => '--project=' + browser),
+    '--repeat-each=' + repeatEach] : []),
   ...(isolated && isList && !reporters.length ? ['--reporter=list'] : []),
   ...forwarded,
 ], {
@@ -98,9 +164,10 @@ const child = spawn(process.execPath, [
   env: {
     ...process.env,
     ...managedEnvironment,
+    ...(source && { ENV: source.environment }),
     ...(run && { QA_CI_RUNTIME_DIAGNOSTICS: '1' }),
     QA_CORTEX_RUN_ID: run?.runId ?? '',
-    QA_TEST_SUITE: suite,
+    QA_TEST_SUITE: rerun && !source ? '' : suite,
     QA_TEST_APPLICATION: application?.id ?? '',
   },
   stdio: 'inherit',
@@ -116,11 +183,18 @@ child.once('error', error => console.error('Could not start Playwright:', error.
 child.once('close', async (code, signal) => {
   for (const [name, handler] of handlers) process.off(name, handler);
   process.exitCode = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1);
+  if (releaseLegacy) {
+    try { releaseLegacy(); } catch { console.error('Could not release legacy report lock. See docs/reporting.md.'); }
+  }
   if (run) {
     try {
-      await finishRun(run.runId, { code, signal: signal ?? requestedSignal });
-    } catch {
-      console.error('Could not finalize independent run metadata. Check the run directory.');
+      const summary = await finishRun(run.runId, { code, signal: signal ?? requestedSignal });
+      if (source && summary.status === 'aborted') {
+        console.error('Rerun did not execute recorded tests. If test identities changed, run the source suite again.');
+      }
+    } catch (error) {
+      console.error(error.message.startsWith('Latest-run pointer is locked') ? error.message :
+        'Could not finalize independent run metadata. Check the run directory.');
       if (process.exitCode === 0) process.exitCode = 1;
     }
   }

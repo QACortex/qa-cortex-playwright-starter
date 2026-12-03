@@ -34,7 +34,7 @@ A custom reporter can be supplied as a module name or a relative path in the rep
 
 Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.
 
-A normal run (`npx playwright test`) updates Playwright reports and clears the configured test-results directory. Allure appends raw results to `artifacts/allure-results`. A fresh run clears per-execution report, dashboard, and failure output before executing tests. Use `npm run reports:clean` to clean without running tests. A failed run can still produce Allure raw results. `test:fresh` leaves historical `artifacts/runtime-exports/` exports and legacy output intact. Use a separate checkout or workspace for simultaneous runs.
+`npm run test:fresh` runs All in a new isolated directory and keeps earlier reports, evidence, and runtime exports. Direct Playwright and ordinary suite commands still use the legacy paths by default. Those runs replace shared Playwright reports and can append raw Allure results.
 
 ```powershell
 npm run test:fresh
@@ -45,13 +45,13 @@ npm run report:allure:open
 npm run test:all -- --list --reporter=list
 ```
 
-For a **single-execution** report, start with `test:fresh` or run `reports:clean` before a native Playwright command. For a different suite, run `npm run reports:clean` before its npm command. Use native Playwright flags when you need custom project or test selection. Generate Allure HTML before starting a different run. The generator's `--clean` flag replaces the HTML output only. A normal run can intentionally append raw Allure results across executions.
+Allure generation reads raw results from the selected execution. The combined `report:allure` command opens its HTML only after successful generation and keeps the same selection throughout.
 
 In CI, run tests and Allure generation as separate steps. Run generation after a test failure when raw result files exist and preserve the test step's failure status. A cancelled run or an early startup error may leave no report to generate. Allure uses `detail: false` to omit automatic Playwright action and hook detail while preserving native `test.step()` stages. With `suiteTitle: true`, it includes the spec file in the suite hierarchy.
 
 ## Artifact Management
 
-Run `npm run test:failed` before cleaning artifacts if you want to rerun failures. Cleanup removes Playwright's default `artifacts/test-results/.last-run.json` along with the attempt outputs.
+Run `npm run test:failed` before cleaning its source if you want to rerun failures. Cleanup removes the selected run's `test-results/.last-run.json` with its evidence.
 
 `outputDir` points to `artifacts/test-results`. Playwright clears it at the start of a run and creates separate directories for test attempts as needed. `preserveOutput` is `always` by default here. Use `failures-only` to keep failed-attempt directories or `never` to discard them. Use `--output artifacts/another-run` to select a different directory.
 
@@ -99,7 +99,7 @@ QA Cortex Shop is a public automation practice application that uses demo accoun
 
 The [Pages dashboard](github-pages.md) publishes a separate summary containing approved fields such as browser, outcome, counts, and duration. Validated demo copies of the interactive Playwright and Allure reports can accompany the summary. The originals, raw JUnit and JSON, logs, traces, screenshots, videos, and unapproved attachments belong in restricted storage. Approved simulator invoices can appear inside the reviewed report copies. Review the complete publishable bundle, including embedded data and linked files. GitHub Actions log masking does not sanitize generated artifacts, and signed-in users with read access to a public repository can download its Actions artifacts.
 
-## Preview isolated suite artifacts
+## Select an isolated run
 
 Set `QA_CORTEX_ISOLATE_RUN=1` in the shell before running a suite command to try independent run isolation. For example, in PowerShell:
 
@@ -113,9 +113,27 @@ In Bash or Zsh, use `QA_CORTEX_ISOLATE_RUN=1 npm run test:smoke`. Use an environ
 
 The command prints a run ID. Find its summary, native reports, evidence and any finalized runtime exports in `artifacts/runs/<run-id>/`. Report and evidence folders appear as their producers write them. `artifacts/runs/latest.json` points to the latest completed isolated run, including a run that completed with test failures. Interrupted executions and discovery do not advance it.
 
-During this preview, the existing report, dashboard, rerun and cleanup commands still target the legacy paths. To inspect an isolated Playwright report, use `npx playwright show-report artifacts/runs/<run-id>/reports/playwright` with the printed ID. Run `test:fresh` with isolation unset if you want its usual legacy cleanup. Use the preview with ordinary suite executions and their default output and reporters. UI mode, artifact overrides and failed-test reruns are outside the preview.
+Replace the example value below with the printed ID. Omit `--run` to use the latest completed managed run. When no managed run exists, the commands use legacy artifacts. An invalid explicit ID, a missing pointer with managed history, or a cleaned report produces an error.
 
-If an abrupt shutdown leaves a run marked as running or leaves `artifacts/runs/.latest-lock` behind, check that all isolated suite processes have stopped before removing the empty lock directory. Keep the run directory if you need its partial evidence.
+```powershell
+$run = 'run-20261203T143000123Z-0123456789abcdef0123456789abcdef'
+npm run report:html -- "--run=$run"
+npm run report:allure -- "--run=$run"
+npm run report:allure:generate -- "--run=$run"
+npm run report:allure:open -- "--run=$run"
+node framework/dashboard/build-dashboard.mjs "--run=$run"
+node framework/dashboard/preview-dashboard.mjs "--run=$run"
+npm run test:failed -- "--run=$run"
+npm run reports:clean -- "--run=$run"
+```
+
+Managed reruns pass the selected run's validated Playwright failure IDs to native `--last-failed` in a new directory. The recorded suite, environment, application, browser selection, and repeat count apply. If test identities changed, rerun the source suite to refresh the failure state. For runs created directly with a custom output or failure-state path, use native Playwright and specify that path again.
+
+Cleanup removes the selected completed run's reports, raw Allure results, evidence, and dashboards. Its summary, runtime exports, and other runs remain available. The latest pointer still identifies the cleaned run, so select another run explicitly to open older reports. Active and interrupted runs are excluded from cleanup.
+
+Pointer lock waits are bounded to approximately five seconds. Report commands fail immediately if another command holds their lock. After an abrupt shutdown, stop the relevant suite and reporting processes, including their Playwright or Allure children, before removing an empty stale lock directory. Use `artifacts/runs/.latest-lock` for pointer recovery, `artifacts/runs/<run-id>/.report-lock` for a managed report command, or `artifacts/.report-lock` for a legacy report command. An explicitly selected completed run remains readable while the latest pointer is blocked. Keep partial run evidence for diagnosis.
+
+Direct Playwright, `npm run test:ui`, and `npm run test:debug` retain native behavior and legacy artifact paths. Native `--output` and reporter overrides are available on those paths. Managed runs use the framework's output paths and reporters and reject conflicting overrides. Direct and managed `--list` use the list reporter by default. Explicit native reporter overrides can write their own output. Stop direct native executions before cleaning legacy artifacts because they run outside the framework's lock.
 
 ## Verified execution and failure artifacts
 
@@ -139,21 +157,21 @@ For a normal successful run, the invoice PDF is saved with the order ID in its f
 
 ## Dashboard modes
 
-Build after a fresh execution and after generating Allure HTML. The builder uses `artifacts/reports/json/results.json` by default and discovers its native report siblings. Use one workspace per execution. Use `--list --reporter=list` for discovery to avoid overwriting reports. Generate Allure from that execution's raw results before rebuilding the dashboard.
+Build after a fresh execution and after generating Allure HTML. Managed dashboards use the selected run's JSON, companion reports, evidence and runtime exports. A standalone JSON path remains supported. The legacy default is `artifacts/reports/json/results.json`.
 
 | `REPORT_MODE` | Output | Access |
 | --- | --- | --- |
-| `local` (default) | `artifacts/dashboard/local/` | Node preview on loopback. Displays available native reports and diagnostic files. |
-| `internal` | `artifacts/dashboard/internal/` | Download only through a private repository with private diagnostics enabled, or serve behind authenticated internal hosting. |
-| `public` | `artifacts/dashboard/public/` | Eligible main-branch GitHub Actions runs only. Each native report must match the execution and pass content validation. |
+| `local` (default) | `<execution-root>/dashboard/local/` | Node preview on loopback. Displays available native reports and diagnostic files. |
+| `internal` | `<execution-root>/dashboard/internal/` | Serve behind authenticated internal hosting or keep in trusted storage. |
+| `public` | `artifacts/dashboard/public/` for independent hosted runs | Existing eligible main-branch GitHub Actions workflow. Managed public builds await hosted run binding. |
 
-Run `node framework/dashboard/build-dashboard.mjs`, followed by `node framework/dashboard/preview-dashboard.mjs` with the same mode. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Set `SELECTED_SUITE` when building after an individual suite command so the overview displays the chosen suite. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
+Build and preview with the same mode and run ID. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Managed dashboards use the recorded suite and environment. For a legacy individual suite build, set `SELECTED_SUITE`. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
 
 Under **Dynamic Runtime Data**, filter by browser, test case, or repeat and retry. View and copy JSON or download one export or all permitted exports as a ZIP. Files match one Playwright execution by test, browser, start time and retry. The builder leaves historical exports untouched. Other automation can use the downloaded schema through the [runtime data guide](runtime-data-export.md). Order amounts remain integer pence.
 
 Public runtime downloads include validated synthetic Shop order exports for TC-02 and TC-03 and the reviewed QA Lab invoice from TC-05. The public copy replaces the Lab invoice customer with a fixed synthetic name after validating the exact source fixture. Local and internal copies preserve the original data. Public invoices must pass the native report's PDF and reference checks. Raw traces, screenshots, video, JUnit, Playwright JSON and staging files stay outside the Pages bundle.
 
-When a report is missing, check the dashboard status and regenerate it from the same execution. A validation rejection leaves aggregate results available and gives a non-sensitive reason. Failed or partial runs can expose whichever reports were generated and reconcile with the available execution evidence. A hard-cancelled Actions job can stop before report generation or upload. Allure raw data appends across runs, so clean reports before starting the next execution.
+When a report is missing, check the dashboard status and regenerate it from the same execution. Failed or partial runs can expose whichever reports were generated and reconcile with the available execution evidence. A hard-cancelled Actions job can stop before report generation or upload. Only legacy Allure raw results can accumulate across executions.
 
 Each report is validated independently. Playwright records exact form entries, so the reviewed Lab fixtures use synthetic identities and reserved email addresses. Additional public fixture values require explicit approval. The dashboard overview displays the active reporting mode.
 

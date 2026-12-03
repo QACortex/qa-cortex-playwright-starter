@@ -1,0 +1,126 @@
+const { lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync } = require('node:fs');
+const { dirname, join } = require('node:path');
+const { isRunId } = require('../utilities/data-export.mts');
+const { isFrameworkVersion, isSchemaVersion } = require('../utilities/version-metadata.cjs');
+const project = require('./project.cjs');
+
+function runArguments(args, { allowPositionals = false } = {}) {
+  const remaining = [];
+  let id;
+  let terminated = false;
+  for (const argument of args) {
+    if (argument === '--') terminated = true;
+    if (!terminated && argument.startsWith('--run=')) {
+      if (id !== undefined) throw new Error('Specify --run only once.');
+      id = argument.slice('--run='.length);
+    } else {
+      if (!terminated && argument === '--run') throw new Error('Use --run=<run-id>.');
+      remaining.push(argument);
+    }
+  }
+  if (!allowPositionals && remaining.length) throw new Error('Expected only an optional --run=<run-id>.');
+  return { id, remaining };
+}
+
+function readArtifactJson(path) {
+  assertArtifactFile(path);
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function assertArtifactFile(path) {
+  project.assertArtifactPath(path, false);
+  const stat = lstatSync(path);
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error('Expected a regular artifact file.');
+}
+
+const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
+  new Date(value).toISOString() === value;
+
+function readRun(id) {
+  const path = project.runPath(id, 'summary.json');
+  let run;
+  try {
+    run = readArtifactJson(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('Selected run was not found. Check the run ID.', { cause: error });
+    if (error instanceof SyntaxError) throw new Error('Selected run has unreadable summary metadata.', { cause: error });
+    throw error;
+  }
+  const outcomes = { running: [null, 'passed', 'failed', 'timedout', 'interrupted'],
+    completed: ['passed', 'failed', 'timedout'], aborted: ['failed'], interrupted: ['interrupted'] };
+  const selector = value => typeof value === 'string' && /^[a-z][a-z0-9_-]*$/.test(value);
+  if (run?.runId !== id || run.schemaVersion !== 1 || !Object.hasOwn(outcomes, run.status) ||
+      !outcomes[run.status].includes(run.outcome) || !Object.hasOwn(project.settings.execution.suites, run.suite) ||
+      !selector(run.environment) || (run.application !== null && !selector(run.application)) ||
+      (run.browsers !== null && (!Array.isArray(run.browsers) ||
+        run.browsers.some(browser => !['chromium', 'firefox', 'webkit'].includes(browser)))) ||
+      !isFrameworkVersion(run.frameworkVersion) || !isSchemaVersion(run.configurationSchemaVersion) || !timestamp(run.startedAt) ||
+      (run.status === 'running' ? run.completedAt !== null : !timestamp(run.completedAt)) ||
+      !['independent', 'failed-test-rerun'].includes(run.executionType) ||
+      (run.repeatEach !== undefined && (!Number.isSafeInteger(run.repeatEach) || run.repeatEach < 1)) ||
+      (run.sourceRunId !== undefined && !isRunId(run.sourceRunId)) ||
+      (run.executionType === 'failed-test-rerun' && !isRunId(run.sourceRunId))) {
+    throw new Error('Selected run has invalid or unsupported summary metadata.');
+  }
+  return run;
+}
+
+function selectRun(id, { legacyOnly = false } = {}) {
+  if (id !== undefined) return readRun(id);
+  if (legacyOnly) return null;
+  let pointer;
+  try {
+    pointer = readArtifactJson(project.artifactPath('runs', 'latest.json'));
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      const runs = project.artifactPath('runs');
+      project.assertArtifactPath(runs);
+      if (exists(runs) && readdirSync(runs).some(isRunId)) {
+        throw new Error('No latest completed run is recorded. Choose an explicit --run=<run-id>.', { cause: error });
+      }
+      return null;
+    }
+    throw error;
+  }
+  if (pointer?.schemaVersion !== 1 || !isRunId(pointer.runId) || !timestamp(pointer.completedAt) ||
+      typeof pointer.completionTick !== 'string' || !/^\d{1,30}$/.test(pointer.completionTick)) {
+    throw new Error('Invalid latest run pointer. Choose an explicit --run=<run-id>.');
+  }
+  const run = readRun(pointer.runId);
+  if (run.status !== 'completed' || run.completedAt !== pointer.completedAt) throw new Error('Latest run metadata does not match its pointer.');
+  return run;
+}
+
+function exists(path) {
+  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+}
+
+function artifact(run, ...parts) {
+  return run ? project.runPath(run.runId, ...parts) : project.artifactPath(...parts);
+}
+
+function lockArtifacts(run) {
+  if (run?.status === 'running') throw new Error('The selected run is still running or did not finalize.');
+  const lock = artifact(run, '.report-lock');
+  project.assertArtifactPath(lock);
+  mkdirSync(dirname(lock), { recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error('Report artifacts are locked. Stop the owning command before using the recovery steps in docs/reporting.md.', { cause: error });
+  }
+  return () => rmdirSync(lock);
+}
+
+function assertArtifactTree(root) {
+  project.assertArtifactPath(root);
+  if (!exists(root)) return;
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) assertArtifactTree(path);
+    else assertArtifactFile(path);
+  }
+}
+
+module.exports = { artifact, assertArtifactFile, assertArtifactTree, lockArtifacts, readArtifactJson, runArguments, selectRun };

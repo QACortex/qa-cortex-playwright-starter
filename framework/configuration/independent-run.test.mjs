@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { syntheticProject } from '../security/validation-fixture.mjs';
@@ -10,25 +13,31 @@ import { isRunId } from '../utilities/data-export.mts';
 const execute = promisify(execFile);
 const readJson = (...parts) => JSON.parse(readFileSync(join(...parts), 'utf8'));
 
-function fixture() {
-  const { root, load } = syntheticProject({ publication: undefined });
+function fixture({ application = false } = {}) {
+  const testDir = application ? 'automation/tests/notes' : 'automation/tests';
+  const { root, load } = syntheticProject({
+    publication: undefined,
+    ...(application && { applications: { notes: { name: 'Notes', testDir } } }),
+  });
   copyFileSync(new URL('../../playwright.config.ts', import.meta.url), join(root, 'playwright.config.ts'));
-  mkdirSync(join(root, 'automation/tests'));
-  writeFileSync(join(root, 'automation/tests/synthetic.spec.ts'), `
+  mkdirSync(join(root, testDir), { recursive: true });
+  writeFileSync(join(root, testDir, 'synthetic.spec.ts'), `
     import { test, expect } from '@playwright/test';
     import { writeFile } from 'node:fs/promises';
-    import { stageRuntimeData } from '../../framework/utilities/data-export.mjs';
+    import { stageRuntimeData } from '${application ? '../' : ''}../../framework/utilities/data-export.mjs';
     test('synthetic export', { tag: ['@smoke', '@sanity', '@regression'] }, async ({}, info) => {
       const artifact = info.outputPath('synthetic.txt');
       await writeFile(artifact, 'isolated evidence');
       await info.attach('synthetic evidence', { path: artifact });
+      await writeFile(info.outputPath('synthetic.pdf'), '%PDF-1.4 synthetic evidence');
       await stageRuntimeData(info, { record: 'synthetic' });
       expect(process.env.SYNTHETIC_FAIL).not.toBe('1');
     });
+    test('unrelated selection', () => {});
   `);
-  const suite = async (args = [], overrides = {}) => {
+  const invoke = async (args, overrides = {}) => {
     try {
-      const { stdout } = await execute(process.execPath, ['framework/configuration/test-suite.cjs', 'smoke', ...args], {
+      const { stdout } = await execute(process.execPath, args, {
         cwd: root,
         env: { ...process.env, ENV: 'qa', QA_CORTEX_ISOLATE_RUN: '1', QA_CI_RUNTIME_DIAGNOSTICS: '',
           SYNTHETIC_FAIL: '0', ...overrides },
@@ -40,7 +49,8 @@ function fixture() {
       return { code: error.code, stdout: error.stdout, stderr: error.stderr };
     }
   };
-  return { root, runs: join(root, 'artifacts/runs'), load, suite };
+  const suite = (args = [], overrides = {}) => invoke(['framework/configuration/test-suite.cjs', 'smoke', ...args], overrides);
+  return { root, runs: join(root, 'artifacts/runs'), load, suite, invoke };
 }
 
 function inspectRun(runs, result, browser = 'chromium') {
@@ -70,11 +80,17 @@ function inspectRun(runs, result, browser = 'chromium') {
 }
 
 test('discovery and legacy reporting retain their existing paths and create no managed history', async () => {
-  const { root, runs, suite } = fixture();
+  const { root, runs, suite, invoke } = fixture();
   const listing = await suite(['--list']);
   assert.equal(listing.code, 0, listing.stderr);
   assert.match(listing.stdout, /Total: 1 test/);
+  const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
+  const direct = await invoke([cli, 'test', '--list', '--project=chromium']);
+  assert.equal(direct.code, 0, direct.stdout + direct.stderr);
+  assert.match(direct.stdout, /Total: 2 tests/);
   assert.equal(existsSync(join(root, 'artifacts')), false);
+  const native = await invoke([cli, 'test', '--grep=unrelated selection', '--project=chromium', '--output=custom-output', '--reporter=list']);
+  assert.equal(native.code, 0, native.stdout + native.stderr);
   const legacy = await suite([], { QA_CORTEX_ISOLATE_RUN: '' });
   assert.equal(legacy.code, 0, legacy.stdout + legacy.stderr);
   assert.equal(existsSync(join(root, 'artifacts/reports/playwright/index.html')), true);
@@ -159,4 +175,168 @@ test('run paths reject invalid IDs, traversal and junctions while gate paths ret
     project.gateStage({ QA_CORTEX_GATE_RUN: gate, QA_CORTEX_GATE_STAGE: 'smoke', QA_CORTEX_RUN_ID: runId }).path,
     join(root, 'artifacts/quality-gates', gate, 'smoke'),
   );
+});
+
+test('report commands resolve exactly one run and legacy reports remain available before managed execution', async () => {
+  const { root, runs, load, suite, invoke } = fixture();
+  const { default: selection } = await load('configuration/run-selection.cjs');
+  const { default: reports } = await load('reporting/local-reports.cjs');
+  const report = (operation, id) => invoke(['framework/reporting/local-reports.cjs', operation, ...(id === undefined ? [] : ['--run=' + id])]);
+  assert.equal(selection.selectRun(), null);
+  assert.match((await report('html')).stderr, /Playwright HTML report unavailable/);
+  const legacyHtml = join(root, 'artifacts/reports/playwright');
+  mkdirSync(legacyHtml, { recursive: true });
+  writeFileSync(join(legacyHtml, 'index.html'), 'legacy report');
+  reports.execute('html', selection.selectRun(), (_cli, args) => assert.deepEqual(args, ['show-report', legacyHtml]));
+  assert.equal((await report('clean')).code, 0);
+  assert.equal(existsSync(legacyHtml), false);
+  const firstResult = await suite();
+  assert.equal(firstResult.code, 0, firstResult.stderr);
+  const first = inspectRun(runs, firstResult);
+  const firstPointer = readFileSync(join(runs, 'latest.json'));
+  const secondResult = await suite();
+  assert.equal(secondResult.code, 0, secondResult.stderr);
+  const second = inspectRun(runs, secondResult);
+  assert.equal(selection.selectRun().runId, second.runId);
+  assert.equal(selection.selectRun(first.runId).runId, first.runId);
+  assert.match((await report('html', '../outside')).stderr, /Invalid independent run ID/);
+  assert.match((await report('html', first.runId.slice(0, -32) + 'f'.repeat(32))).stderr, /Selected run was not found/);
+  const html = (...args) => reports.execute('html', selection.selectRun(first.runId), ...args);
+  html((_cli, args) => assert.deepEqual(args, ['show-report', join(runs, first.runId, 'reports/playwright')]));
+  const chosen = selection.selectRun();
+  const calls = [];
+  const release = selection.lockArtifacts(chosen);
+  try {
+    assert.equal(reports.execute('allure', chosen, (_cli, args) => {
+      calls.push(args);
+      return 17;
+    }), 17);
+    assert.equal(calls.length, 1);
+    calls.length = 0;
+    assert.equal(reports.execute('allure', chosen, (_cli, args) => {
+      calls.push(args);
+      if (args[0] === 'generate') {
+        writeFileSync(join(runs, 'latest.json'), firstPointer);
+        mkdirSync(args.at(-1), { recursive: true });
+        writeFileSync(join(args.at(-1), 'index.html'), 'isolated synthetic HTML');
+      }
+      return 0;
+    }), 0);
+    assert.deepEqual(calls, [
+      ['generate', join(runs, second.runId, 'allure-results'), '--clean', '--output', join(runs, second.runId, 'reports/allure')],
+      ['open', join(runs, second.runId, 'reports/allure')],
+    ]);
+    assert.equal(existsSync(join(runs, first.runId, 'reports/allure')), false);
+    assert.match((await report('clean', second.runId)).stderr, /artifacts are locked/);
+  } finally {
+    release();
+  }
+  assert.equal((await report('clean', second.runId)).code, 0);
+  assert.equal(existsSync(join(runs, second.runId, 'runtime-exports', second.runId)), true);
+  assert.equal(existsSync(join(runs, second.runId, 'summary.json')), true);
+  assert.equal(existsSync(join(runs, first.runId, 'reports/playwright/index.html')), true);
+  assert.equal(existsSync(join(runs, second.runId, 'reports')), false);
+  assert.match((await report('html', second.runId)).stderr, /report unavailable for the selected execution/);
+  assert.equal(existsSync(join(root, 'artifacts/reports')), false);
+});
+
+test('dashboard uses the selected run and native failure rerun preserves source evidence and selection', async () => {
+  const { root, runs, suite, invoke } = fixture({ application: true });
+  const failure = await suite(['--project=firefox', '--app=notes', '--grep=synthetic export', '--repeat-each=2'],
+    { SYNTHETIC_FAIL: '1', ENV: 'uat' });
+  assert.equal(failure.code, 1, failure.stderr);
+  const id = failure.stdout.match(/Independent run: (\S+)/)[1];
+  const original = readJson(runs, id, 'summary.json');
+  const nativeFile = join(runs, id, 'test-results/.last-run.json');
+  const state = readFileSync(nativeFile);
+  assert.equal(JSON.parse(state).failedTests.length, 2);
+  const rerun = await invoke(['framework/configuration/test-suite.cjs', '--failed', '--run=' + id]);
+  assert.equal(rerun.code, 0, rerun.stdout + rerun.stderr);
+  const rerunId = rerun.stdout.match(/Independent run: (\S+)/)[1];
+  assert.notEqual(rerunId, id);
+  assert.match(rerun.stdout, /2 passed/);
+  assert.deepEqual(readFileSync(nativeFile), state);
+  assert.deepEqual(readJson(runs, id, 'summary.json'), original);
+  const rerunSummary = readJson(runs, rerunId, 'summary.json');
+  assert.equal(rerunSummary.sourceRunId, id);
+  assert.equal(rerunSummary.executionType, 'failed-test-rerun');
+  assert.equal(rerunSummary.environment, 'uat');
+  assert.equal(rerunSummary.suite, 'smoke');
+  assert.equal(rerunSummary.application, 'notes');
+  assert.deepEqual(rerunSummary.browsers, ['firefox']);
+  const build = ['framework/dashboard/build-dashboard.mjs', '--run=' + rerunId];
+  const dashboard = await invoke(build, { REPORT_MODE: 'internal', SELECTED_SUITE: 'all' });
+  assert.equal(dashboard.code, 0, dashboard.stdout + dashboard.stderr);
+  const directory = join(runs, rerunId, 'dashboard/internal');
+  const summary = readJson(directory, 'data/execution-summary.json');
+  assert.equal(summary.suite, 'smoke');
+  assert.equal(summary.environment, 'uat');
+  assert.equal(summary.browser, 'firefox');
+  assert.equal(summary.executionApplication, 'notes');
+  assert.equal(summary.frameworkVersion, rerunSummary.frameworkVersion);
+  assert.equal(summary.runtime.length, 2);
+  assert.ok(summary.artifacts.some(artifact => artifact.name.endsWith('.pdf')));
+  assert.ok(existsSync(join(directory, 'runtime/exports.zip')));
+  assert.ok(existsSync(join(directory, 'artifacts/runtime-diagnostics.json')));
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const preview = execFile(process.execPath, ['framework/dashboard/preview-dashboard.mjs', '--run=' + rerunId], {
+    cwd: root, env: { ...process.env, REPORT_MODE: 'internal', DASHBOARD_PORT: String(port) },
+  });
+  try {
+    const [output] = await once(preview.stdout, 'data', { signal: AbortSignal.timeout(10_000) });
+    const url = String(output).match(/http:\/\/127\.0\.0\.1:\d+\/[^\s]*/)[0];
+    const response = await fetch(new URL('data/execution-summary.json', url), { signal: AbortSignal.timeout(5_000) });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), summary);
+  } finally {
+    preview.kill();
+    await once(preview, 'close');
+  }
+  const blocked = await invoke(build, { REPORT_MODE: 'public', PUBLIC_DEMO_APPROVED: 'true' });
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.stderr, /requires hosted run binding/);
+  assert.equal(existsSync(join(runs, rerunId, 'dashboard/public')), false);
+  const noFailures = await invoke(['framework/configuration/test-suite.cjs', '--failed']);
+  assert.match(noFailures.stderr, /contains no failed tests/);
+
+  mkdirSync(join(root, 'artifacts/reports'), { recursive: true });
+  writeFileSync(join(root, 'artifacts/reports/legacy.txt'), 'previous execution');
+  const fresh = await invoke(['framework/configuration/test-suite.cjs', '--fresh', '--project=chromium', '--grep=synthetic export'],
+    { QA_CORTEX_ISOLATE_RUN: '' });
+  assert.equal(fresh.code, 0, fresh.stdout + fresh.stderr);
+  const freshId = fresh.stdout.match(/Independent run: (\S+)/)[1];
+  assert.equal(readJson(runs, freshId, 'summary.json').suite, 'all');
+  assert.deepEqual(readFileSync(nativeFile), state);
+  assert.ok(existsSync(join(root, 'artifacts/reports/legacy.txt')));
+});
+
+test('cleanup declines active, interrupted or unsafe runs and pointer lock recovery is bounded', async () => {
+  const { runs, load, invoke } = fixture();
+  const { default: lifecycle } = await load('configuration/independent-run.cjs');
+  const { default: selection } = await load('configuration/run-selection.cjs');
+  const start = () => lifecycle.allocateRun({ suite: 'smoke', browsers: ['chromium'], env: { ENV: 'qa' } }).runId;
+  const active = start();
+  const clean = id => invoke(['framework/reporting/local-reports.cjs', 'clean', '--run=' + id]);
+  assert.match((await clean(active)).stderr, /still running/);
+  await lifecycle.finishRun(active, { code: 1, signal: 'SIGINT' });
+  assert.match((await clean(active)).stderr, /Only a completed independent run/);
+  const locked = start();
+  const pointerLock = join(runs, '.latest-lock');
+  mkdirSync(pointerLock);
+  lifecycle.recordRunOutcome(locked, 'passed', ['chromium']);
+  await assert.rejects(lifecycle.finishRun(locked, { code: 0 }), /Latest-run pointer is locked/);
+  assert.ok(existsSync(pointerLock));
+  assert.equal(selection.selectRun(locked).status, 'completed');
+  assert.throws(() => selection.selectRun(), /No latest completed run/);
+  rmdirSync(pointerLock);
+  const next = start();
+  lifecycle.recordRunOutcome(next, 'passed', ['chromium']);
+  await lifecycle.finishRun(next, { code: 0 });
+  assert.equal(selection.selectRun().runId, next);
+  symlinkSync(join(runs, active), join(runs, next, 'reports'), 'junction');
+  assert.match((await clean(next)).stderr, /real directories/);
+  assert.equal(selection.selectRun(active).status, 'interrupted');
 });

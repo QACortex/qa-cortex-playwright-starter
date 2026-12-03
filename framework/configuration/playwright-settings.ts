@@ -25,8 +25,9 @@ export function resolvePlaywrightSettings() {
     : undefined;
   const options = process.argv.slice(2);
   const separator = options.indexOf('--');
+  const listing = (separator === -1 ? options : options.slice(0, separator)).includes('--list');
   const preflight = loadSuitePreflight();
-  if (!(separator === -1 ? options : options.slice(0, separator)).includes('--list')) {
+  if (!listing) {
     preflight?.validate(suite, process.env, application?.id);
   }
 
@@ -54,9 +55,10 @@ export function resolvePlaywrightSettings() {
     evidence,
     baseURL: application ? project.applicationBaseURL(application.id) : baseURL,
     testMatch,
-    reporter,
+    reporter: listing ? [['list']] satisfies ReporterDescription[] : reporter,
     metadata: { framework: name, environment, frameworkVersion: project.frameworkVersion.version,
-      configurationSchemaVersion: project.configurationSchemaVersion, ...(application && { application: application.id }) },
+      configurationSchemaVersion: project.configurationSchemaVersion, ...(application && { application: application.id }),
+      ...(!gate && process.env.QA_CORTEX_RUN_ID && { independentRunId: process.env.QA_CORTEX_RUN_ID }) },
     captureGitInfo: { commit: false, diff: false },
     outputDir: output(paths.testResults),
     projects: execution.browsers.map(name => ({

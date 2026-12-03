@@ -92,4 +92,4 @@ Pass an explicit allowlist of reusable business fields. Keep credentials, tokens
 
 ## Manual cleanup
 
-`test:fresh` clears the report directory and keeps historical runtime exports. To remove expired runs, stop the relevant Playwright processes and delete the corresponding folders in `artifacts/runtime-exports/`. Remove stale `.staging` directories only after their executions have stopped. There is no automatic retention policy.
+`test:fresh` creates an isolated run and preserves historical reports and exports. Managed exports live under `artifacts/runs/<run-id>/runtime-exports/<run-id>/`; direct and legacy suite executions retain `artifacts/runtime-exports/`. Stop the relevant processes before removing expired export folders or stale `.staging` directories. There is no automatic retention policy.

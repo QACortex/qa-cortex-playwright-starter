@@ -45,7 +45,7 @@ function safeTree(root, pattern) {
 
 const artifact = (path, name, type, bytes) => ({ path, name, type, size: bytes.length });
 
-export function collectPrivateReports(root, files, summary) {
+export function collectPrivateReports(root, files, summary, { runtimeDiagnostics = false } = {}) {
   if (!root || !directory(root)) return;
   const manifest = summary.artifacts;
   const folders = project.companionReports(root);
@@ -79,6 +79,13 @@ export function collectPrivateReports(root, files, summary) {
     const bytes = readFileSync(path);
     files.set('artifacts/' + name, bytes);
     manifest.push(artifact('artifacts/' + name, basename(name), type, bytes));
+  }
+  const diagnostics = join(root, 'runtime-diagnostics.json');
+  if (runtimeDiagnostics && regularFile(diagnostics)) {
+    const bytes = readFileSync(diagnostics);
+    const path = 'artifacts/runtime-diagnostics.json';
+    files.set(path, bytes);
+    manifest.push(artifact(path, 'runtime-diagnostics.json', 'Runtime diagnostics', bytes));
   }
 }
 
@@ -117,14 +124,14 @@ function collectAttempts(report) {
   return attempts;
 }
 
-export async function collectRuntimeData(root, report, mode, approved, files, summary) {
+export async function collectRuntimeData(root, report, mode, approved, files, summary, runId) {
   const candidates = new Map();
   const attempts = collectAttempts(report);
   const start = Date.parse(report?.stats?.startTime);
   const end = start + report?.stats?.duration;
   if (!directory(root) || !attempts.size || !Number.isFinite(end)) return;
   for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !runName.test(entry.name)) continue;
+    if (!entry.isDirectory() || !runName.test(entry.name) || (runId && entry.name !== runId)) continue;
     const run = join(root, entry.name);
     const records = [];
     let invalid = false;

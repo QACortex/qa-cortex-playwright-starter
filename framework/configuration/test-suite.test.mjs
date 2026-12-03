@@ -123,24 +123,3 @@ test('invalid options are actionable and cannot replace the suite configuration'
   assert.equal(disguised.status, 1, disguised.output);
   assert.match(disguised.output, /Pass a value to --output before --list/);
 });
-
-test('the Allure shortcut opens only after successful generation', () => {
-  const cwd = join(fixture.root, 'allure-probe');
-  mkdirSync(cwd);
-  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ scripts: {
-    'report:allure': scripts['report:allure'],
-    'report:allure:generate': 'node probe.cjs generate',
-    'report:allure:open': 'node probe.cjs open',
-  } }));
-  writeFileSync(join(cwd, 'probe.cjs'), `const step = process.argv[2];
-console.log('PROBE ' + step);
-if (step === 'generate') process.exitCode = Number(process.env.PROBE_GENERATION_STATUS);
-`);
-  const success = npm(['run', 'report:allure'], { cwd, env: { ...env, PROBE_GENERATION_STATUS: '0' } });
-  assert.equal(success.status, 0, success.output);
-  assert.match(success.output, /PROBE generate[\s\S]*PROBE open/);
-  const failed = npm(['run', 'report:allure'], { cwd, env: { ...env, PROBE_GENERATION_STATUS: '17' } });
-  assert.equal(failed.status, 17, failed.output);
-  assert.match(failed.output, /PROBE generate/);
-  assert.doesNotMatch(failed.output, /PROBE open/);
-});

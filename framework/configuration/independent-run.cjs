@@ -26,7 +26,7 @@ function writeJson(path, value) {
   }
 }
 
-function allocateRun({ suite, application = null, browsers, sourceRunId, env = process.env }) {
+function allocateRun({ suite, application = null, browsers, sourceRunId, repeatEach, env = process.env }) {
   if (sourceRunId !== undefined) project.runPath(sourceRunId);
   const { name: environment } = project.resolveEnvironment(env);
   const runId = createRuntimeRunId();
@@ -38,7 +38,8 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, env = p
     frameworkVersion: project.frameworkVersion.version,
     configurationSchemaVersion: project.configurationSchemaVersion,
     startedAt: new Date().toISOString(), completedAt: null,
-    status: 'running', outcome: null, executionType: 'independent',
+    status: 'running', outcome: null, executionType: sourceRunId ? 'failed-test-rerun' : 'independent',
+    ...(repeatEach !== undefined && { repeatEach }),
     ...(sourceRunId !== undefined && { sourceRunId }),
   };
   writeJson(project.runPath(runId, 'summary.json'), summary);
@@ -62,7 +63,10 @@ async function updateLatest(summary, completionTick) {
       mkdirSync(lock);
       break;
     } catch (error) {
-      if (error.code !== 'EEXIST' || attempt === 199) throw error;
+      if (error.code !== 'EEXIST') throw error;
+      if (attempt === 199) {
+        throw new Error('Latest-run pointer is locked. Stop isolated executions before using the recovery steps in docs/reporting.md.', { cause: error });
+      }
       project.assertArtifactPath(lock);
       await wait(25);
     }
