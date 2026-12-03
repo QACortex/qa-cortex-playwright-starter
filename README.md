@@ -88,7 +88,7 @@ For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and 
 | `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 | `npm test` or `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 
-Start with `npm run test:smoke` for a credential-free run. `npm test` runs All and requires the selected environment's Shop sign-in and registration credentials. Sanity requires sign-in credentials. Regression and All require both accounts even when an override selects only Lab tests. Discovery and direct Lab-only Playwright runs require no Shop credentials.
+Start with `npm run test:smoke` for a credential-free run. `npm test` runs All and requires the selected environment's Shop sign-in and registration credentials. Shop Sanity requires sign-in credentials. Combined and Shop-selected Regression and All runs require both accounts. Use `--app=lab` with a named suite to exclude Shop from its credential preflight. Discovery also runs without Shop credentials.
 
 ```powershell
 npm run test:smoke

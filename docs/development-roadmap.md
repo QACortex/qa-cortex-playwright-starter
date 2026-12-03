@@ -25,6 +25,21 @@ See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for
 | IMP-14 | Explicit action and navigation budgets, configurable local retries, confirmation diagnostics, and bounded local Firefox validation of checkout and Lab synchronization. |
 | NEW-13 | Quick and Release gates reuse native suites, apply structured stage policies, isolate stage artifacts, and show progression on the dashboard and in manual CI. |
 
+## Stage 4 developer experience
+
+Improvement backlog totals after Stage 4 implementation are **25 completed, 1 deferred and 18 pending**.
+
+| Improvement | Status | Outcome |
+| --- | --- | --- |
+| NEW-01 | Completed | `npm run setup` validates Node.js and project configuration, installs locked dependencies and configured browsers, and prepares a missing environment file. |
+| NEW-02 | Completed | `npm run doctor` checks readiness, including dependencies, browser executables, suite discovery and optional reporting prerequisites. |
+| NEW-09 | Completed | `npm run framework:version` reports the installed framework version and schema compatibility independently of the consumer package version. |
+| NEW-10 | Completed | `npm run framework:upgrade:preview -- --help` documents the read-only two-way and three-way preview commands. |
+| NEW-12 | Completed | `npm run generate -- --help` lists the seven application-owned scaffold types and preview options. |
+| NEW-26 | Deferred | The interactive setup wizard remains an optional future enhancement. |
+
+Stage 4 integration passed ESLint, TypeScript and **121 framework validation tests**. The QA runs passed **27/27** in a fresh cross-browser run and **29/29** in the Release Gate, with zero failures, flaky results or skips. Local and Internal stage dashboards exposed the native reports and eligible downloads. The local Public build check withheld private content when publication approval was absent.
+
 ## Optional reference configurations
 
 The [configuration reference](playwright-configuration.md) explains optional Playwright examples for mobile emulation, stored authentication, setup and teardown dependencies, local web servers, visual snapshots, and advanced runner settings.
