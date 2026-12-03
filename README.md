@@ -57,21 +57,19 @@ await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 | Allure Commandline | 2.46.2 |
 | Java | Temurin OpenJDK 21.0.8 |
 
-Install Git, Node.js with npm, and the Playwright browser binaries. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version explicitly in your Node version manager or installer. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. VS Code is optional.
+Install Git and Node.js with npm. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version in your Node version manager or installer. Java is required when generating Allure reports.
 
 ## Quick Start
 
 Open a terminal in the project root, where `package.json` and the lockfile are located.
 
-```powershell
-npm ci
-npx playwright install
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```sh
+npm run setup
 ```
 
-On Linux, use `npx playwright install --with-deps` if the browser system packages are missing. To create the local file in a POSIX shell, use `test -f .env || cp .env.example .env`.
+Setup installs locked dependencies and the configured browsers, validates the project config and creates `.env` from `.env.example` if needed. Review `.env` locally and run `npm run test:all -- --list` to see available tests. [Setup and troubleshooting](docs/setup.md)
 
-Use `ENV=qa` and the `QA_` credential keys, or use `ENV=uat` and the `UAT_` keys in your local `.env`. Keep `.env` local. The shell takes precedence over the file, and each run uses credentials from its selected profile. See [test data and environment setup](docs/test-data-management.md) for required keys and custom profile naming.
+For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and the `UAT_` keys. The shell takes precedence over the file. [Environment and credential setup](docs/test-data-management.md)
 
 ## Test Execution
 
