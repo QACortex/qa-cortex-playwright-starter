@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync } = require('node:fs');
+const { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmdirSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { isRunId } = require('../utilities/data-export.mts');
 const { isFrameworkVersion, isSchemaVersion } = require('../utilities/version-metadata.cjs');
@@ -23,25 +23,49 @@ function runArguments(args, { allowPositionals = false } = {}) {
   return { id, remaining };
 }
 
-function readArtifactJson(path) {
-  assertArtifactFile(path);
-  return JSON.parse(readFileSync(path, 'utf8'));
+function readArtifactJson(path, { maxBytes, digest } = {}) {
+  const stat = assertArtifactFile(path);
+  if (maxBytes === undefined) return JSON.parse(readFileSync(path, 'utf8'));
+  if (stat.size > maxBytes) throw new Error('Artifact exceeds the read limit.');
+  const file = openSync(path, 'r');
+  try {
+    const opened = fstatSync(file);
+    if (opened.dev !== stat.dev || opened.ino !== stat.ino || opened.nlink !== 1 || !opened.isFile() ||
+        opened.size !== stat.size || opened.mtimeMs !== stat.mtimeMs) throw new Error('Artifact changed during inspection.');
+    const buffer = Buffer.allocUnsafe(Math.min(stat.size + 1, maxBytes));
+    let size = 0;
+    while (size < buffer.length) {
+      const next = readSync(file, buffer, size, buffer.length - size, null);
+      if (!next) break;
+      size += next;
+    }
+    const final = fstatSync(file);
+    if (size !== stat.size || final.size !== opened.size || final.mtimeMs !== opened.mtimeMs) {
+      throw new Error('Artifact changed during inspection.');
+    }
+    const bytes = buffer.subarray(0, size);
+    if (digest !== undefined && reportDigest(bytes) !== digest) throw new Error('Report does not match this hosted execution.');
+    return JSON.parse(bytes);
+  } finally {
+    closeSync(file);
+  }
 }
 
 function assertArtifactFile(path) {
   project.assertArtifactPath(path, false);
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.nlink !== 1) throw new Error('Expected a regular artifact file.');
+  return stat;
 }
 
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString() === value;
 
-function readRun(id) {
+function readRun(id, options) {
   const path = project.runPath(id, 'summary.json');
   let run;
   try {
-    run = readArtifactJson(path);
+    run = readArtifactJson(path, options);
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('Selected run was not found. Check the run ID.', { cause: error });
     if (error instanceof SyntaxError) throw new Error('Selected run has unreadable summary metadata.', { cause: error });
@@ -58,6 +82,7 @@ function readRun(id) {
       !isFrameworkVersion(run.frameworkVersion) || !isSchemaVersion(run.configurationSchemaVersion) || !timestamp(run.startedAt) ||
       (run.status === 'running' ? run.completedAt !== null : !timestamp(run.completedAt)) ||
       !['independent', 'failed-test-rerun'].includes(run.executionType) ||
+      (run.selectionScope !== undefined && !['suite', 'filtered', 'unknown'].includes(run.selectionScope)) ||
       (run.repeatEach !== undefined && (!Number.isSafeInteger(run.repeatEach) || run.repeatEach < 1)) ||
       (run.sourceRunId !== undefined && (!isRunId(run.sourceRunId) || run.executionType !== 'failed-test-rerun'))) {
     throw new Error('Selected run has invalid or unsupported summary metadata.');
@@ -171,5 +196,5 @@ function assertArtifactTree(root) {
 
 module.exports = {
   artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, readArtifactJson,
-  readHostedReport, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
+  readHostedReport, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
 };

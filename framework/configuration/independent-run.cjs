@@ -27,7 +27,7 @@ function writeJson(path, value) {
   }
 }
 
-function allocateRun({ suite, application = null, browsers, sourceRunId, repeatEach, hosted, rerun, env = process.env }) {
+function allocateRun({ suite, application = null, browsers, sourceRunId, repeatEach, selectionScope, hosted, rerun, env = process.env }) {
   if (sourceRunId !== undefined) project.runPath(sourceRunId);
   const { name: environment } = project.resolveEnvironment(env);
   const runId = createRuntimeRunId();
@@ -41,6 +41,7 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     startedAt: new Date().toISOString(), completedAt: null,
     status: 'running', outcome: null, executionType: rerun || sourceRunId ? 'failed-test-rerun' : 'independent',
     ...(repeatEach !== undefined && { repeatEach }),
+    ...(selectionScope !== undefined && { selectionScope }),
     ...(sourceRunId !== undefined && { sourceRunId }),
     ...(hosted && { hosted }),
   };

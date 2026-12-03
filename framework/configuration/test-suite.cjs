@@ -36,6 +36,30 @@ for (const [name, short] of Object.entries({ config: 'c', workers: 'j', grep: 'g
 const { tokens } = parseArgs({ args: extra, options, tokens: true, strict: false, allowPositionals: true });
 const isList = tokens.some(token => token.kind === 'option' && token.name === 'list');
 const hasOption = (...names) => tokens.some(token => token.kind === 'option' && names.includes(token.name));
+// Only known non-selecting overrides can accompany a full-suite invocation.
+const selectionFilters = ['grep', 'grep-invert', 'shard', 'test-list', 'test-list-invert', 'only-changed', 'last-failed'];
+const suiteOptions = ['app', 'project', 'workers', 'retries', 'repeat-each', 'timeout', 'global-timeout',
+  'headed', 'trace', 'pass-with-no-tests', 'forbid-only', 'fail-on-flaky-tests', 'quiet'];
+function classifySelection() {
+  if (rerun || hasOption(...selectionFilters) || tokens.some(token => token.kind === 'option' &&
+      (token.name === 'x' || token.name === 'max-failures' && token.value !== '0'))) return 'filtered';
+  let variadicProjects = false;
+  let ambiguous = false;
+  for (const token of tokens) {
+    if (token.kind === 'positional') {
+      if (!variadicProjects) return 'filtered';
+      ambiguous = true;
+    } else {
+      // Playwright accepts more browser names after --project. The generic
+      // parser cannot distinguish those tokens from file filters.
+      variadicProjects = token.kind === 'option' && token.name === 'project';
+    }
+  }
+  if (ambiguous) return 'unknown';
+  if (tokens.some(token => token.kind === 'option' && !suiteOptions.includes(token.name) &&
+      !(token.name === 'max-failures' && token.value === '0'))) return 'unknown';
+  return 'suite';
+}
 const applicationOptions = tokens.filter(token => token.kind === 'option' && token.name === 'app');
 if (applicationOptions.length > 1 || (applicationOptions.length && !applicationOptions[0].value)) {
   throw new Error('Specify one application as --app=<id>.');
@@ -132,7 +156,8 @@ if (rerun) {
 if (managed) project.loadLocalEnvironment();
 const run = managed ? allocateRun({
   suite, application: application?.id ?? null, browsers: source?.browsers ?? (hasOption('project') ? null : suites[suite].browsers),
-  sourceRunId: source?.runId, repeatEach, hosted, rerun, env: source ? { ENV: source.environment } : process.env,
+  sourceRunId: source?.runId, repeatEach, selectionScope: classifySelection(), hosted, rerun,
+  env: source ? { ENV: source.environment } : process.env,
 }) : null;
 const failureFile = rerun && artifact(run, project.defaults.reporting.paths.testResults, '.last-run.json');
 if (rerun) {
