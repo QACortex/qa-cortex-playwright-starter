@@ -29,6 +29,7 @@ export function syntheticProject(overrides = {}) {
       uat: { baseURL: 'https://uat.example.invalid/' },
     },
     suitePreflight: undefined,
+    applications: undefined,
     reporting: undefined,
     publication: { policy: 'automation/synthetic-policy.mjs', repository, environment: 'qa' },
     ...overrides,

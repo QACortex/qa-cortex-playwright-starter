@@ -21,6 +21,7 @@ export type ProjectConfig = {
   links: readonly { label: string; url: string }[];
   defaultEnvironment: string;
   environments: Readonly<Record<string, EnvironmentTargets>>;
+  applications?: Readonly<Record<string, { name: string; testDir: string; target?: string }>>;
   suitePreflight?: string;
   authentication?: { enabled: boolean; reuse: 'shared' | 'worker'; maxAgeMinutes: number };
   reporting?: {

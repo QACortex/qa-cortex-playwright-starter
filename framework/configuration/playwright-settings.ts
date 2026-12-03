@@ -1,5 +1,5 @@
 import { devices, type ReporterDescription } from '@playwright/test';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import project from './project.cjs';
 import { loadSuitePreflight } from './suite-preflight.cjs';
 
@@ -14,9 +14,10 @@ export function resolvePlaywrightSettings() {
   }
 
   const { name: environment, baseURL } = project.resolveEnvironment();
+  const application = project.resolveApplication(process.env.QA_TEST_APPLICATION);
   const suite = process.env.QA_TEST_SUITE;
   const gate = project.gateStage();
-  if (gate && gate.stage !== suite) throw new Error('Quality gate stage does not match the selected suite.');
+  if (gate && (gate.stage !== suite || application)) throw new Error('Quality gate stages require the selected suite and all applications.');
   const output = (path: string) => gate ? project.executionArtifactPath(path) : `artifacts/${path}`;
   const suiteSettings = suite && Object.hasOwn(execution.suites, suite)
     ? execution.suites[suite as keyof typeof execution.suites]
@@ -24,7 +25,14 @@ export function resolvePlaywrightSettings() {
   const options = process.argv.slice(2);
   const separator = options.indexOf('--');
   const preflight = loadSuitePreflight();
-  if (!(separator === -1 ? options : options.slice(0, separator)).includes('--list')) preflight?.validate(suite);
+  if (!(separator === -1 ? options : options.slice(0, separator)).includes('--list')) {
+    preflight?.validate(suite, process.env, application?.id);
+  }
+
+  const testMatch = application
+    ? new RegExp('^' + resolve(project.root, application.testDir).split(/[\\/]/)
+      .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]') + '[/\\\\].*\\.(spec|test)\\.ts$')
+    : ['**/*.spec.ts', '**/*.test.ts'];
 
   const reporter: ReporterDescription[] = [
     ['list'],
@@ -43,9 +51,10 @@ export function resolvePlaywrightSettings() {
     grep: suiteSettings && suite !== 'all' ? new RegExp('@' + suite + '\\b') : undefined,
     browser,
     evidence,
-    baseURL,
+    baseURL: application ? project.applicationBaseURL(application.id) : baseURL,
+    testMatch,
     reporter,
-    metadata: { framework: name, environment },
+    metadata: { framework: name, environment, ...(application && { application: application.id }) },
     captureGitInfo: { commit: false, diff: false },
     outputDir: output(paths.testResults),
     projects: execution.browsers.map(name => ({

@@ -8,10 +8,11 @@ import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/p
 const suite = process.env.SELECTED_SUITE;
 if (!Object.hasOwn(project.settings.execution.suites, suite)) throw new Error('Unsupported suite.');
 project.resolveEnvironment();
+const application = project.resolveApplication(process.env.SELECTED_APPLICATION);
 const env = { ...process.env };
 try {
   await preparePublicSuiteInputs(suite, env);
-  preflight.loadSuitePreflight()?.validate(suite, env);
+  preflight.loadSuitePreflight()?.validate(suite, env, application?.id);
   const approved = project.isHostedPublication(env) && env.PRIVATE_DIAGNOSTICS !== 'true' && demoCredentialsApproved(env);
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `demo_report_approved=${approved}\n`);
 } catch {
@@ -23,7 +24,7 @@ if (!process.exitCode) {
   project.cleanExecution();
   const launcher = fileURLToPath(new URL('./test-suite.cjs', import.meta.url));
   const privateDiagnostics = env.PRIVATE_DIAGNOSTICS === 'true';
-  const child = spawn(process.execPath, [launcher, suite], {
+  const child = spawn(process.execPath, [launcher, suite, ...(application ? [`--app=${application.id}`] : [])], {
     cwd: project.root, env, stdio: privateDiagnostics ? 'inherit' : 'ignore',
   });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => child.kill(signal));

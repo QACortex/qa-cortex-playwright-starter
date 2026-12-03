@@ -20,6 +20,10 @@ on:
         type: choice
         default: independent
         options: [independent, quick, release]
+      application:
+        description: Application ID or all (independent execution only)
+        type: string
+        default: all
       private_diagnostics:
         description: Upload raw diagnostic artifacts in a private repository
         type: boolean
@@ -43,6 +47,7 @@ jobs:
       EXECUTION_STRATEGY: ${{ inputs.strategy || 'independent' }}
       SELECTED_BROWSER: ${{ (inputs.suite == 'regression' || inputs.suite == 'all') && 'all' || 'chromium' }}
       SELECTED_SUITE: ${{ inputs.suite }}
+      SELECTED_APPLICATION: ${{ inputs.application || 'all' }}
       PRIVATE_DIAGNOSTICS: ${{ inputs.private_diagnostics && github.event.repository.private == true && github.event.repository.visibility == 'private' && 'true' || 'false' }}
 
     steps:
@@ -78,6 +83,7 @@ jobs:
 
       - name: Install browsers and system dependencies
         run: |
+          node -e 'const project = require("./framework/configuration/project.cjs"); const app = project.resolveApplication(process.env.SELECTED_APPLICATION); if (app && process.env.EXECUTION_STRATEGY !== "independent") throw new Error("Quality gates require all applications.")'
           if [[ "$EXECUTION_STRATEGY" != independent ]]; then
             selection="$(node -e 'const {settings}=require("./framework/configuration/project.cjs"); const key=process.env.EXECUTION_STRATEGY; if (!["quick","release"].includes(key)) process.exit(1); console.log([...new Set(settings.qualityGates[key].flatMap(stage => settings.execution.suites[stage].browsers))].join(" "))')"
             read -r -a browsers <<< "$selection"
@@ -91,14 +97,14 @@ jobs:
       - name: Execute Playwright automation
         id: tests
         env:
-          QA_USERNAME: ${{ inputs.environment == 'qa' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.QA_USERNAME || '' }}
-          QA_PASSWORD: ${{ inputs.environment == 'qa' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.QA_PASSWORD || '' }}
-          QA_REGISTRATION_EMAIL: ${{ inputs.environment == 'qa' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_EMAIL || '' }}
-          QA_REGISTRATION_PASSWORD: ${{ inputs.environment == 'qa' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_PASSWORD || '' }}
-          UAT_USERNAME: ${{ inputs.environment == 'uat' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.UAT_USERNAME || '' }}
-          UAT_PASSWORD: ${{ inputs.environment == 'uat' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.UAT_PASSWORD || '' }}
-          UAT_REGISTRATION_EMAIL: ${{ inputs.environment == 'uat' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_EMAIL || '' }}
-          UAT_REGISTRATION_PASSWORD: ${{ inputs.environment == 'uat' && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_PASSWORD || '' }}
+          QA_USERNAME: ${{ inputs.environment == 'qa' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.QA_USERNAME || '' }}
+          QA_PASSWORD: ${{ inputs.environment == 'qa' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.QA_PASSWORD || '' }}
+          QA_REGISTRATION_EMAIL: ${{ inputs.environment == 'qa' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_EMAIL || '' }}
+          QA_REGISTRATION_PASSWORD: ${{ inputs.environment == 'qa' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.QA_REGISTRATION_PASSWORD || '' }}
+          UAT_USERNAME: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.UAT_USERNAME || '' }}
+          UAT_PASSWORD: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.UAT_PASSWORD || '' }}
+          UAT_REGISTRATION_EMAIL: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_EMAIL || '' }}
+          UAT_REGISTRATION_PASSWORD: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_PASSWORD || '' }}
           QA_CI_RUNTIME_DIAGNOSTICS: '1'
         run: |
           case "$ENV" in

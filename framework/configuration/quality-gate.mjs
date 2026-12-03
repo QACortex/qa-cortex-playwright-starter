@@ -28,6 +28,9 @@ if (!['quick', 'release'].includes(strategy) || extra.length) {
   throw new Error('Use npm run gate:quick or npm run gate:release without execution overrides.');
 }
 project.loadLocalEnvironment();
+if ([process.env.SELECTED_APPLICATION, process.env.QA_TEST_APPLICATION].some(id => id && id !== 'all')) {
+  throw new Error('Quality gates require all applications. Use an independent suite for application selection.');
+}
 const { name: environment } = project.resolveEnvironment();
 const runId = 'gate-' + randomUUID().replaceAll('-', '');
 const root = project.gatePath(runId);

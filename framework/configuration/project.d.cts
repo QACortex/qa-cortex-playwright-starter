@@ -10,3 +10,5 @@ export function executionArtifactPath(...parts: string[]): string;
 export function gateStage(): { run: string; stage: string; path: string } | null;
 export function loadLocalEnvironment(): void;
 export function resolveEnvironment(env?: { ENV?: string }): EnvironmentTargets & { name: string };
+export function resolveApplication(id?: string): { id: string; name: string; testDir: string; target?: string } | undefined;
+export function applicationBaseURL(id: string, env?: { ENV?: string }): string;

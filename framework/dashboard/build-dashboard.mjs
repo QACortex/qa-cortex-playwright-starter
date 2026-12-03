@@ -26,14 +26,39 @@ function resultStatus(counts) {
   return 'skipped';
 }
 
+function statistics(counts) {
+  const reported = total(counts);
+  const executed = counts.passed + counts.failed + counts.flaky;
+  return reported ? { ...counts, total: reported, passPercentage: executed ? Math.round(counts.passed / executed * 1000) / 10 : null } : null;
+}
+
 export function createSummary(report, env = {}, now = new Date()) {
   const browser = ['all', ...browsers].includes(env.SELECTED_BROWSER) ? env.SELECTED_BROWSER : null;
   const selected = browser === 'all' ? browsers : browsers.filter(project => project === browser);
-  const projects = Object.fromEntries(browsers.map(project => [
+  const newProjects = () => Object.fromEntries(browsers.map(project => [
     project, { counts: emptyCounts(), duration: 0, hasDuration: false, invalidDuration: false },
   ]));
+  const projects = newProjects();
   const counts = emptyCounts();
+  const applications = new Map(Object.entries(project.settings.applications ?? {}).map(([id, { name }]) =>
+    [id, { id, name, counts: emptyCounts(), projects: newProjects() }]));
   let incomplete = false;
+
+  function recordAttempt(entry, test, outcome) {
+    entry.counts[outcome]++;
+    if (!Array.isArray(test.results)) {
+      entry.invalidDuration = true;
+      return;
+    }
+    for (const attempt of test.results) {
+      if (!milliseconds(attempt?.duration)) {
+        entry.invalidDuration = true;
+        continue;
+      }
+      entry.duration += attempt.duration;
+      entry.hasDuration = true;
+    }
+  }
 
   function visit(suites) {
     if (suites === undefined) return;
@@ -51,6 +76,7 @@ export function createSummary(report, env = {}, now = new Date()) {
           incomplete = true;
           continue;
         }
+        const application = applications.get(project.applicationForTestFile(spec.file));
         for (const test of spec.tests) {
           const project = test?.projectName;
           const outcome = Object.hasOwn(resultKeys, test?.status) ? resultKeys[test.status] : null;
@@ -59,20 +85,11 @@ export function createSummary(report, env = {}, now = new Date()) {
             continue;
           }
           // Playwright provides one outcome per logical test; its results hold individual attempts.
-          const entry = projects[project];
           counts[outcome]++;
-          entry.counts[outcome]++;
-          if (!Array.isArray(test.results)) {
-            entry.invalidDuration = true;
-            continue;
-          }
-          for (const attempt of test.results) {
-            if (!milliseconds(attempt?.duration)) {
-              entry.invalidDuration = true;
-              continue;
-            }
-            entry.duration += attempt.duration;
-            entry.hasDuration = true;
+          recordAttempt(projects[project], test, outcome);
+          if (application) {
+            application.counts[outcome]++;
+            recordAttempt(application.projects[project], test, outcome);
           }
         }
       }
@@ -90,8 +107,18 @@ export function createSummary(report, env = {}, now = new Date()) {
     && selected.every(project => total(projects[project].counts) > 0);
   const dataStatus = complete ? 'complete' : reported > 0 ? 'partial' : 'unavailable';
   const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
-  const executed = counts.passed + counts.failed + counts.flaky;
   const runId = /^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '') ? env.GITHUB_RUN_ID : null;
+  const executionApplication = applications.get(report?.config?.metadata?.application);
+  const browserResults = entries => browsers.map(project => {
+    const entry = entries[project];
+    return {
+      name: project,
+      counts: entry.counts,
+      status: !browser ? 'unavailable' : !selected.includes(project) ? 'not-run'
+        : total(entry.counts) ? resultStatus(entry.counts) : 'unavailable',
+      durationSeconds: entry.hasDuration && !entry.invalidDuration ? seconds(entry.duration) : null,
+    };
+  });
 
   // Build a new object from approved values. Never copy report fields or attachments into the site.
   return {
@@ -107,17 +134,13 @@ export function createSummary(report, env = {}, now = new Date()) {
     runUrl: runId ? `${project.repositoryUrl}/actions/runs/${runId}` : null,
     commit: /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '') ? env.GITHUB_SHA.slice(0, 7) : null,
     updatedAt: now.toISOString(),
-    statistics: reported ? { ...counts, total: reported, passPercentage: executed ? Math.round(counts.passed / executed * 1000) / 10 : null } : null,
-    browsers: browsers.map(project => {
-      const entry = projects[project];
-      return {
-        name: project,
-        counts: entry.counts,
-        status: !browser ? 'unavailable' : !selected.includes(project) ? 'not-run'
-          : total(entry.counts) ? resultStatus(entry.counts) : 'unavailable',
-        durationSeconds: entry.hasDuration && !entry.invalidDuration ? seconds(entry.duration) : null,
-      };
-    }),
+    statistics: statistics(counts),
+    browsers: browserResults(projects),
+    ...(executionApplication && { executionApplication: executionApplication.id }),
+    ...(applications.size && { applications: [...applications.values()].map(({ id, name, counts, projects }) => ({
+      id, name, statistics: statistics(counts) ?? { ...emptyCounts(), total: 0, passPercentage: null },
+      browsers: browserResults(projects),
+    })) }),
     reports: { playwright: false, allure: false },
   };
 }
@@ -204,15 +227,16 @@ async function generate({ variables = process.env, jsonPath = process.argv[2], g
   }
 
   const reportedEnvironment = report?.config?.metadata?.environment;
+  const filteredApplication = Object.hasOwn(report?.config?.metadata ?? {}, 'application');
   const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: 'all', ...variables };
   const publicationEnvironmentMatches = env.ENV === project.settings.publication?.environment &&
     (reportedEnvironment === undefined || reportedEnvironment === env.ENV);
-  if (mode === 'public' && !publicationEnvironmentMatches) env.PUBLIC_DEMO_APPROVED = 'false';
+  if (mode === 'public' && (!publicationEnvironmentMatches || filteredApplication)) env.PUBLIC_DEMO_APPROVED = 'false';
   env.SELECTED_BROWSER = selectBrowser(report, variables.SELECTED_BROWSER);
   const summary = createSummary(report, env);
   if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (
     !['success', 'failure', 'cancelled', 'interrupted'].includes(env.TEST_OUTCOME) || summary.dataStatus === 'unavailable' || !publicationPolicy || !project.isHostedPublication(env)
-    || !publicationEnvironmentMatches
+    || !publicationEnvironmentMatches || filteredApplication
     || !summary.runUrl || !summary.commit || !summary.environment || !summary.browser || !summary.suite
   )) {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');
