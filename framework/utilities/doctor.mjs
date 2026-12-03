@@ -10,34 +10,7 @@ const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
 const suites = ['smoke', 'sanity', 'regression', 'all'];
 const browsers = ['chromium', 'firefox', 'webkit'];
 
-const configurationProbe = `
-  const fs = require('node:fs');
-  let project;
-  try {
-    project = require('./framework/configuration/project.cjs');
-  } catch (error) {
-    if (error.code !== 'CONFIG_SCHEMA_UNSUPPORTED') throw error;
-    fs.writeFileSync(3, JSON.stringify({ unsupportedSchema: true }));
-    return;
-  }
-  const { name, execution, browser } = project.settings;
-  const result = { name, browsers: execution.browsers, headless: browser.headless, schema: project.configurationSchemaVersion,
-    applications: Object.keys(project.settings.applications ?? {}).length, environment: false };
-  try {
-    project.loadLocalEnvironment();
-    project.resolveEnvironment();
-    result.environment = true;
-  } catch {}
-  if (result.environment) {
-    try {
-      const preflight = require('./framework/configuration/suite-preflight.cjs').loadSuitePreflight();
-      if (preflight) result.credentials = ${JSON.stringify(suites)}.map(suite => {
-        try { preflight.validate(suite); return true; } catch { return false; }
-      });
-    } catch { result.invalidPreflight = true; }
-  }
-  fs.writeFileSync(3, JSON.stringify(result));
-`;
+const configurationProbePath = fileURLToPath(new URL('./doctor-configuration-probe.cjs', import.meta.url));
 
 const browserProbe = `
   const fs = require('node:fs');
@@ -93,8 +66,8 @@ export function diagnose({
   const runChild = (command, args, options = {}) => run(command, args, {
     cwd: root, encoding: 'utf8', timeout: 10_000, windowsHide: true, maxBuffer: 1024 * 1024, ...options,
   });
-  const node = (source) => {
-    const result = runChild(process.execPath, ['-e', source], { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });
+  const readProbe = (args) => {
+    const result = runChild(process.execPath, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });
     if (result.status !== 0) return null;
     try { return JSON.parse(result.output[3]); } catch { return null; }
   };
@@ -139,7 +112,7 @@ export function diagnose({
     else add('SKIP', 'Repository', 'Git working-tree status is unavailable for this checkout.');
   }
 
-  const available = nodeCompatible && installed ? node(browserProbe) : null;
+  const available = nodeCompatible && installed ? readProbe(['-e', browserProbe]) : null;
   if (!nodeCompatible || !installed) add('SKIP', 'Playwright', 'Requires compatible Node.js and installed dependencies.');
   else if (!safeVersion(available?.version)) add('FAIL', 'Playwright', 'Run npm ci to restore the locked Playwright installation.');
   else add('PASS', 'Playwright', available.version);
@@ -152,7 +125,7 @@ export function diagnose({
   } catch {
     add('FAIL', 'Framework version', 'Restore framework/version.json from the installed framework.');
   }
-  const probe = nodeCompatible && installed && framework ? node(`(() => { ${configurationProbe} })()`) : null;
+  const probe = nodeCompatible && installed && framework ? readProbe([configurationProbePath, ...suites]) : null;
   const config = probe?.unsupportedSchema ? null : probe;
   if (!nodeCompatible || !installed || !framework) add('SKIP', 'Configuration', 'Requires compatible Node.js, installed dependencies and framework metadata.');
   else if (probe?.unsupportedSchema) add('FAIL', 'Configuration schema', `Use schema ${framework.configurationSchemaVersion}. See docs/version-management.md.`);
