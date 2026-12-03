@@ -42,11 +42,12 @@ Stage 4 integration passed ESLint, TypeScript and **121 framework validation tes
 
 ## Stage 5 reporting and analytics
 
-The improvement backlog now has **26 completed, 2 deferred and 16 pending**.
+The improvement backlog now has **27 completed, 2 deferred and 15 pending**.
 
 | Improvement | Status | Outcome |
 | --- | --- | --- |
 | IMP-10 – Reporting configuration and run isolation | Completed | Managed executions isolate artifacts by default. Local and hosted reporting select the intended execution, and Public reporting verifies the hosted workflow run and attempt. |
+| IMP-09 – Runtime export simplification | Completed | Verified the existing two-argument staging call and clarified optional case IDs, finalization, run paths and Public approval in the [runtime export guide](runtime-data-export.md). |
 | NEW-16 – Failure categorisation | Deferred | Failure categorisation remains deferred as agreed. |
 
 IMP-10 validation passed **129 framework tests** and **58 QA application test instances**. The independent Smoke, Sanity and Regression runs accounted for 29 passing instances, and the Release Gate accounted for another 29. SHA-256 comparison confirmed that all **85 independent-run artifact files** were preserved through the Release Gate.

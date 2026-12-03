@@ -41,7 +41,7 @@ In a spec under `automation/tests/shop/`, stage a validated business reference u
 ```ts
 import { stageRuntimeData } from '../../../framework/utilities/data-export.mjs';
 
-await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
+await stageRuntimeData(testInfo, { reference: validatedReference });
 ```
 
 ## Prerequisites and verified versions
@@ -244,6 +244,8 @@ See the [configuration guide](docs/playwright-configuration.md) for optional pre
 Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. Phase 7 completed hosted validation. The manual GitHub Actions workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure verified that the job stayed failed and retained diagnostic artifacts. The live dashboard and interactive reports are published through GitHub Actions and GitHub Pages. See the [development roadmap](docs/development-roadmap.md).
 
 Stage 5 progress includes completed **IMP-10 – Reporting configuration and run isolation** and deferred **NEW-16 – Failure categorisation**. IMP-10 passed **129 framework tests** and **58 QA application test instances**, preserved **85 artifact files**, and passed manual dashboard verification. Live GitHub Actions and GitHub Pages validation for isolated reporting remains pending Stage 5 integration. See the [Stage 5 roadmap](docs/development-roadmap.md#stage-5-reporting-and-analytics).
+
+**IMP-09 – Runtime export simplification** is complete through verification of the existing two-argument API and updates to the [runtime export guide](docs/runtime-data-export.md).
 
 ## License
 
