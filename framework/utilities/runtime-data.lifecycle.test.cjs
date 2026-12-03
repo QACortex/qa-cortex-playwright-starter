@@ -26,6 +26,7 @@ async function fixture(t) {
   const localSettings = { ...settings };
   delete localSettings.publication;
   delete localSettings.suitePreflight;
+  delete localSettings.applications;
   delete localSettings.reporting;
   await mkdir(join(root, 'config'));
   await writeFile(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify(localSettings));

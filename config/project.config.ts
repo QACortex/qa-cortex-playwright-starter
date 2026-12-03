@@ -36,6 +36,10 @@ const settings = {
   // Use ENV in .env or the shell to select a configured non-production target.
   defaultEnvironment: 'qa',
   environments,
+  applications: {
+    shop: { name: 'QA Cortex Shop', testDir: 'automation/tests/shop' },
+    lab: { name: 'Test Automation Lab', testDir: 'automation/tests/lab', target: 'lab' },
+  },
 
   // Apps can opt in with their own login and session validation fixture.
   authentication: { enabled: false, reuse: 'worker', maxAgeMinutes: 60 },

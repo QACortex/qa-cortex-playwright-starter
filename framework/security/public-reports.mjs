@@ -493,7 +493,8 @@ function prepareAllure(root, summary, expectedAttempts) {
 
 export async function preparePublicReports(reportRoot, summary, env, report, diagnostic = () => {}) {
   const exports = new Map();
-  const authorized = publicationPolicy && project.isHostedPublication(env) && env.PRIVATE_DIAGNOSTICS !== 'true';
+  const authorized = publicationPolicy && project.isHostedPublication(env) && env.PRIVATE_DIAGNOSTICS !== 'true' &&
+    !Object.hasOwn(report?.config?.metadata ?? {}, 'application');
   if (!authorized || env.PUBLIC_DEMO_APPROVED !== 'true' || (summary.dataStatus !== 'complete' && !summary.reportIntegrity)) {
     const reason = !authorized ? 'No approved application publication policy for this run.' : env.PUBLIC_DEMO_APPROVED !== 'true' ? 'Application inputs were not approved.' : 'Execution evidence could not be reconciled.';
     for (const name of ['playwright', 'allure']) diagnostic(name, 'blocked-policy', reason);

@@ -15,6 +15,7 @@ const repositoryPattern = /^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i;
 const segment = '[a-z0-9][a-z0-9_.-]*';
 const automationPattern = new RegExp('^automation/(?:' + segment + '/)*' + segment + '\\.(?:cjs|mjs)$');
 const environmentSelector = /^[a-z][a-z0-9_-]*$/;
+const applicationDirectory = /^automation\/tests(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]*)+$/;
 const publicationEnvironmentSelector = /^[a-z][a-z0-9-]{0,19}$/;
 const reservedProductionSelector = /^prod(?:uction)?(?:$|[-_])/;
 const suiteNames = ['smoke', 'sanity', 'regression', 'all'];
@@ -82,7 +83,7 @@ function validateProject() {
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
   if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
-    'links', 'defaultEnvironment', 'environments', 'suitePreflight', 'authentication', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
+    'links', 'defaultEnvironment', 'environments', 'applications', 'suitePreflight', 'authentication', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
     const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
       publication, browser, evidence, qualityGates } = settings;
@@ -113,6 +114,31 @@ function validateProject() {
             expect(`${targetPath} name`, target, matches(target, environmentSelector), 'a lowercase target name using letters, digits, hyphens or underscores');
             expect(targetPath, url, validUrl(url), urlExpectation);
           }
+        }
+      }
+    }
+    const applications = settings.applications;
+    if (applications !== undefined && record('applications', applications)) {
+      const directories = [];
+      for (const [index, [id, application]] of Object.entries(applications).entries()) {
+        const path = `applications[entry #${index + 1}]`;
+        expect(`${path} id`, id, matches(id, environmentSelector) && id !== 'all', 'a lowercase application ID other than all');
+        if (!record(path, application, ['name', 'testDir', 'target'])) continue;
+        expect(`${path}.name`, application.name, nonEmpty(application.name) && /^[^\r\n\t]{1,80}$/.test(application.name),
+          'a non-empty single-line display name of up to 80 characters');
+        if (expect(`${path}.testDir`, application.testDir, isApplicationDirectory(application.testDir),
+          'an existing directory below automation/tests/ without symbolic links')) {
+          const directory = application.testDir.toLowerCase();
+          if (directories.some(other => directory === other || directory.startsWith(other + '/') || other.startsWith(directory + '/'))) {
+            errors.push(`${path}.testDir: application directories must not overlap.`);
+          }
+          directories.push(directory);
+        }
+        if (application.target !== undefined) {
+          expect(`${path}.target`, application.target, matches(application.target, environmentSelector) &&
+            objectRecord(environments) && Object.values(environments).every(profile =>
+              objectRecord(profile?.targets) && Object.hasOwn(profile.targets, application.target)),
+          'a named target configured in every environment');
         }
       }
     }
@@ -252,6 +278,38 @@ function resolveAutomationModule(file, extension) {
   }
 }
 
+function isApplicationDirectory(directory) {
+  if (!matches(directory, applicationDirectory)) return false;
+  const path = resolve(root, directory);
+  try {
+    checkedPath(root, path);
+    return existsSync(path);
+  } catch {
+    return false;
+  }
+}
+
+function resolveApplication(id) {
+  if (id === undefined || id === '' || id === 'all') return undefined;
+  if (!Object.hasOwn(settings.applications ?? {}, id)) {
+    throw new Error('Unknown application selection. Choose an ID defined in config/project.config.ts or use all.');
+  }
+  return { id, ...settings.applications[id] };
+}
+
+function applicationBaseURL(id, env = process.env) {
+  const application = resolveApplication(id);
+  const profile = resolveEnvironment(env);
+  return application?.target ? profile.targets[application.target] : profile.baseURL;
+}
+
+function applicationForTestFile(file) {
+  if (typeof file !== 'string' || !/^(?:[\w.-]+\/)*[\w.-]+$/.test(file) ||
+      file.split('/').some(part => part === '.' || part === '..')) return undefined;
+  return Object.entries(settings.applications ?? {}).find(([, application]) =>
+    ('automation/tests/' + file).startsWith(application.testDir + '/'))?.[0];
+}
+
 function policyPath() {
   const { policy, repository, environment } = settings.publication ?? {};
   if (!matches(environment, publicationEnvironmentSelector) ||
@@ -261,6 +319,7 @@ function policyPath() {
 
 function isHostedPublication(env) {
   return Boolean(policyPath()) && env.GITHUB_ACTIONS === 'true' &&
+    ![env.SELECTED_APPLICATION, env.QA_TEST_APPLICATION].some(id => id && id !== 'all') &&
     env.GITHUB_REPOSITORY === settings.repository && env.GITHUB_REF === 'refs/heads/main' &&
     env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.ENV === settings.publication.environment;
 }
@@ -318,7 +377,8 @@ function cleanExecution() {
 
 module.exports = {
   settings, defaults, root, repositoryUrl, artifactPath, assertArtifactPath, resolveEnvironment,
-  isSupportedEnvironment, resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution,
+  isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
+  resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution,
   gatePath, gateStage, executionArtifactPath, loadLocalEnvironment,
 };
 

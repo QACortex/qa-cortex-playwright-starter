@@ -84,16 +84,6 @@ function render(summary) {
     runLink.href = summary.runUrl;
     runLink.hidden = false;
   }
-  for (const key of ['total', 'passed', 'failed', 'flaky', 'skipped']) text(key, displayNumber(summary.statistics?.[key]));
-  const rate = summary.statistics?.passPercentage;
-  text('pass-percentage', Number.isFinite(rate) && rate >= 0 && rate <= 100 ? `${displayNumber(rate)}%` : '—');
-
-  for (const name of ['chromium', 'firefox', 'webkit']) {
-    const result = Array.isArray(summary.browsers) ? summary.browsers.find(browser => browser?.name === name) : null;
-    setStatus(`${name}-status`, result?.status);
-    text(`${name}-duration`, displayDuration(result?.durationSeconds));
-    text(`${name}-counts`, result?.counts && ['passed', 'failed', 'flaky', 'skipped'].map(key => `${label(key)} ${displayNumber(result.counts[key])}`).join(' · ') || '—');
-  }
   for (const report of ['playwright', 'allure']) {
     const available = summary.reports?.[report] === true;
     byId(`${report}-report`).hidden = !available;
@@ -103,7 +93,35 @@ function render(summary) {
     reason.textContent = !available && status?.reason || '';
     reason.hidden = !reason.textContent;
   }
-  renderDownloads(summary);
+  const applications = Array.isArray(summary.applications) ? summary.applications : [];
+  const executionApplication = applications.find(item => item.id === summary.executionApplication);
+  const select = byId('application-filter');
+  byId('application-controls').hidden = !applications.length;
+  for (const application of applications) select.add(new Option(application.name, application.id));
+  select.onchange = () => {
+    const application = applications.find(item => item.id === select.value);
+    text('application-scope', application
+      ? 'Statistics, browser results and individual runtime exports are filtered. Native reports and other evidence cover the full run.'
+      : executionApplication
+        ? `This run selected ${executionApplication.name}. Reports and downloads cover that execution.`
+        : 'Statistics and downloads cover the full run.');
+    renderApplicationView(summary, application);
+  };
+  select.onchange();
+}
+
+function renderApplicationView(summary, application) {
+  const view = application ?? summary;
+  for (const key of ['total', 'passed', 'failed', 'flaky', 'skipped']) text(key, displayNumber(view.statistics?.[key]));
+  const rate = view.statistics?.passPercentage;
+  text('pass-percentage', Number.isFinite(rate) && rate >= 0 && rate <= 100 ? `${displayNumber(rate)}%` : '—');
+  for (const name of ['chromium', 'firefox', 'webkit']) {
+    const result = Array.isArray(view.browsers) ? view.browsers.find(browser => browser?.name === name) : null;
+    setStatus(`${name}-status`, result?.status);
+    text(`${name}-duration`, displayDuration(result?.durationSeconds));
+    text(`${name}-counts`, result?.counts && ['passed', 'failed', 'flaky', 'skipped'].map(key => `${label(key)} ${displayNumber(result.counts[key])}`).join(' · ') || '—');
+  }
+  renderDownloads(summary, application?.id);
 }
 
 function renderGate(gate, mode) {
@@ -198,14 +216,15 @@ async function openJson(file) {
   }
 }
 
-function renderDownloads(summary) {
+function renderDownloads(summary, application) {
   const status = summary.runtimeStatus;
   const rows = (Array.isArray(summary.runtime) ? summary.runtime : [])
-    .filter(file => safeDownload(file?.path));
-  text('runtime-status', [label(status?.state), status?.reason,
-    status?.blocked ? 'Some exports were withheld by policy.' : ''].filter(Boolean).join(' '));
+    .filter(file => safeDownload(file?.path) && (!application || file.application === application));
+  text('runtime-status', application && !rows.length ? 'No runtime exports for this application.' :
+    [label(status?.state), status?.reason, status?.blocked ? 'Some exports were withheld by policy.' : ''].filter(Boolean).join(' '));
   const zip = byId('runtime-zip');
-  if (rows.length && summary.runtimeZip === 'runtime/exports.zip') {
+  zip.hidden = true;
+  if (!application && rows.length && summary.runtimeZip === 'runtime/exports.zip') {
     zip.href = './' + summary.runtimeZip;
     zip.hidden = false;
   }
@@ -246,6 +265,8 @@ function renderDownloads(summary) {
   }
   for (const key of filters) {
     const select = byId('filter-' + key);
+    select.length = 1;
+    select.selectedIndex = 0;
     for (const entry of new Set(rows.map(file => value(file, key)))) {
       select.add(new Option(key === 'browser' ? label(entry) : entry, entry));
     }
@@ -254,9 +275,11 @@ function renderDownloads(summary) {
   if (rows.length) renderRows();
 
   const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
-    .filter(file => safeDownload(file?.path));
+    .filter(file => safeDownload(file?.path) && (!application || !file.path.startsWith('runtime/') ||
+      rows.some(row => row.path === file.path)));
   text('artifact-status', label(summary.artifactStatus));
   const list = byId('artifact-list');
+  list.replaceChildren();
   list.hidden = !artifacts.length;
   for (const file of artifacts) {
     const item = document.createElement('li');

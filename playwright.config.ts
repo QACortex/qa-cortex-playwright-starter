@@ -3,13 +3,13 @@ import { resolvePlaywrightSettings } from './framework/configuration/playwright-
 
 const {
   execution, browser, evidence, baseURL, reporter,
-  metadata, captureGitInfo, outputDir, projects, workers, grep,
+  metadata, captureGitInfo, outputDir, projects, workers, grep, testMatch,
 } = resolvePlaywrightSettings();
 
 export default defineConfig({
   // Test discovery
   testDir: './automation/tests',
-  testMatch: ['**/*.spec.ts', '**/*.test.ts'],
+  testMatch,
   respectGitIgnore: true,
   grep,
 

@@ -22,7 +22,8 @@ function assertDistinct(username, registrationEmail) {
   }
 }
 
-function validateShopSuiteCredentials(suite, env = process.env) {
+function validateShopSuiteCredentials(suite, env = process.env, application) {
+  if (application && application !== 'shop') return;
   if (suite !== 'sanity' && suite !== 'regression' && suite !== 'all') return;
   const { fields: { username, password, registrationEmail, registrationPassword } } = readShopCredentials(env);
   const needsRegistration = suite !== 'sanity';

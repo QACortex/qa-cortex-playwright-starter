@@ -95,7 +95,7 @@ function attemptKey(title, project, at, retry) {
 }
 
 function collectAttempts(report) {
-  const set = new Set();
+  const attempts = new Map();
   function visit(suites) {
     if (!Array.isArray(suites)) return;
     for (const suite of suites) {
@@ -103,7 +103,10 @@ function collectAttempts(report) {
         for (const test of Array.isArray(spec?.tests) ? spec.tests : []) {
           if (test?.expectedStatus !== 'passed') continue;
           for (const result of Array.isArray(test.results) ? test.results : []) {
-            if (result?.status === 'passed') set.add(attemptKey(spec.title, test.projectName, result.startTime, result.retry));
+            if (result?.status === 'passed') {
+              const key = attemptKey(spec.title, test.projectName, result.startTime, result.retry);
+              attempts.set(key, attempts.has(key) ? undefined : project.applicationForTestFile(spec.file));
+            }
           }
         }
       }
@@ -111,7 +114,7 @@ function collectAttempts(report) {
     }
   }
   visit(report?.suites);
-  return set;
+  return attempts;
 }
 
 export async function collectRuntimeData(root, report, mode, approved, files, summary) {
@@ -151,7 +154,7 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
   }
 
   let blocked = 0;
-  for (const { item, name } of [...candidates.values()][0].records) {
+  for (const { key, item, name } of [...candidates.values()][0].records) {
     const reviewed = mode === 'public' ? publicRuntimeRecord(item) : item;
     const exported = reviewed ? { ...item, data: reviewed.data } : null;
     if (mode === 'public' && (!approved || !exported ||
@@ -168,6 +171,7 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
       ...artifact(path, name, type, bytes), testId: item.testId, title: item.testTitle,
       browser: item.project, environment: item.environment, runId: item.runId, executedAt: item.executedAt,
       retry: item.retry, repeatIndex: item.repeatIndex,
+      ...(attempts.get(key) && { application: attempts.get(key) }),
     });
     summary.artifacts.push(artifact(path, name, type, bytes));
   }

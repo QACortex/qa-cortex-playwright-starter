@@ -81,6 +81,35 @@ test('matches finalized exports to a passed attempt and excludes historical and 
   }
 });
 
+test('runtime download entries identify the owning spec even when two applications use the same title', async t => {
+  const project = syntheticProject({ applications: {
+    primary: { name: 'Primary', testDir: 'automation/tests/primary' },
+    secondary: { name: 'Secondary', testDir: 'automation/tests/secondary' },
+  } });
+  for (const application of ['primary', 'secondary']) {
+    mkdirSync(join(project.root, 'automation/tests', application), { recursive: true });
+  }
+  const { collectRuntimeData: collect } = await project.load('reporting/dashboard-artifacts.mjs');
+  const root = rootFor(t);
+  const current = join(root, raw.runId);
+  mkdirSync(current);
+  const instances = [['primary', attemptAt], ['secondary', '2026-11-30T12:00:02.000Z']];
+  const report = reportFor();
+  const template = report.suites[0].specs[0];
+  report.suites[0].specs = instances.map(([id, executedAt]) => {
+    writeFileSync(join(current, id + '.json'), JSON.stringify({ ...raw, executedAt }));
+    const spec = structuredClone(template);
+    spec.file = id + '/sample.spec.ts';
+    spec.tests[0].results[0].startTime = executedAt;
+    return spec;
+  });
+  const summary = { environment: 'qa', runtime: [], artifacts: [] };
+  await collect(root, report, 'internal', false, new Map(), summary);
+  assert.deepEqual(summary.runtime.map(({ name, application }) => [name, application]).sort(), [
+    ['primary.json', 'primary'], ['secondary.json', 'secondary'],
+  ]);
+});
+
 test('failed and partial executions retain available private reports and omit missing or stale reports', t => {
   const fixture = rootFor(t);
   const root = join(fixture, 'reports');

@@ -29,10 +29,10 @@ function loadSuitePreflight() {
       throw new Error();
     }
     return {
-      validate(suite, env = process.env) {
+      validate(suite, env = process.env, application) {
         if (!suites.includes(suite)) return;
         try {
-          const result = integration.validate(suite, { ...env });
+          const result = integration.validate(suite, { ...env }, application);
           if (result !== undefined) {
             if (types.isPromise(result)) void result.catch(() => {});
             throw new Error();

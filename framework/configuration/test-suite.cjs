@@ -2,7 +2,7 @@
 const { spawn } = require('node:child_process');
 const { constants } = require('node:os');
 const { parseArgs } = require('node:util');
-const { root, settings } = require('./project.cjs');
+const { root, settings, resolveApplication } = require('./project.cjs');
 
 const [suite, ...extra] = process.argv.slice(2);
 
@@ -14,7 +14,7 @@ if (!Object.hasOwn(suites, suite)) {
 // Forward the original arguments so Playwright handles selection, wildcards and help.
 const numericOptions = { workers: 1, 'repeat-each': 1, retries: 0, timeout: 0, 'global-timeout': 0, 'max-failures': 0 };
 const valueOptions = [
-  ...Object.keys(numericOptions), 'config', 'browser', 'project', 'grep', 'grep-invert',
+  ...Object.keys(numericOptions), 'app', 'config', 'browser', 'project', 'grep', 'grep-invert',
   'output', 'reporter', 'add-reporter', 'last-failed-file', 'run-agents', 'shard',
   'test-list', 'test-list-invert', 'trace', 'tsconfig', 'ui-host', 'ui-port', 'update-source-method',
 ];
@@ -24,6 +24,17 @@ for (const [name, short] of Object.entries({ config: 'c', workers: 'j', grep: 'g
 }
 const { tokens } = parseArgs({ args: extra, options, tokens: true, strict: false, allowPositionals: true });
 const isList = tokens.some(token => token.kind === 'option' && token.name === 'list');
+const applicationOptions = tokens.filter(token => token.kind === 'option' && token.name === 'app');
+if (applicationOptions.length > 1 || (applicationOptions.length && !applicationOptions[0].value)) {
+  throw new Error('Specify one application as --app=<id>.');
+}
+const application = resolveApplication(applicationOptions[0]?.value);
+if (application && tokens.some(token => token.kind === 'option' && token.name === 'pass-with-no-tests')) {
+  throw new Error('Application selection requires matching tests. Remove --pass-with-no-tests.');
+}
+const appToken = applicationOptions[0];
+const forwarded = appToken ? extra.filter((_, index) => index !== appToken.index &&
+  (appToken.inlineValue || index !== appToken.index + 1)) : extra;
 if (isList && tokens.some(token => token.kind === 'option' && ['ui', 'ui-host', 'ui-port'].includes(token.name))) {
   throw new Error('Use --list for discovery or --ui for interactive execution.');
 }
@@ -56,12 +67,13 @@ for (const token of tokens) {
 const child = spawn(process.execPath, [
   require.resolve('@playwright/test/cli'),
   'test',
-  ...extra,
+  ...forwarded,
 ], {
   cwd: root,
   env: {
     ...process.env,
     QA_TEST_SUITE: suite,
+    QA_TEST_APPLICATION: application?.id ?? '',
   },
   stdio: 'inherit',
 });
