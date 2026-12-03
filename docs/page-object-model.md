@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-The test owns the shopping journey and expected business data. Page objects own the locators, interactions, and UI assertions for a view. Shared components own interactions or markup that recur across views.
+The shopping flow owns the journey and expected business data. Page objects own the locators, interactions and UI assertions for a view. Shared components own interactions or markup that recur across views.
 
 | Source | Responsibility |
 | --- | --- |
@@ -19,7 +19,7 @@ The test owns the shopping journey and expected business data. Page objects own 
 
 Page objects accept Playwright's `Page`. `OrderDetailsComponent` accepts a root `Locator`. Confirmation passes its success region as the root, and History passes its named Order Details dialog. This lets both views verify the same markup while keeping the dialog buttons and invoice interaction with their owning pages.
 
-The static locators are `private readonly` and are initialized in the constructor. Components exposed by a page provide methods while their locators remain private. Classes use named exports and PascalCase. File names use kebab-case with `.page.ts` or `.component.ts`, and method names use camelCase.
+Initialize locators in the constructor. Keep a locator `private readonly` when the object owns its interactions. Expose a `readonly` locator when the spec needs a direct web-first assertion, as the Lab specs do for page headings. When extraction and verification target the same field, use one scoped locator for both. Classes use named exports and PascalCase. File names use kebab-case with `.page.ts` or `.component.ts`, and method names use camelCase.
 
 ### Constructor initialization
 
@@ -50,9 +50,11 @@ The catalogue matches exact product headings and allows for changing counts in f
 - **Actions** perform a UI interaction. Examples include `setCategory()`, `clickApplyCoupon()`, and `clickViewDetails(orderId)`.
 - **Verification** uses Playwright's retrying assertions for UI state. Examples include `verifyCartCount()`, `verifyPageLoaded()`, and `verifyOrderDate()`.
 - **Data extraction** reads values for later checks. The catalogue parses current selling prices, while the order details component captures the generated ID and display date.
-- **Business flow** composes actions. [AuthPage](../automation/pages/shop/auth.page.ts) exposes `signIn(email, password, rememberMe)`. The current spec calls the individual sign-in methods so it can assert Remember me before submitting.
+- **Business flow** composes actions and owns cross-page expectations. The shopping flow calls the individual sign-in methods so it can verify Remember me before submitting.
 
-The [shopping spec](../automation/tests/shop/shopping-e2e.spec.ts) imports its [external data](test-data-management.md), computes expected totals, owns filesystem assertions, and passes values to the page methods. Pages handle UI assertions such as `toHaveText()`. The spec keeps cross-view expectations and download filename validation. Native `test.step()` groups the nine business stages, and steps return values such as prices or order ID for later stages within the same test.
+The [shopping spec](../automation/tests/shop/shopping-e2e.spec.ts) selects the account, runs the [shopping flow](../automation/business-flows/shop/shopping.flow.ts) and stages the runtime export. The flow reads [external data](test-data-management.md), calculates expected totals, and owns cross-view comparisons and invoice filename and filesystem checks. Native `test.step()` groups the nine business stages.
+
+Pages and components take expected values and use web-first assertions such as `toHaveText()`. The [Shop price formatter](../automation/utilities/shop/shop-price.ts) converts integer pence to display text. The checkout page owns its Free delivery label because that text is specific to the view.
 
 ## Fixture-based page objects
 

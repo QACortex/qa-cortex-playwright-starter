@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { formatShopPrice } from '../../utilities/shop/shop-price';
 
 export class ShoppingCartPage {
   private readonly page: Page;
@@ -66,7 +67,7 @@ export class ShoppingCartPage {
   }
 
   async verifyProductUnitPrice(productName: string, expectedPence: number): Promise<void> {
-    await expect(this.getProductRow(productName).locator('[data-column="Unit price"]')).toHaveText(this.formatPrice(expectedPence));
+    await expect(this.getProductRow(productName).locator('[data-column="Unit price"]')).toHaveText(formatShopPrice(expectedPence));
   }
 
   async verifyProductQuantity(productName: string, expectedQuantity: number): Promise<void> {
@@ -75,7 +76,7 @@ export class ShoppingCartPage {
   }
 
   async verifyProductSubtotal(productName: string, expectedPence: number): Promise<void> {
-    await expect(this.getProductRow(productName).locator('[data-column="Subtotal"]')).toHaveText(this.formatPrice(expectedPence));
+    await expect(this.getProductRow(productName).locator('[data-column="Subtotal"]')).toHaveText(formatShopPrice(expectedPence));
   }
 
   async verifyTotalItems(expectedCount: number): Promise<void> {
@@ -83,7 +84,7 @@ export class ShoppingCartPage {
   }
 
   async verifyOrderSubtotal(expectedPence: number): Promise<void> {
-    await expect(this.orderSubtotal).toHaveText(this.formatPrice(expectedPence));
+    await expect(this.orderSubtotal).toHaveText(formatShopPrice(expectedPence));
   }
 
   async verifyCouponApplied(couponCode: string): Promise<void> {
@@ -93,18 +94,14 @@ export class ShoppingCartPage {
 
   async verifyDiscount(expectedPence: number): Promise<void> {
     // The summary displays a deduction with a minus sign, but zero without one.
-    await expect(this.discount).toHaveText(this.formatPrice(0 - expectedPence));
+    await expect(this.discount).toHaveText(formatShopPrice(0 - expectedPence));
   }
 
   async verifyDeliveryCharge(expectedPence: number): Promise<void> {
-    await expect(this.deliveryCharge).toHaveText(this.formatPrice(expectedPence));
+    await expect(this.deliveryCharge).toHaveText(formatShopPrice(expectedPence));
   }
 
   async verifyGrandTotal(expectedPence: number): Promise<void> {
-    await expect(this.grandTotal).toHaveText(this.formatPrice(expectedPence));
-  }
-
-  private formatPrice(pence: number): string {
-    return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100);
+    await expect(this.grandTotal).toHaveText(formatShopPrice(expectedPence));
   }
 }

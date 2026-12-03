@@ -1,5 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
 import type { OrderRuntimeData } from '../../business-flows/shop/order-runtime-data';
+import { formatShopPrice } from '../../utilities/shop/shop-price';
 
 export class OrderDetailsComponent {
   // Locators
@@ -9,6 +10,7 @@ export class OrderDetailsComponent {
   private readonly deliveryMethod: Locator;
   private readonly paymentInformation: Locator;
   private readonly orderSummary: Locator;
+  private readonly grandTotal: Locator;
   private readonly orderedProductRows: Locator;
 
   // Constructor
@@ -20,6 +22,7 @@ export class OrderDetailsComponent {
     this.deliveryMethod = root.locator('.order-info-section').filter({ has: page.getByRole('heading', { name: 'Delivery Method', exact: true }) });
     this.paymentInformation = root.locator('section').filter({ has: page.getByRole('heading', { name: 'Payment Information', exact: true }) });
     this.orderSummary = root.locator('.order-totals');
+    this.grandTotal = this.orderSummary.locator('[data-testid="order-grand-total"]');
     this.orderedProductRows = root.getByRole('region', { name: 'Ordered products', exact: true })
       .getByRole('table').locator('tbody').getByRole('row');
   }
@@ -68,7 +71,7 @@ export class OrderDetailsComponent {
       couponCode: (await this.summaryValue('Applied coupon').innerText()).trim(),
       discountPence: Math.abs(this.readGbpPence(await this.summaryValue('Discount').innerText())),
       deliveryChargePence: this.readGbpPence(await this.summaryValue('Delivery charge').innerText()),
-      totalAmountPence: this.readGbpPence(await this.orderSummary.locator('[data-testid="order-grand-total"]').innerText()),
+      totalAmountPence: this.readGbpPence(await this.grandTotal.innerText()),
     };
   }
 
@@ -136,11 +139,11 @@ export class OrderDetailsComponent {
     const assertFinalAmount = soft ? expect.soft : expect;
     // Each definition follows its label in the summary markup.
     await expect(this.summaryValue('Total items')).toHaveText(String(expected.totalItems));
-    await expect(this.summaryValue('Product subtotal')).toHaveText(this.formatPrice(expected.subtotalPence));
+    await expect(this.summaryValue('Product subtotal')).toHaveText(formatShopPrice(expected.subtotalPence));
     await expect(this.summaryValue('Applied coupon')).toHaveText(expected.couponCode);
-    await assertFinalAmount(this.summaryValue('Discount')).toHaveText(this.formatPrice(0 - expected.discountPence));
-    await assertFinalAmount(this.summaryValue('Delivery charge')).toHaveText(this.formatPrice(expected.deliveryPence));
-    await assertFinalAmount(this.orderSummary.locator('[data-testid="order-grand-total"]')).toHaveText(this.formatPrice(expected.totalPaidPence));
+    await assertFinalAmount(this.summaryValue('Discount')).toHaveText(formatShopPrice(0 - expected.discountPence));
+    await assertFinalAmount(this.summaryValue('Delivery charge')).toHaveText(formatShopPrice(expected.deliveryPence));
+    await assertFinalAmount(this.grandTotal).toHaveText(formatShopPrice(expected.totalPaidPence));
   }
 
   async verifyOrderedProductCount(expectedCount: number): Promise<void> {
@@ -152,14 +155,9 @@ export class OrderDetailsComponent {
     const cells = this.getOrderedProductRow(productName).filter({ visible: true }).getByRole('cell');
     // The cells have no distinct attributes. Assert the full sequence in published column order.
     await assertProduct(cells, 'Visible product row with expected unit price, quantity, and subtotal for ' + productName).toHaveText([
-      this.formatPrice(unitPence),
+      formatShopPrice(unitPence),
       String(quantity),
-      this.formatPrice(subtotalPence),
+      formatShopPrice(subtotalPence),
     ]);
-  }
-
-  private formatPrice(pence: number): string {
-    // Convert integer pence only for the UI comparison.
-    return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100);
   }
 }

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { OrderDetailsComponent } from '../../components/shop/order-details.component';
+import { formatShopPrice } from '../../utilities/shop/shop-price';
 
 export class OrderHistoryPage {
   private readonly page: Page;
@@ -76,7 +77,7 @@ export class OrderHistoryPage {
 
   async verifyOrder(orderId: string, status: string, totalPence: number, itemCount: number): Promise<void> {
     const row = this.getOrderRow(orderId);
-    const total = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(totalPence / 100);
+    const total = formatShopPrice(totalPence);
 
     await expect(row).toBeVisible();
     await expect(row.getByRole('cell', { name: status, exact: true })).toBeVisible();
