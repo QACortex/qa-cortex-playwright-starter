@@ -35,6 +35,12 @@ export function checkNodeVersion(version, requirement, pinned) {
   return preferred.join('.');
 }
 
+export function safeProjectName(name) {
+  return typeof name === 'string'
+    ? stripVTControlCharacters(name).replace(/[\p{Cc}\u2028\u2029]/gu, ' ').trim().slice(0, 100)
+    : '';
+}
+
 function runInstaller(cli, args) {
   // Child output can include configuration or registry credentials. Print only step status.
   const result = spawnSync(process.execPath, [cli, ...args], { cwd: root, stdio: 'ignore' });
@@ -96,7 +102,7 @@ function setup() {
     step = 'Project configuration';
     guidance = 'Check config/project.config.ts and ensure its values and referenced paths are valid.';
     const { name, browsers } = loadProjectSettings();
-    const brand = stripVTControlCharacters(name).replace(/[\p{Cc}\u2028\u2029]/gu, ' ').trim().slice(0, 100);
+    const brand = safeProjectName(name);
     console.log(`[OK] ${step}${brand ? ' · ' + brand : ''}`);
 
     step = 'Browser installation';
