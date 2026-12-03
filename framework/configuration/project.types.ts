@@ -22,6 +22,7 @@ export type ProjectConfig = {
   defaultEnvironment: string;
   environments: Readonly<Record<string, EnvironmentTargets>>;
   suitePreflight?: string;
+  authentication?: { enabled: boolean; reuse: 'shared' | 'worker'; maxAgeMinutes: number };
   reporting?: {
     pdfLabel?: string;
     publicPdfLabel?: string;

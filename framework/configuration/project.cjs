@@ -82,7 +82,7 @@ function validateProject() {
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
   if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
-    'links', 'defaultEnvironment', 'environments', 'suitePreflight', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
+    'links', 'defaultEnvironment', 'environments', 'suitePreflight', 'authentication', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
     const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
       publication, browser, evidence, qualityGates } = settings;
@@ -161,6 +161,15 @@ function validateProject() {
     if (settings.suitePreflight !== undefined) {
       expect('suitePreflight', settings.suitePreflight, Boolean(resolveAutomationModule(settings.suitePreflight, '.cjs')),
         'an existing .cjs file under automation/ with no symbolic links');
+    }
+    const authentication = settings.authentication;
+    if (authentication !== undefined && record('authentication', authentication, ['enabled', 'reuse', 'maxAgeMinutes'])) {
+      expect('authentication.enabled', authentication.enabled, typeof authentication.enabled === 'boolean', 'a boolean');
+      expect('authentication.reuse', authentication.reuse, ['shared', 'worker'].includes(authentication.reuse), 'shared or worker');
+      expect('authentication.maxAgeMinutes', authentication.maxAgeMinutes,
+        Number.isSafeInteger(authentication.maxAgeMinutes) && authentication.maxAgeMinutes > 0 &&
+        authentication.maxAgeMinutes <= Math.floor(Number.MAX_SAFE_INTEGER / 60_000),
+        'a positive integer representable in milliseconds');
     }
     const reporting = settings.reporting;
     const validLabel = label => nonEmpty(label) && /^[a-z0-9][a-z0-9 ._()-]{0,79}$/i.test(label);

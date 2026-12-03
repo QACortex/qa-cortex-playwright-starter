@@ -37,6 +37,9 @@ const settings = {
   defaultEnvironment: 'qa',
   environments,
 
+  // Apps can opt in with their own login and session validation fixture.
+  authentication: { enabled: false, reuse: 'worker', maxAgeMinutes: 60 },
+
   // Optional suite-level checks for the bundled examples.
   suitePreflight: 'automation/fixtures/shop/shop-credentials.cjs',
 
