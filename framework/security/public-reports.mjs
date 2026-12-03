@@ -7,6 +7,7 @@ import { stripVTControlCharacters } from 'node:util';
 import project from '../configuration/project.cjs';
 import preflight from '../configuration/suite-preflight.cjs';
 import { publicationPolicy } from './publication-policy.mjs';
+import { recordedFrameworkVersion } from '../utilities/version.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const maxFile = 8 * 1024 * 1024;
@@ -198,9 +199,12 @@ async function readPlaywrightZip(bytes) {
 
 export function isPlaywrightRunMetadataApproved(metadata, env) {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)
-    || !Object.keys(metadata).every(key => ['framework', 'environment', 'actualWorkers', 'ci'].includes(key))) {
+    || !Object.keys(metadata).every(key => ['framework', 'environment', 'actualWorkers', 'ci',
+      'frameworkVersion', 'configurationSchemaVersion'].includes(key))) {
     return false;
   }
+  if ((Object.hasOwn(metadata, 'frameworkVersion') || Object.hasOwn(metadata, 'configurationSchemaVersion')) &&
+      !recordedFrameworkVersion(metadata).frameworkVersion) return false;
   if (!Object.hasOwn(metadata, 'ci')) return true;
 
   const ci = metadata.ci;

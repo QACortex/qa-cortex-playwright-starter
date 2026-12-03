@@ -20,6 +20,7 @@ const quickSuite = { browsers: ['chromium'], workers: 1 } as const;
 const fullSuite = { browsers, workers: 2 };
 
 const settings = {
+  configurationSchemaVersion: 1,
   name: `${brand} ${product}`,
   brand,
   brandMark: 'QA',

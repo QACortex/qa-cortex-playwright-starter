@@ -57,21 +57,27 @@ await stageRuntimeData(testInfo, { reference: validatedReference }, 'DEMO-001');
 | Allure Commandline | 2.46.2 |
 | Java | Temurin OpenJDK 21.0.8 |
 
-Install Git, Node.js with npm, and the Playwright browser binaries. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version explicitly in your Node version manager or installer. Java is required for the Allure CLI, with Java 8 or later supported by the installed CLI. VS Code is optional.
+Install Git and Node.js with npm. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version in your Node version manager or installer. Java is required when generating Allure reports.
 
 ## Quick Start
 
 Open a terminal in the project root, where `package.json` and the lockfile are located.
 
-```powershell
-npm ci
-npx playwright install
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```sh
+npm run setup
 ```
 
-On Linux, use `npx playwright install --with-deps` if the browser system packages are missing. To create the local file in a POSIX shell, use `test -f .env || cp .env.example .env`.
+Setup installs locked dependencies and the configured browsers, validates the project config and creates `.env` from `.env.example` if needed. Review `.env` locally and run `npm run test:all -- --list` to see available tests. [Setup and troubleshooting](docs/setup.md)
 
-Use `ENV=qa` and the `QA_` credential keys, or use `ENV=uat` and the `UAT_` keys in your local `.env`. Keep `.env` local. The shell takes precedence over the file, and each run uses credentials from its selected profile. See [test data and environment setup](docs/test-data-management.md) for required keys and custom profile naming.
+Run `npm run doctor` to diagnose Node.js, dependencies, configuration, browser installations, suite discovery and reporting prerequisites. Doctor leaves installations and settings alone. [Doctor guide](docs/doctor.md)
+
+Run `npm run framework:version` to see the installed framework version and check configuration schema compatibility. Your project's package version is independent. [Version management](docs/version-management.md)
+
+Run `npm run framework:upgrade:preview -- --source=<local-release-directory>` to compare a candidate release before making manual changes. [Upgrade preview](docs/upgrade-preview.md)
+
+Run `npm run generate -- --type=page --app=banking --name=login --dry-run` to preview an automation scaffold. [Code scaffolding](docs/code-generation.md)
+
+For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and the `UAT_` keys. The shell takes precedence over the file. [Environment and credential setup](docs/test-data-management.md)
 
 ## Test Execution
 
@@ -82,7 +88,7 @@ Use `ENV=qa` and the `QA_` credential keys, or use `ENV=uat` and the `UAT_` keys
 | `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 | `npm test` or `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 
-Start with `npm run test:smoke` for a credential-free run. `npm test` runs All and requires the selected environment's Shop sign-in and registration credentials. Sanity requires sign-in credentials. Regression and All require both accounts even when an override selects only Lab tests. Discovery and direct Lab-only Playwright runs require no Shop credentials.
+Start with `npm run test:smoke` for a credential-free run. `npm test` runs All and requires the selected environment's Shop sign-in and registration credentials. Shop Sanity requires sign-in credentials. Combined and Shop-selected Regression and All runs require both accounts. Use `--app=lab` with a named suite to exclude Shop from its credential preflight. Discovery also runs without Shop credentials.
 
 ```powershell
 npm run test:smoke

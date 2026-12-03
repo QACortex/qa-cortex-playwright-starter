@@ -1,6 +1,8 @@
 const { existsSync, lstatSync, realpathSync, rmSync } = require('node:fs');
 const { resolve, sep } = require('node:path');
 const defaults = require('./defaults.ts');
+const { loadFrameworkVersion, resolveConfigurationSchema } = require('../utilities/version-metadata.cjs');
+const frameworkVersion = loadFrameworkVersion();
 
 const root = resolve(__dirname, '../..');
 const configFile = 'config/project.config.ts';
@@ -83,7 +85,7 @@ function validateProject() {
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
   if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
-    'links', 'defaultEnvironment', 'environments', 'applications', 'suitePreflight', 'authentication', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
+    'links', 'configurationSchemaVersion', 'defaultEnvironment', 'environments', 'applications', 'suitePreflight', 'authentication', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
     const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
       publication, browser, evidence, qualityGates } = settings;
@@ -226,6 +228,7 @@ function validateProject() {
   if (errors.length) throw new Error(`Invalid configuration in ${configFile}:\n- ${errors.join('\n- ')}`);
 }
 
+const configurationSchemaVersion = resolveConfigurationSchema(settings?.configurationSchemaVersion, frameworkVersion.configurationSchemaVersion);
 validateProject();
 const repositoryUrl = 'https://github.com/' + settings.repository;
 const artifactRoot = resolve(root, 'artifacts');
@@ -376,7 +379,7 @@ function cleanExecution() {
 }
 
 module.exports = {
-  settings, defaults, root, repositoryUrl, artifactPath, assertArtifactPath, resolveEnvironment,
+  settings, defaults, root, repositoryUrl, frameworkVersion, configurationSchemaVersion, artifactPath, assertArtifactPath, resolveEnvironment,
   isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
   resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution,
   gatePath, gateStage, executionArtifactPath, loadLocalEnvironment,

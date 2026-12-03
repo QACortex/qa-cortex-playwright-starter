@@ -3,7 +3,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { publicationPolicy } from '../security/publication-policy.mjs';
-import { isReportOutputFile, preparePublicReports } from '../security/public-reports.mjs';
+import { isReportOutputFile, preparePublicReports, scanJson } from '../security/public-reports.mjs';
+import { recordedFrameworkVersion } from '../utilities/version.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
 
 const browsers = project.settings.execution.browsers;
@@ -30,6 +31,14 @@ function statistics(counts) {
   const reported = total(counts);
   const executed = counts.passed + counts.failed + counts.flaky;
   return reported ? { ...counts, total: reported, passPercentage: executed ? Math.round(counts.passed / executed * 1000) / 10 : null } : null;
+}
+
+function dashboardVersion(metadata, mode) {
+  const version = recordedFrameworkVersion(metadata);
+  if (mode === 'public') {
+    try { scanJson(version); } catch { return recordedFrameworkVersion(); }
+  }
+  return version;
 }
 
 export function createSummary(report, env = {}, now = new Date()) {
@@ -123,6 +132,7 @@ export function createSummary(report, env = {}, now = new Date()) {
   // Build a new object from approved values. Never copy report fields or attachments into the site.
   return {
     schemaVersion: 1,
+    ...dashboardVersion(report?.config?.metadata, env.REPORT_MODE),
     dataStatus,
     reportIntegrity: reported > 0 && !incomplete && reconciled && startedAt !== null && durationSeconds !== null,
     status,
@@ -370,7 +380,7 @@ export async function buildGateDashboard(gate, mode, decisions) {
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
   writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
-    schemaVersion: 1, mode, qualityGate: { strategy, environment, status, startedAt, endedAt, durationMs,
+    schemaVersion: 1, mode, ...dashboardVersion(gate, mode), qualityGate: { strategy, environment, status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
   }, null, 2) + '\n');
   return output;
