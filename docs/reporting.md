@@ -148,9 +148,13 @@ Saved reports and same-mode dashboard links remain accessible after suites, envi
 
 Local preview can navigate saved Local dashboards. Internal history requires an explicitly selected Internal execution and serves only that authorized context. Public dashboards exclude history. A static Local or Internal dashboard can display its saved overview, but its history tab needs the loopback preview to query retained artifacts. Hosted runners have separate workspaces, so cross-workflow trends require separately retaining and restoring the relevant private execution artifacts. A Pages deployment does not collect history. Historical gate records remain available even when the current project defines no gates.
 
-### Flaky analytics engine
+### Flaky Tests
 
-The framework's `collectFlakyAnalytics({ mode, filters, limit, authorizedExecutions })` function in [flaky-analytics.mjs](../framework/reporting/flaky-analytics.mjs) reads the same authorized history as the overview engine. It is available to Local and explicitly authorized Internal callers. This engine has no dashboard or Public endpoint.
+Open **Execution History → Flaky Tests** in the loopback preview. **Execution Trends** opens by default. Both views share selections, so you can switch views without losing the current suite, environment, application, browser, or range. Execution Trends matches exact execution selections. Flaky Tests can narrow individual browser or application instances within a combined run. Gate history uses its own strategy and environment filters. Rebuild a saved Local or Internal dashboard to include the new view. Static copies can display the saved overview, while the history views require the live preview. Public dashboards and the Public preview exclude flaky analytics.
+
+Summary cards show unique flaky tests, flaky occurrences, eligible instances, and overall rate. The comparison charts show chronological rates and confirmed occurrences within one compatible group, with breaks for unavailable evidence. The browser breakdown and ranked table use the same filtered results. The ranked table links to saved dashboards when available. A cleaned or missing native report reduces coverage, and an unavailable value differs from a confirmed zero. Gate stages keep their recorded names and statuses. Failed-test reruns appear separately from comparable runs.
+
+The framework's `collectFlakyAnalytics({ mode, filters, limit, authorizedExecutions })` function in [flaky-analytics.mjs](../framework/reporting/flaky-analytics.mjs) reads the same authorized history as the overview engine. The History endpoint uses it only for Local and explicitly authorized Internal previews.
 
 Playwright's final native outcome determines whether an instance passed, failed, was flaky, or was skipped. A retry contributes only through that final outcome. Repetitions and browsers count as separate instances. The flaky rate is `flaky / (passed + failed + flaky) × 100`, calculated after adding eligible counts across the selected records within each execution category. Confirmed zero flaky occurrences and missing data are reported separately. Zero denominators return an unavailable rate.
 

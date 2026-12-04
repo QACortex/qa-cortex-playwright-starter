@@ -134,6 +134,8 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   assert.match(overview, /href="\.\/history\.html">Execution History/);
   const history = await (await server.get('history.html')).text();
   assert.match(history, /aria-current="page" href="\.\/history\.html"/);
+  assert.match(history, /id="history-trends-view"[^>]+aria-pressed="true"/);
+  assert.match(history, /id="history-flaky-panel" hidden/);
   assert.match(history, /History requires the Local or explicitly selected Internal loopback preview/);
   const options = (await (await server.get('history-data.json?options=1')).json()).options;
   assert.deepEqual(options.suites, ['regression', 'smoke']);
@@ -376,8 +378,61 @@ test('Public builds and serves its existing overview without loading the history
   assert.equal(index, privateIndex);
   assert.doesNotMatch(index, /Execution History|run-2026/);
   const server = await preview(instance, 'public');
-  for (const path of ['history-data.json', 'history.html', 'assets/history.css', 'assets/history.js',
+  for (const path of ['history-data.json', 'history-data.json?view=flaky', 'history.html', 'assets/history.css', 'assets/history.js',
     'History.html', runURL(execution.id)]) assert.equal((await server.get(path)).status, 404);
+});
+
+test('flaky history scopes filters, redacts sensitive labels and serves only authorized dashboard links', async t => {
+  const instance = fixture(t);
+  const options = { suite: 'settlement', environment: 'preview',
+    applicationSnapshot: { ledger: { name: 'Ledger', testDir: 'automation/tests/ledger' } } };
+  const earlier = instance.run(1, options);
+  const current = instance.run(2, options);
+  const missing = instance.run(3, options);
+  rmSync(missing.jsonPath);
+  const secret = 'synthetic-history-password-not-for-export';
+  const hostile = '<img src=x onerror=alert(1)>';
+  for (const execution of [earlier, current]) {
+    const report = JSON.parse(readFileSync(execution.jsonPath, 'utf8'));
+    const [spec] = report.suites[0].specs;
+    spec.title = execution === earlier ? hostile : 'Token: ' + secret;
+    spec.file = 'ledger/case.spec.ts';
+    spec.tests[0].status = 'flaky';
+    spec.tests[0].results.unshift({ status: 'failed', retry: 0, error: { message: secret, stack: 'C:/private/secret' } });
+    spec.tests[0].results[1].retry = 1;
+    report.stats.expected = 0;
+    report.stats.flaky = 1;
+    json(execution.jsonPath, report);
+  }
+  instance.build('local', ['--run=' + earlier.id]);
+  instance.build('internal', ['--run=' + earlier.id]);
+  instance.gate('local');
+  const local = await preview(instance, 'local', ['--run=' + earlier.id], { PREVIEW_PASSWORD: secret });
+  const query = 'history-data.json?view=flaky';
+  const optionsResponse = await (await local.get(query + '&options=1')).json();
+  assert.deepEqual(optionsResponse.options.suites, ['settlement']);
+  assert.deepEqual(optionsResponse.options.environments, ['preview']);
+  assert.deepEqual(optionsResponse.options.applications, [null, 'ledger']);
+  const body = await (await local.get(query + '&suite=settlement&environment=preview&application=ledger&browsers=chromium&limit=5')).json();
+  assert.deepEqual(body.records.map(row => row.id), [missing.id, current.id, earlier.id]);
+  const metrics = body.metrics.independent;
+  assert.equal(metrics.flakyRate, 100);
+  assert.deepEqual(metrics.coverage, { complete: 2, partial: 0, unavailable: 1, unknownApplicationInstances: 0 });
+  assert.deepEqual(metrics.ranking.map(item => item.titlePath.at(-1)), ['Unavailable', hostile]);
+  assert.deepEqual(metrics.ranking.map(item => item.executions[0].dashboardHref), [null, prefix + runURL(earlier.id)]);
+  assert.doesNotMatch(JSON.stringify(body), /synthetic-history-password|C:\/private|selectionFingerprint|independentRunId/);
+  assert.equal((await local.get(runURL(earlier.id) + query)).status, 200);
+  const gateData = await (await local.get(query + '&kind=gate')).json();
+  assert.equal(gateData.records[0].stages[2].status, 'not-executed');
+  assert.equal(gateData.records[0].stages[2].counts, null);
+  for (const bad of ['view=private', 'view=flaky&view=trends', 'view=flaky&executionId=' + current.id,
+    'view=flaky&browsers=unknown', 'view=flaky&limit=31', 'view=flaky&suite=../outside']) {
+    assert.equal((await local.get('history-data.json?' + bad)).status, 400);
+  }
+  const internal = await preview(instance, 'internal', ['--run=' + earlier.id]);
+  const own = await (await internal.get(query)).json();
+  assert.deepEqual(own.records.map(record => record.id), [earlier.id]);
+  assert.equal((await internal.get(runURL(current.id) + query)).status, 404);
 });
 
 test('preview serves at most one simultaneous historical collection', async t => {

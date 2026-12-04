@@ -3,6 +3,8 @@ import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
 import { collectExecutionHistory, collectHistoryOptions, readGate } from '../reporting/execution-history.mjs';
+import { collectFlakyAnalytics } from '../reporting/flaky-analytics.mjs';
+import { scanText } from '../security/public-content-validation.mjs';
 
 const { assertArtifactFile, readRun, isRecordedApplication } = selection;
 const selector = /^[a-z][a-z0-9_-]{0,79}$/;
@@ -12,13 +14,15 @@ const validId = (kind, id) => kind === 'independent' ? isRunId(id) : /^gate-[a-f
 function query(search) {
   if (search.length > 1024) return null;
   const params = new URLSearchParams(search);
-  const allowed = ['kind', 'options', 'limit', 'suite', 'environment', 'application', 'browsers', 'strategy'];
+  const allowed = ['kind', 'options', 'limit', 'suite', 'environment', 'application', 'browsers', 'strategy', 'view'];
   if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) return null;
   const kind = params.get('kind') ?? 'independent';
   if (!['independent', 'gate'].includes(kind)) return null;
+  const view = params.get('view') ?? 'trends';
+  if (!['trends', 'flaky'].includes(view)) return null;
   if (params.has('options')) {
-    return params.get('options') === '1' && [...params.keys()].every(key => ['kind', 'options'].includes(key))
-      ? { kind, options: true } : null;
+    return params.get('options') === '1' && [...params.keys()].every(key => ['kind', 'options', 'view'].includes(key))
+      ? { kind, view, options: true } : null;
   }
   const range = params.get('limit') ?? '10';
   if (!['5', '10', '30', 'all'].includes(range)) return null;
@@ -38,7 +42,31 @@ function query(search) {
         new Set(browsers).size !== browsers.length) return null;
     filters.browsers = browsers;
   }
-  return { kind, filters, limit: range === 'all' ? range : Number(range) };
+  return { kind, view, filters, limit: range === 'all' ? range : Number(range) };
+}
+
+function protectRanking(metrics, links) {
+  const knownCredentials = Object.entries(process.env)
+    .filter(([key, value]) => value?.length >= 4 && /(?:^|_)(?:PASSWORD|PASSWD|TOKEN|SECRET|API_KEY|PRIVATE_KEY|USERNAME|(?:REGISTRATION_)?EMAIL)$/i.test(key))
+    .map(([, value]) => value);
+  function safeLabel(value) {
+    try {
+      scanText(value);
+      if (knownCredentials.some(secret => value.includes(secret)) ||
+          /(?:^|[\s("'])\/[\w.~-]/.test(value) ||
+          /\b(?:password|passwd|token|secret|api[_ -]?key|credentials?)\s*[:=]\s*\S/i.test(value)) return 'Unavailable';
+      return value;
+    } catch {
+      return 'Unavailable';
+    }
+  }
+  for (const { ranking } of Object.values(metrics)) {
+    for (const row of ranking) {
+      row.file = safeLabel(row.file);
+      row.titlePath = row.titlePath.map(safeLabel);
+      for (const execution of row.executions) execution.dashboardHref = links.get(execution.id) ?? null;
+    }
+  }
 }
 
 function send(response, method, status, body) {
@@ -88,14 +116,17 @@ export function createHistoryPreview({ mode, prefix, context }) {
         if (response.destroyed) return;
         const scope = { mode, authorizedExecutions };
         if (options.options) {
-          send(response, request.method, 200, { schemaVersion: 1, options: collectHistoryOptions({ ...scope, kind: options.kind }) });
+          send(response, request.method, 200, { schemaVersion: 1,
+            options: collectHistoryOptions({ ...scope, kind: options.kind, testLevel: options.view === 'flaky' }) });
           return;
         }
-        const history = collectExecutionHistory({ ...scope, filters: options.filters, limit: options.limit });
+        const collect = options.view === 'flaky' ? collectFlakyAnalytics : collectExecutionHistory;
+        const history = collect({ ...scope, filters: options.filters, limit: options.limit });
         for (const record of history.records) {
           record.dashboardHref = record.dashboardAvailable && allowed(record.kind, record.id)
             ? prefix + '_executions/' + record.kind + '/' + record.id + '/' : null;
         }
+        if (options.view === 'flaky') protectRanking(history.metrics, new Map(history.records.map(record => [record.id, record.dashboardHref])));
         send(response, request.method, 200, history);
       } catch {
         send(response, request.method, 503, { error: 'Execution history is unavailable.' });

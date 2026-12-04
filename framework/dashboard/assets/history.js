@@ -29,8 +29,10 @@ const browserSet = values => Array.isArray(values) && values.length ? values.joi
 const application = id => id === null ? 'All applications' : recordedLabel(id);
 const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
 let kind = 'independent';
+let view = 'trends';
 let request;
 let current;
+let flakyHistory;
 
 function html(tag, text) {
   const node = document.createElement(tag);
@@ -62,7 +64,7 @@ async function fetchHistory(params, signal) {
   return data;
 }
 
-function populate(options) {
+function populate(options, preserve) {
   const definitions = {
     suite: options.suites.map(value => [value, recordedLabel(value)]),
     strategy: options.strategies.map(value => [value, recordedLabel(value) + ' Gate']),
@@ -72,9 +74,12 @@ function populate(options) {
   };
   for (const [key, choices] of Object.entries(definitions)) {
     const select = form.elements.namedItem(key);
+    const selected = preserve ? select.value : '';
+    const caption = select.selectedOptions[0]?.textContent;
     select.length = 1;
     for (const [value, title] of choices) select.add(new Option(title, value));
-    select.value = '';
+    if (selected && !choices.some(([value]) => value === selected)) select.add(new Option(caption, selected));
+    select.value = selected;
   }
   for (const name of ['suite', 'strategy', 'application', 'browsers']) {
     const visible = name === 'strategy' ? kind === 'gate' : kind === 'independent';
@@ -219,7 +224,7 @@ function resultChart(records) {
   target.append(legend);
 }
 
-function trend(target, records, group, { field, max, format, title, units }) {
+function trend(target, records, group, { field, max, format, title, units, identify = false }) {
   const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
   if (!available.length) {
     target.replaceChildren(html('p', 'No comparable execution metrics in this range.'));
@@ -228,28 +233,34 @@ function trend(target, records, group, { field, max, format, title, units }) {
   const { chart, x, y } = axis(target, records.length, max(available), format, title, units);
   const indexes = new Map(records.map((record, index) => [record.id, index]));
   for (const series of group.series) {
-    const line = [];
+    const lines = [[]];
     for (const id of series.runIds) {
       const index = indexes.get(id);
-      if (index === undefined || !Number.isFinite(records[index][field])) continue;
-      line.push([index, records[index]]);
+      if (index === undefined || !Number.isFinite(records[index][field])) {
+        if (identify && lines.at(-1).length) lines.push([]);
+        continue;
+      }
+      lines.at(-1).push([index, records[index]]);
     }
-    if (!line.length) continue;
+    const points = lines.flat();
+    if (!points.length) continue;
     if (series.breakBefore) {
-      const first = line[0][0];
+      const first = points[0][0];
       gap(chart, first ? (x(first - 1) + x(first)) / 2 : x(first) - 5, label(series.breakBefore), true);
     }
-    if (line.length > 1) chart.append(svg('polyline', {
+    for (const line of lines) if (line.length > 1) chart.append(svg('polyline', {
       points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: 'trend',
     }));
-    for (const [index, record] of line) {
+    for (const [index, record] of points) {
       const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: 4, class: 'point' });
-      dot.append(svg('title', {}, date(record.completedAt) + ' · ' + format(record[field])));
+      dot.append(svg('title', {}, (identify ? record.id + ' · ' : '') + date(record.completedAt) + ' · ' + format(record[field])));
       chart.append(dot);
     }
   }
   for (const [index, record] of records.entries()) {
-    if (!record.comparison.seriesId) gap(chart, x(index), date(record.completedAt) + ' · ' + missing);
+    if (!record.comparison.seriesId || (identify && !Number.isFinite(record[field]))) {
+      gap(chart, x(index), (identify ? record.id + ' · ' : '') + date(record.completedAt) + ' · ' + missing);
+    }
   }
   if (available.length === 1) target.append(html('p', 'One comparable execution.'));
 }
@@ -293,7 +304,7 @@ function renderComparison() {
 
 function render(data) {
   current = data;
-  const { records, groups, totals } = data;
+  const { records, groups } = data;
   const indexes = new Map(records.map(row => [row.id, row]));
   const previous = seriesSelect.value;
   const choices = groups.flatMap(group => group.series.map((series, index) => {
@@ -313,6 +324,11 @@ function render(data) {
   table(records);
   resultChart([...records].reverse());
   renderComparison();
+  showMatching(data);
+}
+
+function showMatching(data) {
+  const { totals } = data;
   const { returnedExecutions, matchingExecutions } = totals[kind];
   element('message').textContent = matchingExecutions
     ? 'Showing ' + number(returnedExecutions) + ' of ' + number(matchingExecutions) + ' matching executions.'
@@ -320,33 +336,159 @@ function render(data) {
       ? 'No executions match these filters.' : 'No historical executions are available in this context.';
 }
 
-async function refresh(reset) {
+function rows(target, values, columns, empty) {
+  target.replaceChildren();
+  if (!values.length) {
+    const cell = html('td', empty);
+    cell.colSpan = columns;
+    const row = html('tr');
+    row.append(cell);
+    target.append(row);
+    return;
+  }
+  for (const cells of values) {
+    const row = html('tr');
+    for (const value of cells) {
+      const cell = html('td');
+      cell.append(value);
+      row.append(cell);
+    }
+    target.append(row);
+  }
+}
+
+const flakyPercent = value => Number.isFinite(value) ? percent(value / 100) : missing;
+const comparableLabel = row => row.kind === 'gate'
+  ? recordedLabel(row.strategy) + ' Gate · ' + recordedLabel(row.selection.environment)
+  : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment),
+    application(row.selection.application), browserSet(row.selection.browsers)].join(' · ');
+
+function renderFlakyTrend() {
+  const group = flakyHistory.trend.find(item => item.groupId === element('flaky-group').value);
+  const selected = new Map(group?.series.flatMap(series => series.points.map(point => [point.id, point])));
+  const records = flakyHistory.records.filter(row => row.comparison.groupId === group?.groupId).reverse()
+    .map(row => ({ ...row, flakyRate: selected.get(row.id)?.flakyRate,
+      occurrences: selected.get(row.id)?.flakyRate != null ? row.counts?.flaky : null }));
+  const series = group && { series: group.series.map(item => ({ ...item, runIds: item.points.map(point => point.id) })) };
+  trend(element('flaky-rate'), records, series, {
+    field: 'flakyRate', max: () => 100, format: flakyPercent, title: 'Flaky rate for the selected comparison group',
+    units: 'Flaky rate', identify: true,
+  });
+  trend(element('flaky-occurrences'), records, series, {
+    field: 'occurrences', max: values => Math.ceil(values.reduce((maximum, row) => Math.max(maximum, row.occurrences), 4) / 4) * 4,
+    format: number, title: 'Confirmed flaky occurrences for the selected comparison group', units: 'Occurrences', identify: true,
+  });
+}
+
+function renderFlaky(data) {
+  flakyHistory = data;
+  const metrics = data.metrics[kind === 'gate' ? 'qualityGate' : 'independent'];
+  const { complete, partial, unavailable, unknownApplicationInstances } = metrics.coverage;
+  element('flaky-stats').replaceChildren(
+    card('Unique flaky tests', number(metrics.uniqueFlakyTests)),
+    card('Flaky occurrences', number(metrics.flakyOccurrences)),
+    card('Eligible test instances', number(metrics.eligibleInstances)),
+    card('Overall flaky rate', flakyPercent(metrics.flakyRate)),
+  );
+  const evidence = !complete && !partial
+    ? unavailable ? 'Native results are unavailable or have been cleaned.' : 'No matching executions for these metrics.'
+    : !metrics.eligibleInstances ? 'No eligible test instances.'
+      : metrics.flakyOccurrences === 0 ? 'No confirmed flaky tests in the available results.' : '';
+  element('flaky-coverage').textContent = [
+    evidence,
+    partial || (unavailable && complete) ? 'Partial historical coverage.' : '',
+    complete || partial || unavailable ? `${complete} complete, ${partial} partial, ${unavailable} unavailable executions.` : '',
+    unknownApplicationInstances ? 'Some instances have unavailable application ownership.' : '',
+  ].filter(Boolean).join(' ');
+  rows(element('flaky-browsers'), metrics.browserBreakdown.map(item => [
+    browserSet([item.browser]), number(item.counts.flaky), number(item.eligibleInstances), flakyPercent(item.flakyRate),
+  ]), 4, 'Browser metrics are unavailable for this selection.');
+  rows(element('flaky-ranking'), metrics.ranking.map(item => {
+    const test = html('div', item.titlePath.join(' › '));
+    test.append(html('small', item.file));
+    const executions = html('ul');
+    for (const execution of item.executions) {
+      const entry = html('li');
+      entry.append(html('code', execution.id), ' ', dashboardLink(execution));
+      if (execution.stages.length) entry.append(' · ' + execution.stages.map(recordedLabel).join(', '));
+      executions.append(entry);
+    }
+    return [test, item.application ? application(item.application) : missing,
+      item.browsers.map(({ browser, occurrences }) => browser + ' (' + number(occurrences) + ')').join(' · '),
+      number(item.occurrences), date(item.lastFlakyAt), executions];
+  }), 6, metrics.flakyOccurrences === 0 ? 'No confirmed flaky tests.' : 'Flaky test rankings are unavailable.');
+  rows(element('flaky-executions'), data.records.map(row => {
+    const execution = html('div');
+    execution.append(html('code', row.id), html('small', date(row.completedAt) + ' · ' +
+      (row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType))));
+    if (row.stages?.length) {
+      const stages = html('details');
+      const list = html('ol');
+      for (const stage of row.stages) list.append(html('li', recordedLabel(stage.suite) + ' · ' +
+        label(stage.status) + (stage.status === 'not-executed' ? '' :
+          ' · ' + (stage.counts ? number(stage.counts.flaky) + ' flaky' : missing))));
+      stages.append(html('summary', 'Stages'), list);
+      execution.append(stages);
+    }
+    return [execution, label(row.coverage), number(row.counts?.flaky), number(row.eligibleInstances), dashboardLink(row)];
+  }), 5, 'No matching executions.');
+  const reruns = data.metrics.failedTestRerun;
+  const showReruns = reruns.coverage.complete + reruns.coverage.partial + reruns.coverage.unavailable > 0;
+  element('flaky-reruns').hidden = !showReruns;
+  element('flaky-rerun-summary').textContent = `Flaky occurrences ${number(reruns.flakyOccurrences)} · Eligible instances ${number(reruns.eligibleInstances)} · Flaky rate ${flakyPercent(reruns.flakyRate)}`;
+
+  const groupSelect = element('flaky-group');
+  const previous = groupSelect.value;
+  const records = new Map(data.records.map(record => [record.id, record]));
+  const choices = data.trend.filter(group => group.series.length).map(group =>
+    new Option(comparableLabel(records.get(group.series.at(-1).points.at(-1).id)) + ' · Group ' + group.groupId, group.groupId));
+  groupSelect.replaceChildren(...(choices.length ? choices : [new Option(missing, '')]));
+  if (choices.some(option => option.value === previous)) groupSelect.value = previous;
+  groupSelect.disabled = !choices.length;
+  renderFlakyTrend();
+  showMatching(data);
+}
+
+async function refresh(reset, preserve = false) {
   request?.abort();
   const controller = new AbortController();
   request = controller;
-  element('content').hidden = true;
+  if (reset && !preserve) element('content').hidden = true;
+  element('trends-panel').hidden = true;
+  element('flaky-panel').hidden = true;
   element('message').textContent = 'Loading execution history…';
   try {
     if (reset) {
-      const options = await fetchHistory(new URLSearchParams({ kind, options: '1' }), controller.signal);
+      const options = await fetchHistory(new URLSearchParams({ kind, view, options: '1' }), controller.signal);
       if (controller.signal.aborted) return;
-      populate(options.options);
+      populate(options.options, preserve);
     }
-    const params = new URLSearchParams({ kind });
+    const params = new URLSearchParams({ kind, view });
     for (const [key, value] of new FormData(form)) if (value) params.set(key, value);
     const data = await fetchHistory(params, controller.signal);
     if (controller.signal.aborted) return;
-    render(data);
+    (view === 'flaky' ? renderFlaky : render)(data);
+    element(view + '-panel').hidden = false;
     element('content').hidden = false;
   } catch {
     if (controller.signal.aborted) return;
-    element('message').textContent = 'History unavailable. Use the Local preview or start Internal preview with an explicitly selected execution.';
+    element('message').textContent = (view === 'flaky' ? 'Flaky analytics unavailable.' : 'History unavailable.') +
+      ' Use the Local preview or start Internal preview with an explicitly selected execution.';
   }
 }
 
 form.addEventListener('submit', event => event.preventDefault());
 form.addEventListener('change', () => void refresh(false));
 seriesSelect.addEventListener('change', renderComparison);
+element('flaky-group').addEventListener('change', renderFlakyTrend);
+for (const name of ['trends', 'flaky']) {
+  element(name + '-view').addEventListener('click', () => {
+    if (view === name) return;
+    view = name;
+    for (const choice of ['trends', 'flaky']) element(choice + '-view').setAttribute('aria-pressed', String(choice === view));
+    void refresh(true, true);
+  });
+}
 for (const name of ['independent', 'gate']) {
   element(name).addEventListener('click', () => {
     if (kind === name) return;

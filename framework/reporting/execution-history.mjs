@@ -387,14 +387,20 @@ function collectSummaries(mode, authorizedExecutions) {
   return entries;
 }
 
-export function collectHistoryOptions({ mode, authorizedExecutions, kind }) {
-  const items = collectSummaries(mode, authorizedExecutions).map(({ record }) => record).filter(record => record.kind === kind);
+export function collectHistoryOptions({ mode, authorizedExecutions, kind, testLevel = false }) {
+  const entries = collectSummaries(mode, authorizedExecutions).filter(({ record }) => record.kind === kind);
+  const items = entries.map(({ record }) => record);
   return {
     suites: sortedSet(items.map(record => record.selection.suite).filter(Boolean)),
     environments: sortedSet(items.map(record => record.selection.environment)),
     applications: kind === 'independent'
-      ? [...new Set(items.map(record => record.selection.application))].sort((a, b) => (a ?? '').localeCompare(b ?? '')) : [],
-    browsers: sortedSet(items.flatMap(record => record.selection.browsers ? [record.selection.browsers.join(',')] : [])),
+      ? [...new Set([...items.map(record => record.selection.application),
+        ...(testLevel ? entries.flatMap(({ raw }) => Object.keys(raw.applicationSnapshot ?? {})) : [])])]
+        .sort((a, b) => (a ?? '').localeCompare(b ?? '')) : [],
+    browsers: sortedSet(items.flatMap(({ selection }) => {
+      const selected = selection.browsers;
+      return selected ? [selected.join(','), ...(testLevel ? selected : [])] : [];
+    })),
     strategies: sortedSet(items.map(record => record.strategy).filter(Boolean)),
   };
 }

@@ -23,6 +23,7 @@
 .history-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .history-chart { margin: 0; padding: 1rem; overflow: auto; }
 .history-chart:first-child { grid-column: 1 / -1; }
+.history-flaky-charts .history-chart:first-child { grid-column: auto; }
 .history-chart svg { width: 100%; min-width: 18rem; color: var(--muted); }
 .history-chart svg text { fill: currentColor; font-size: 12px; }
 .history-chart svg .axis { stroke: var(--line); }
@@ -42,6 +43,7 @@
 .history-table td { padding-inline: .5rem; }
 .history-table code { overflow-wrap: anywhere; }
 .history-table details ol { padding-inline-start: 1.25rem; }
+.history-table td > small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 45rem) {
   .history-chart-grid { grid-template-columns: minmax(0, 1fr); }
 }
