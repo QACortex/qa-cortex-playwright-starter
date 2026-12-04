@@ -253,7 +253,9 @@ Stage 5 progress includes completed **IMP-10 – Reporting configuration and run
 
 **IMP-11 – Public reporting security modularisation** is complete. Shared scanning moved into `public-content-validation.mjs`, with publication rules, eligibility and artifact contracts unchanged. Validation recorded **130 passing framework tests**, **35 passing targeted security and reporting tests**, and **38 matching Public bundle entries**. Live hosted validation remains pending Stage 5 integration.
 
-The improvement backlog stands at **28 completed, 2 deferred and 14 pending**.
+**IMP-17 – Generic Execution Configuration** is complete. Consumers can define suites, choose a default suite, and configure Quality Gates. Doctor discovers their suites, setup points to the configured default, and saved dashboards and history remain accessible after selectors change. Independent browser execution and configuration-independent validation fixtures were verified. The starter passed **150/150** tests, and the independent consumer passed **141/141** in both configurations. All **71/71 framework files** matched, and **700/700 retained historical artifact files** were unchanged.
+
+The backlog contains **45 improvements**. **29 are completed**, **2 are deferred**, and **14 are pending**, for **64.4% completion**. **NEW-14 – Historical Execution Trends** remains in progress, with Batch 3 pending.
 
 ## License
 
