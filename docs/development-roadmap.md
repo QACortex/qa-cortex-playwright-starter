@@ -42,7 +42,7 @@ Stage 4 integration passed ESLint, TypeScript and **121 framework validation tes
 
 ## Stage 5 reporting and analytics
 
-The consolidated backlog contains **45 improvements**. **29 are completed**, **2 are deferred**, and **14 are pending**, for **64.4% completion**.
+The consolidated backlog contains **45 improvements**. **30 are completed**, **2 are deferred**, and **13 are pending**, for **66.7% completion**.
 
 | Improvement | Status | Outcome |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ The consolidated backlog contains **45 improvements**. **29 are completed**, **2
 | IMP-11 – Public reporting security modularisation | Completed | Extracted shared Public content validation into [`public-content-validation.mjs`](../framework/security/public-content-validation.mjs). Publication rules, eligibility and artifact contracts remain unchanged. |
 | NEW-16 – Failure categorisation | Deferred | Failure categorisation remains deferred as agreed. |
 | IMP-17 – Generic Execution Configuration | Completed | Consumers define their own suites, default suite and Quality Gates. Doctor discovers configured suites, and setup recommends `npm test -- --list` to discover the configured default. Dashboards and history use recorded selectors so saved executions remain readable after configuration changes. |
-| NEW-14 – Historical Execution Trends | In progress | Batch 3 remains pending. |
+| NEW-14 – Historical Execution Analytics | Completed | The analytics engine powers a separate Execution History tab with comparable execution trends and run-specific report navigation. |
 
 IMP-10 validation passed **129 framework tests** and **58 QA application test instances**. The independent Smoke, Sanity and Regression runs accounted for 29 passing instances, and the Release Gate accounted for another 29. SHA-256 comparison confirmed that all **85 independent-run artifact files** were preserved through the Release Gate.
 
@@ -60,6 +60,10 @@ Manual dashboard verification passed for Local, Internal and Quality Gate views,
 IMP-11 validation passed **130 framework tests** and **35 targeted security and reporting tests**. The before-and-after comparison matched **38 Public bundle entries** after excluding ZIP container timestamps. Live hosted validation remains pending Stage 5 integration.
 
 IMP-17 acceptance included Chromium and Firefox execution in the independent Banking Automation consumer, custom Quality Gates, failed-test replay, and manual dashboard verification. The corrected validation fixtures use their own synthetic settings. The starter passed **150/150** tests, and the consumer passed **141/141** under both its original custom configuration and its renamed configuration without Quality Gates. SHA-256 checks matched **71/71 framework files** and confirmed **700/700 retained historical artifact files** were unchanged.
+
+NEW-14 provides separate Independent Run and Quality Gate history, with dynamic suite, environment, application, and browser filters for independent runs. Last 5, Last 10, Last 30, and All ranges apply after filtering. Comparable runs are grouped into trend series for pass rate and wall-clock duration. Failed-test reruns are classified separately, and earlier dashboards remain accessible after configuration changes, with links to each run's Playwright HTML and Allure reports. History is available in Local previews and explicitly authorized Internal previews. Public reports exclude history. See the [Execution History guide](reporting.md#execution-history).
+
+Three comparable Smoke executions passed. The latest and average pass rates were both **100%**, and the average wall-clock duration was **11.097 seconds**. Framework validation passed **150/150**, and targeted analytics and security validation passed **23/23**. SHA-256 checks confirmed **2,794/2,794 existing execution and gate artifact files** were unchanged. All **six native report links** were verified, and final manual dashboard verification passed.
 
 ## Optional reference configurations
 

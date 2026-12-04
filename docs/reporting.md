@@ -129,7 +129,7 @@ Direct Playwright, `npm run test:ui`, and `npm run test:debug` retain native beh
 
 ## Execution History
 
-Start the loopback preview and select **Execution History**. Set `$run` to a completed independent run ID or `$gate` to a Quality Gate run ID with a saved dashboard.
+Start the loopback preview from the project root and open the URL it prints. **Execution Overview** opens first. Select **Execution History** to query retained execution summaries and results. Set `$run` to a completed independent run ID or `$gate` to a Quality Gate run ID with a saved dashboard.
 
 ```powershell
 $env:REPORT_MODE = 'local'
@@ -138,11 +138,15 @@ node framework/dashboard/preview-dashboard.mjs "--run=$run"
 node framework/dashboard/preview-dashboard.mjs "$gate"
 ```
 
-Filters come from recorded executions available to the preview. Last 5, Last 10, Last 30 and All apply after filtering. Independent runs and gates are listed separately. Changes to the recorded test population, selection fingerprint or runner settings separate comparable series. Gate sequences are compared in their recorded order.
+**Independent Runs** can be filtered by suite, environment, application selection, and exact browser set. **Quality Gates** can be filtered by strategy and environment. Options come from retained records that the preview can access. Last 5, Last 10, Last 30, and All apply after filtering, using newest completion first. Trend charts show time progressing from left to right.
+
+Independent comparisons require completed, full-suite runs with matching selectors, verified coverage, reconciled results, and known runner settings and test population. Keep settings identical across runs. For local comparable samples, pass the native `--forbid-only` guard so Playwright refuses focused tests and the report records that coverage check. Filtered runs, executions with unknown scope, and **Failed-test rerun** rows remain visible without contributing to full-suite trends. Gates are grouped separately by strategy, environment, ordered suite sequence, and gate policy. Changes to the recorded test population, selection fingerprint, or runner settings break a comparison series.
+
+Pass rate is `passed / (passed + failed + flaky) × 100`. Skipped instances are excluded. The average pass rate is the arithmetic mean of the included per-execution rates in the selected series. The latest rate reflects the latest matching result for that series or group. If that result has unavailable metrics, the dashboard keeps the latest metric unavailable. Independent duration is recorded wall-clock time from managed run start to completion. Gates use the recorded gate wall-clock duration, with separate durations for executed stages. Missing results, zero pass-rate denominators, and comparisons without sufficient evidence stay unavailable. Charts show gaps rather than substituting values.
 
 Saved reports and same-mode dashboard links remain accessible after suites, environments, applications or gates are renamed or removed. Following a link opens the saved files. The preview does not regenerate them. When an older managed run has no recorded application mapping, the overview shows application ownership as **Unavailable**. A historical dashboard grants no rerun eligibility. Reruns still require the recorded selectors and compatible selection in current configuration.
 
-Local preview can navigate saved Local dashboards. Internal history requires an explicitly selected Internal execution and serves only that authorized context. Public dashboards and static previews do not serve historical data. Historical gate records remain available even when the current project defines no gates.
+Local preview can navigate saved Local dashboards. Internal history requires an explicitly selected Internal execution and serves only that authorized context. Public dashboards exclude history. A static Local or Internal dashboard can display its saved overview, but its history tab needs the loopback preview to query retained artifacts. Hosted runners have separate workspaces, so cross-workflow trends require separately retaining and restoring the relevant private execution artifacts. A Pages deployment does not collect history. Historical gate records remain available even when the current project defines no gates.
 
 ## Verified execution and failure artifacts
 

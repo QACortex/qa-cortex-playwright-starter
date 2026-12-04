@@ -255,7 +255,9 @@ Stage 5 progress includes completed **IMP-10 – Reporting configuration and run
 
 **IMP-17 – Generic Execution Configuration** is complete. Consumers can define suites, choose a default suite, and configure Quality Gates. Doctor discovers their suites, setup points to the configured default, and saved dashboards and history remain accessible after selectors change. Independent browser execution and configuration-independent validation fixtures were verified. The starter passed **150/150** tests, and the independent consumer passed **141/141** in both configurations. All **71/71 framework files** matched, and **700/700 retained historical artifact files** were unchanged.
 
-The backlog contains **45 improvements**. **29 are completed**, **2 are deferred**, and **14 are pending**, for **64.4% completion**. **NEW-14 – Historical Execution Trends** remains in progress, with Batch 3 pending.
+**NEW-14 – Historical Execution Analytics** is complete. The [Execution History tab](docs/reporting.md#execution-history) separates independent runs from Quality Gates, supports dynamic filters and history ranges, and charts pass rates and duration for comparable runs. Local and authorized Internal previews link to previous dashboards and their run-specific Playwright HTML and Allure reports. Public reports exclude history. Three comparable Smoke runs passed with **100% latest and average pass rates** and an **11.097-second average wall-clock duration**. Validation passed **150/150 framework tests** and **23/23 targeted analytics and security tests**. All **2,794 existing execution and gate artifact files** remained unchanged, all **six native report links** worked, and final manual dashboard verification passed.
+
+The backlog contains **45 improvements**. **30 are completed**, **2 are deferred**, and **13 are pending**, for **66.7% completion**.
 
 ## License
 
