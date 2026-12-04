@@ -14,6 +14,16 @@ const port = Number(process.env.DASHBOARD_PORT ?? 8000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');
 project.assertArtifactPath(root);
 const prefix = project.settings.previewPath;
+let context = null;
+if (mode === 'internal' && remaining.length) context = { kind: 'gate', id: remaining[0] };
+if (mode === 'internal' && id !== undefined) {
+  try {
+    if (process.env.GITHUB_ACTIONS === 'true') runSelection.selectHostedRun(id);
+    context = { kind: 'independent', id };
+  } catch { /* An unverified hosted selection cannot expose history. */ }
+}
+const history = mode === 'local' || mode === 'internal'
+  ? (await import('./history-preview.mjs')).createHistoryPreview({ mode, prefix, context }) : null;
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -44,7 +54,15 @@ const server = createServer(async (request, response) => {
       response.writeHead(403).end();
       return;
     }
-    const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+    const queryIndex = request.url.indexOf('?');
+    const rawPath = queryIndex === -1 ? request.url : request.url.slice(0, queryIndex);
+    const search = queryIndex === -1 ? '' : request.url.slice(queryIndex + 1);
+    const pathname = decodeURIComponent(rawPath);
+    if (/%(?:2f|5c)/i.test(rawPath) || pathname.includes('\\') || pathname.includes('\0') ||
+        pathname.split('/').some(segment => segment === '.' || segment === '..')) {
+      response.writeHead(404).end();
+      return;
+    }
     if (pathname === '/') {
       response.writeHead(302, { Location: prefix }).end();
       return;
@@ -53,15 +71,43 @@ const server = createServer(async (request, response) => {
       response.writeHead(404).end();
       return;
     }
-    const relative = decodeURIComponent(pathname.slice(prefix.length)) + (pathname.endsWith('/') ? 'index.html' : '');
-    const filename = resolve(root, relative);
-    const type = contentTypes[extname(filename)];
-    if (!filename.startsWith(root + sep) || !type) {
+    let relative = pathname.slice(prefix.length);
+    const historical = /^_executions(?:\/|$)/i.test(relative);
+    const reserved = historical ||
+      /(?:^|\/)(?:history\.html|history-data\.json|assets\/history\.(?:js|css))(?:\/|$)/i.test(relative);
+    if (reserved && !history) {
       response.writeHead(404).end();
       return;
     }
+    let servingRoot = root;
+    let servingPhysicalRoot = physicalRoot;
+    if (historical) {
+      if (relative.includes(':')) {
+        response.writeHead(404).end();
+        return;
+      }
+      const target = history.resolve(relative);
+      if (!target) {
+        response.writeHead(404).end();
+        return;
+      }
+      servingRoot = target.root;
+      servingPhysicalRoot = await realpath(servingRoot);
+      relative = target.path;
+    }
+    if (relative === 'history-data.json') {
+      await history.serve(request, response, search);
+      return;
+    }
+    const filename = resolve(servingRoot, relative + (pathname.endsWith('/') ? 'index.html' : ''));
+    const type = contentTypes[extname(filename)];
+    if (!filename.startsWith(servingRoot + sep) || !type) {
+      response.writeHead(404).end();
+      return;
+    }
+    if (historical) runSelection.assertArtifactFile(filename);
     const physicalFile = await realpath(filename);
-    if (!physicalFile.startsWith(physicalRoot + sep)) {
+    if (!physicalFile.startsWith(servingPhysicalRoot + sep)) {
       response.writeHead(404).end();
       return;
     }

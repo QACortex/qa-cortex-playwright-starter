@@ -207,6 +207,7 @@ function selectBrowser(report, selection) {
   return names.size === 1 ? [...names][0] : 'all';
 }
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js'];
+const historyFiles = ['history.html', 'assets/history.css', 'assets/history.js'];
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
@@ -220,6 +221,22 @@ function dashboardHtml(template) {
   return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => key === 'PROJECT_LINKS'
     ? [{ label: brand, url: homeUrl }, ...links].map(link).join('\n')
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
+}
+
+function dashboardFiles(showHistory) {
+  const names = showHistory ? [...staticFiles, ...historyFiles] : staticFiles;
+  const files = new Map(names.map(name => [name, readFileSync(resolve(source, name))]));
+  let overview = dashboardHtml(files.get('index.html').toString('utf8'));
+  if (showHistory) {
+    overview = overview.replace('<main class="shell" id="main">', '<main class="shell" id="main">\n' +
+      '    <div class="history-tabs" role="navigation" aria-label="Execution views">' +
+      '<a aria-current="page" href="./index.html">Execution Overview</a>' +
+      '<a href="./history.html">Execution History</a></div>');
+    overview = overview.replace('</head>', '  <link rel="stylesheet" href="./assets/history.css">\n</head>');
+    files.set('history.html', dashboardHtml(files.get('history.html').toString('utf8')));
+  }
+  files.set('index.html', overview);
+  return files;
 }
 
 export function resolveDashboardReportInputs(jsonPath = project.artifactPath(project.defaults.reporting.paths.json)) {
@@ -309,8 +326,7 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
     name, { state: reportRoot ? 'not-generated' : 'not-applicable', reason: reportRoot
       ? 'No report index was found.' : 'A standalone JSON report supplies statistics only.' },
   ]));
-  const files = new Map(staticFiles.map(file => [file, readFileSync(resolve(source, file))]));
-  files.set('index.html', dashboardHtml(files.get('index.html').toString('utf8')));
+  const files = dashboardFiles(mode !== 'public' && !gate);
   if (mode === 'public') {
     const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env, report,
       (name, state, reason) => { summary.reportStatus[name] = { state, reason }; }) : new Map();
@@ -423,11 +439,10 @@ export async function buildGateDashboard(gate, mode, decisions) {
       console.warn('Stage dashboard unavailable for ' + suite + '.');
     }
   }
-  for (const name of staticFiles) {
-    const from = resolve(source, name);
+  for (const [name, bytes] of dashboardFiles(mode !== 'public')) {
     const to = resolve(output, name);
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, name === 'index.html' ? dashboardHtml(readFileSync(from, 'utf8')) : readFileSync(from));
+    writeFileSync(to, bytes);
   }
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;

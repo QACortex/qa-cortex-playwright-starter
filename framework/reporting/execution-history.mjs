@@ -336,13 +336,8 @@ function comparisons(details) {
   }));
 }
 
-export function collectExecutionHistory({ mode, authorizedExecutions, filters = {}, limit = 'all' } = {}) {
+function collectSummaries(mode, authorizedExecutions) {
   if (!['local', 'internal'].includes(mode)) throw new Error('Execution history is available only for Local and Internal reporting.');
-  if (![5, 10, 30, 'all'].includes(limit)) throw new Error('Invalid execution history range.');
-  const permittedFilters = ['kind', 'suite', 'environment', 'application', 'browsers', 'strategy', 'executionType', 'scope'];
-  if (!filters || typeof filters !== 'object' || Array.isArray(filters) || Object.keys(filters).some(key => !permittedFilters.includes(key))) {
-    throw new Error('Invalid execution history filters.');
-  }
   const entries = [];
   const seen = new Set();
   for (const { kind, id } of candidates(mode, authorizedExecutions)) {
@@ -351,8 +346,30 @@ export function collectExecutionHistory({ mode, authorizedExecutions, filters = 
     seen.add(key);
     let entry;
     try { entry = readSummary(kind, id, mode); } catch { continue; }
-    if (entry && matches(entry.record, filters)) entries.push(entry);
+    if (entry) entries.push(entry);
   }
+  return entries;
+}
+
+export function collectHistoryOptions({ mode, authorizedExecutions, kind }) {
+  const items = collectSummaries(mode, authorizedExecutions).map(({ record }) => record).filter(record => record.kind === kind);
+  return {
+    suites: sortedSet(items.map(record => record.selection.suite).filter(Boolean)),
+    environments: sortedSet(items.map(record => record.selection.environment)),
+    applications: kind === 'independent'
+      ? [...new Set(items.map(record => record.selection.application))].sort((a, b) => (a ?? '').localeCompare(b ?? '')) : [],
+    browsers: sortedSet(items.flatMap(record => record.selection.browsers ? [record.selection.browsers.join(',')] : [])),
+    strategies: sortedSet(items.map(record => record.strategy).filter(Boolean)),
+  };
+}
+
+export function collectExecutionHistory({ mode, authorizedExecutions, filters = {}, limit = 'all' } = {}) {
+  if (![5, 10, 30, 'all'].includes(limit)) throw new Error('Invalid execution history range.');
+  const permittedFilters = ['kind', 'suite', 'environment', 'application', 'browsers', 'strategy', 'executionType', 'scope'];
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters) || Object.keys(filters).some(key => !permittedFilters.includes(key))) {
+    throw new Error('Invalid execution history filters.');
+  }
+  const entries = collectSummaries(mode, authorizedExecutions).filter(({ record }) => matches(record, filters));
   entries.sort((a, b) => b.record.completedAt.localeCompare(a.record.completedAt) || a.record.id.localeCompare(b.record.id));
   const totals = Object.fromEntries(Object.keys(kinds).map(kind => [kind, {
     matchingExecutions: 0, returnedExecutions: 0, contributingExecutions: 0,

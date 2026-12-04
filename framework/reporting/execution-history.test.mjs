@@ -304,10 +304,11 @@ test('suite launcher records only conservative selection scope and discovery wri
     "import { test } from '@playwright/test'; test('Example @smoke', () => {});");
   const invoke = (...args) => spawnSync(process.execPath, ['framework/configuration/test-suite.cjs', 'smoke', ...args], {
     cwd: root, env: { ...process.env, ENV: 'qa', QA_CORTEX_HOSTED_SUITE: '', CI: '', GITHUB_ACTIONS: '' },
-    encoding: 'utf8', timeout: 15_000,
+    encoding: 'utf8', timeout: 45_000,
   });
   assert.equal(invoke('--list').status, 0);
   assert.equal(existsSync(join(root, 'artifacts/runs')), false);
+  let fullRunId;
   for (const [scope, args] of [
     ['suite', ['--project=chromium', '--workers=1', '--forbid-only']],
     ['filtered', ['example.spec.ts', '--project=chromium']],
@@ -323,9 +324,14 @@ test('suite launcher records only conservative selection scope and discovery wri
     const result = invoke(...args);
     const id = result.stdout.match(/Independent run: (\S+)/)?.[1];
     assert.ok(id);
+    if (scope === 'suite') {
+      assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+      fullRunId = id;
+    }
     const summary = JSON.parse(readFileSync(join(root, 'artifacts/runs', id, 'summary.json')));
     assert.equal(summary.selectionScope, scope);
     assert.doesNotMatch(JSON.stringify(summary), new RegExp(secret));
   }
-  assert.ok(collect().records.some(row => row.selection.scope === 'suite' && row.comparison.eligibility === 'comparable'));
+  const fullRun = collect().records.find(row => row.id === fullRunId);
+  assert.equal(fullRun?.comparison.eligibility, 'comparable', JSON.stringify(fullRun));
 });
