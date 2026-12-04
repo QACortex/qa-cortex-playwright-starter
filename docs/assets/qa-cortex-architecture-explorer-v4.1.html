@@ -1,0 +1,427 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QA Cortex Architecture V4.1</title><style> *{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e5edf7;font:15px system-ui}main{max-width:1400px;margin:auto;padding:22px}h1{margin:0;font-size:26px}p{color:#a9bdd3}button,select{background:#1b2a3e;color:#e5edf7;border:1px solid #40536b;border-radius:7px;padding:10px;cursor:pointer}button.active{background:#2459a0}nav,.controls{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.node{background:#142238;border:1px solid #40536b;border-radius:9px;padding:14px;text-align:left;min-height:86px}.node.on{border:2px solid #60a5fa;background:#17365b}.node.done{border-color:#2dd4bf}.panel{background:#111d2e;border:1px solid #334155;border-radius:9px;padding:16px;margin-top:14px}small{color:#a9bdd3}svg{width:100%;height:auto;max-height:75vh}#arch{display:none}.metrics{display:flex;gap:30px;flex-wrap:wrap}.metrics b{font-size:22px;display:block} @media(max-width:700px){.grid{grid-template-columns:1fr 1fr}}
+body{background:radial-gradient(ellipse at 50% 0,#182b48 0, #090f1c 65%);font:14px system-ui;color:#e9f2ff}main{max-width:1440px;padding:20px 28px}h1{letter-spacing:-.7px;font-size:28px}main>p{margin:5px 0 12px;font-size:12px}nav{border-bottom:1px solid #263850;padding-bottom:10px;margin:10px 0}button,select{background:#142137;border-color:#344660}button.active{background:#214775;border-color:#60a5fa}.controls{align-items:end;background:#101c2d;border:1px solid #2a3a52;border-radius:12px;padding:12px;margin:12px 0}.controls label{display:grid;gap:5px;font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#9eb2cb}.controls select{font-size:12px;text-transform:none;letter-spacing:0}.grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:22px 25px}.node{position:relative;display:flex;flex-direction:column;gap:8px;min-height:132px;padding:12px;background:linear-gradient(145deg,#17263c,#101a2b);border:1px solid #30435d;border-radius:12px;transition:background .3s,box-shadow .3s,border-color .3s;overflow:visible}.node:hover{border-color:var(--accent);transform:translateY(-1px)}.node.on{border:1px solid var(--accent);background:linear-gradient(145deg,#203751,#14253b);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent),0 0 24px #1e60933b}.node.done{border-color:#28665e}.node.blocked{border-style:dashed;opacity:.65}.node-top{display:flex;align-items:center;justify-content:space-between;width:100%}.node-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,#101a2b);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}.node-icon svg{width:23px;height:23px}.node b{font-size:13px;line-height:1.2}.node small{font-size:10px}.node .status{font-size:9px;letter-spacing:.8px;text-transform:uppercase;color:#8fa4bd}.node.on .status{color:var(--accent)}.node.done .status{color:#5eead4}.node:not(:nth-child(5n)):not(:last-child):after{content:'➜';position:absolute;right:-22px;top:49%;color:#4c6585;font-size:17px}.node.done:after{color:#5eead4!important}.node.on:after{animation:pulse 1s infinite;color:var(--accent)!important}@keyframes pulse{50%{opacity:.35}}.panel{padding:14px 18px;background:linear-gradient(110deg,#14243a,#101b2c);border-radius:12px}.panel h2{font-size:17px;margin:5px 0}.panel p{font-size:13px;margin:5px 0 12px}.metrics{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.metrics>div{background:#0c1728;border:1px solid #293c55;padding:10px;border-radius:8px}.metrics b{font-size:20px;margin-top:4px}.metrics>div:last-child b{font-size:14px}.progress{height:4px;background:#26364b;border-radius:8px;margin:0 0 14px;overflow:hidden}.progress i{display:block;height:100%;background:linear-gradient(90deg,#38bdf8,#5eead4);transition:width .35s}.flow-label{display:flex;justify-content:space-between;color:#9eb2cb;font-size:10px;letter-spacing:1.5px;margin:14px 0 8px}@media(max-width:1000px){.grid{grid-template-columns:repeat(3,1fr)}.node:after{display:none}.metrics{grid-template-columns:repeat(3,1fr)}}@media(max-width:550px){main{padding:12px}.grid{grid-template-columns:repeat(2,1fr)}.metrics{grid-template-columns:repeat(2,1fr)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#gateContextField[hidden]{display:none}
+#architectureDiagram{display:block;width:1440px;max-width:none;height:1060px;max-height:none}
+#architectureCards{display:none}
+.arch-hit{fill:transparent;stroke:transparent;stroke-width:2;cursor:pointer}
+.arch-hit:hover,.arch-hit:focus-visible,.arch-hit[aria-pressed="true"]{stroke:#60a5fa;outline:none}
+#inspect h2{margin:0 0 8px}
+#inspect dl{display:grid;grid-template-columns:max-content 1fr;gap:7px 14px;margin:0}
+#inspect dt{font-weight:700}
+#inspect dd{margin:0;overflow-wrap:anywhere}
+#architectureCards h2{font-size:15px;margin:0 0 11px;color:var(--band)}
+.arch-band{border:1px solid var(--band);background:#111d2e;border-radius:9px;padding:14px;margin:12px 0}
+.arch-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:10px}
+.arch-card{display:flex;align-items:center;gap:10px;text-align:left;min-width:0;font:inherit;background:#1b2a3e;border-color:var(--band)}
+.arch-card span:not(.arch-icon){min-width:0;overflow-wrap:anywhere}
+.arch-card small{display:block;font-size:12px;margin-top:4px}
+.arch-icon svg{display:block;width:34px;height:34px}
+.arch-card[aria-pressed="true"],.arch-card:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+.arch-optional{border-style:dashed}
+@media(min-width:1496px){main:has(#archTab.active){max-width:1496px}}
+@media(max-width:1495px){#architectureDiagram{display:none}#architectureCards{display:block}}
+@media(max-width:550px){.arch-card-grid{grid-template-columns:minmax(0,1fr)}#inspect dl{grid-template-columns:1fr;gap:4px}#inspect dd{margin-bottom:6px}}
+</style><main><h1>QA Cortex · Architecture Explorer V4.1</h1><p>Framework 1.0.0 · 3fc5cdc · Interactive simulation, not live test results</p><nav><button id="execTab" class="active">Interactive Execution</button><button id="archTab">Architecture</button></nav><section id="execution"><div class="controls"><label>Entry <select id="entry"><option>Managed Local</option><option>Hosted Independent</option><option selected>Quality Gate</option><option>PR Validation</option><option>Direct Playwright</option></select></label><label>Suite / gate <select id="suite"></select></label><label id="gateContextField">Gate context <select id="gateContext"><option>Local</option><option>Hosted</option></select></label><label>Environment <select id="env"><option>QA</option><option>UAT</option></select></label><label>Outcome <select id="outcome"><option>Pass</option><option>Fail</option><option>Flaky</option></select></label><label>Reporting <select id="mode"><option>Local</option><option>Internal</option><option>Public</option></select></label><button id="play">Pause</button><button id="restart">Restart</button><button id="next">Next</button><label>Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label></div><div class="flow-label"><span>EXECUTION PIPELINE / SELECT ANY STEP</span><span id="progressText"></span></div><div class="progress"><i id="progressBar"></i></div><div class="grid" id="nodes"></div><div class="panel"><small id="step"></small><h2 id="heading"></h2><p id="detail"></p><div class="metrics" id="metrics"></div></div></section><section id="arch"><svg id="architectureDiagram" aria-label="QA Cortex architecture overview" xmlns="http://www.w3.org/2000/svg" width="1440" height="1060" viewBox="0 0 1440 1060"><defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#8ca3bf"/></marker></defs><rect width="100%" height="100%" fill="#0b1220"/><text x="32" y="40" font-family="Arial,sans-serif" font-size="29" font-weight="700" fill="#e5edf7">QA CORTEX  /  PLAYWRIGHT STARTER</text><text x="32" y="67" font-family="Arial,sans-serif" font-size="15" font-weight="400" fill="#94a3b8">Architecture V4.1  •  Framework 1.0.0  •  baseline 3fc5cdc</text><rect x="30" y="92" width="1100" height="125" rx="9" fill="#111d2e" stroke="#60a5fa" /><text x="46" y="116" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#60a5fa">01  ENTRY POINTS</text><rect x="46" y="129" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="56" y="146" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(61 151)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z M7 9l3 3-3 3 M12 15h5"/></g><text x="100" y="153" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Managed npm commands</text><text x="100" y="177" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Independent runs • gates</text><rect x="403" y="129" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="413" y="146" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(418 151)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14 M12 5v14 M19 5v14 M2 9h6 M9 15h6 M16 10h6"/></g><text x="457" y="153" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">GitHub Actions</text><text x="457" y="177" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Manual dispatch • PR validation</text><rect x="760" y="129" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="770" y="146" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(775 151)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v13H4z M4 11h16 M8 4v5 M16 4v5"/></g><text x="814" y="153" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Native developer tools</text><text x="814" y="177" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Playwright CLI • UI • Inspector • Codegen</text><path d="M580 217 L580 233" fill="none" stroke="#8ca3bf" stroke-width="1.7" marker-end="url(#a)" /><rect x="30" y="235" width="1100" height="125" rx="9" fill="#111d2e" stroke="#c084fc" /><text x="46" y="259" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#c084fc">02  CONFIGURATION &amp; POLICY</text><rect x="46" y="272" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#c084fc" /><rect x="56" y="289" width="34" height="34" rx="8" fill="#c084fc" fill-opacity=".13"/><g transform="translate(61 294)" fill="none" stroke="#c084fc" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16 M12 4v16 M5 5l14 14"/></g><text x="100" y="296" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Consumer project config</text><text x="100" y="320" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">QA / UAT • apps • suites • gates</text><rect x="403" y="272" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="413" y="289" width="34" height="34" rx="8" fill="#c084fc" fill-opacity=".13"/><g transform="translate(418 294)" fill="none" stroke="#c084fc" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h7l2 3h9v10H3z"/></g><text x="457" y="296" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Framework configuration</text><text x="457" y="320" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Loader • validation • native settings</text><rect x="760" y="272" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" stroke-dasharray="6 4"/><rect x="770" y="289" width="34" height="34" rx="8" fill="#c084fc" fill-opacity=".13"/><g transform="translate(775 294)" fill="none" stroke="#c084fc" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4h16v16z M7 16l4-5 3 3 3-6"/></g><text x="814" y="296" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Optional consumer hooks</text><text x="814" y="320" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Preflight • publication policy</text><path d="M580 360 L580 376" fill="none" stroke="#8ca3bf" stroke-width="1.7" marker-end="url(#a)" /><rect x="30" y="378" width="1100" height="125" rx="9" fill="#111d2e" stroke="#60a5fa" /><text x="46" y="402" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#60a5fa">03  EXECUTION</text><rect x="46" y="415" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="56" y="432" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(61 437)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 4-5 7-8 8-3-1-8-4-8-8V7z M8 12l3 3 5-6"/></g><text x="100" y="439" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Independent launcher</text><text x="100" y="463" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Selection • isolated run • rerun</text><rect x="403" y="415" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="413" y="432" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(418 437)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8"/></g><text x="457" y="439" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Quality gate orchestrator</text><text x="457" y="463" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Quick / Release • stage reconciliation</text><rect x="760" y="415" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="770" y="432" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(775 437)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z M4 9h16 M10 9v11"/></g><text x="814" y="439" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Native Playwright</text><text x="814" y="463" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Chromium • Firefox • WebKit</text><path d="M580 503 L580 519" fill="none" stroke="#8ca3bf" stroke-width="1.7" marker-end="url(#a)" /><rect x="30" y="521" width="1100" height="125" rx="9" fill="#111d2e" stroke="#2dd4bf" /><text x="46" y="545" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#2dd4bf">04  REPLACEABLE CONSUMER AUTOMATION</text><rect x="46" y="558" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#2dd4bf" /><rect x="56" y="575" width="34" height="34" rx="8" fill="#2dd4bf" fill-opacity=".13"/><g transform="translate(61 580)" fill="none" stroke="#2dd4bf" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l18-8-6 17-4-8z"/></g><text x="100" y="582" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Specs &amp; fixtures</text><text x="100" y="606" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Shop / Lab examples</text><rect x="403" y="558" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#2dd4bf" /><rect x="413" y="575" width="34" height="34" rx="8" fill="#2dd4bf" fill-opacity=".13"/><g transform="translate(418 580)" fill="none" stroke="#2dd4bf" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z M7 9l3 3-3 3 M12 15h5"/></g><text x="457" y="582" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Flows • pages • components</text><text x="457" y="606" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Native test-scoped composition</text><rect x="760" y="558" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#2dd4bf" /><rect x="770" y="575" width="34" height="34" rx="8" fill="#2dd4bf" fill-opacity=".13"/><g transform="translate(775 580)" fill="none" stroke="#2dd4bf" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14 M12 5v14 M19 5v14 M2 9h6 M9 15h6 M16 10h6"/></g><text x="814" y="582" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Test data &amp; utilities</text><text x="814" y="606" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Optional auth state • dynamic data</text><path d="M580 646 L580 662" fill="none" stroke="#8ca3bf" stroke-width="1.7" marker-end="url(#a)" /><rect x="30" y="664" width="1100" height="125" rx="9" fill="#111d2e" stroke="#fbbf24" /><text x="46" y="688" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#fbbf24">05  EVIDENCE</text><rect x="46" y="701" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="56" y="718" width="34" height="34" rx="8" fill="#fbbf24" fill-opacity=".13"/><g transform="translate(61 723)" fill="none" stroke="#fbbf24" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v13H4z M4 11h16 M8 4v5 M16 4v5"/></g><text x="100" y="725" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Managed runs</text><text x="100" y="749" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">artifacts/runs/&lt;run-id&gt;</text><rect x="403" y="701" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="413" y="718" width="34" height="34" rx="8" fill="#fbbf24" fill-opacity=".13"/><g transform="translate(418 723)" fill="none" stroke="#fbbf24" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16 M12 4v16 M5 5l14 14"/></g><text x="457" y="725" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Gate stages</text><text x="457" y="749" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">artifacts/quality-gates/&lt;gate-id&gt;</text><rect x="760" y="701" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="770" y="718" width="34" height="34" rx="8" fill="#fbbf24" fill-opacity=".13"/><g transform="translate(775 723)" fill="none" stroke="#fbbf24" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h7l2 3h9v10H3z"/></g><text x="814" y="725" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Direct legacy outputs</text><text x="814" y="749" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Shared artifacts paths</text><path d="M580 789 L580 805" fill="none" stroke="#8ca3bf" stroke-width="1.7" marker-end="url(#a)" /><rect x="30" y="807" width="1100" height="125" rx="9" fill="#111d2e" stroke="#60a5fa" /><text x="46" y="831" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#60a5fa">06  REPORTING &amp; DELIVERY</text><rect x="46" y="844" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="56" y="861" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(61 866)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4h16v16z M7 16l4-5 3 3 3-6"/></g><text x="100" y="868" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Local</text><text x="100" y="892" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Overview • history • flaky analytics</text><rect x="403" y="844" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="413" y="861" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(418 866)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 4-5 7-8 8-3-1-8-4-8-8V7z M8 12l3 3 5-6"/></g><text x="457" y="868" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Internal</text><text x="457" y="892" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Authorized private evidence / history</text><rect x="760" y="844" width="342" height="69" rx="9" fill="#1b2a3e" stroke="#40536b" /><rect x="770" y="861" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(775 866)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8"/></g><text x="814" y="868" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#e5edf7">Public</text><text x="814" y="892" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Independent report review • Pages</text><rect x="1150" y="92" width="260" height="840" rx="9" fill="#111d2e" stroke="#334155" /><text x="1167" y="120" font-family="Arial,sans-serif" font-size="15" font-weight="700" fill="#60a5fa">CROSS-CUTTING</text><rect x="1164" y="137" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="152" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 157)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v13H4z M4 11h16 M8 4v5 M16 4v5"/></g><text x="1216" y="161" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Developer tooling</text><text x="1216" y="183" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Setup • Doctor • Version</text><rect x="1164" y="214" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="229" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 234)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16 M12 4v16 M5 5l14 14"/></g><text x="1216" y="238" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Safe upgrade preview</text><text x="1216" y="260" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Read-only comparison</text><rect x="1164" y="291" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="306" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 311)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h7l2 3h9v10H3z"/></g><text x="1216" y="315" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Scaffolding</text><text x="1216" y="337" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Generate consumer files</text><rect x="1164" y="368" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="383" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 388)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4h16v16z M7 16l4-5 3 3 3-6"/></g><text x="1216" y="392" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">PR validation</text><text x="1216" y="414" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Lint • types • Node tests</text><rect x="1164" y="445" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="460" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 465)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 4-5 7-8 8-3-1-8-4-8-8V7z M8 12l3 3 5-6"/></g><text x="1216" y="469" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Security</text><text x="1216" y="491" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Credential / path isolation</text><rect x="1164" y="522" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="537" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 542)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8"/></g><text x="1216" y="546" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Runtime exports</text><text x="1216" y="568" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Stage → eligible finalize</text><rect x="1164" y="599" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="614" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 619)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z M4 9h16 M10 9v11"/></g><text x="1216" y="623" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Native evidence</text><text x="1216" y="645" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">HTML • JSON • JUnit</text><rect x="1164" y="676" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="691" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 696)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l18-8-6 17-4-8z"/></g><text x="1216" y="700" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Allure</text><text x="1216" y="722" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Raw results → HTML</text><rect x="1164" y="753" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="768" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 773)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z M7 9l3 3-3 3 M12 15h5"/></g><text x="1216" y="777" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Failure evidence</text><text x="1216" y="799" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Screenshot • video • trace</text><rect x="1164" y="830" width="232" height="65" rx="9" fill="#1b2a3e" stroke="#334155" /><rect x="1174" y="845" width="34" height="34" rx="8" fill="#60a5fa" fill-opacity=".13"/><g transform="translate(1179 850)" fill="none" stroke="#60a5fa" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14 M12 5v14 M19 5v14 M2 9h6 M9 15h6 M16 10h6"/></g><text x="1216" y="854" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#e5edf7">Publication controls</text><text x="1216" y="876" font-family="Arial,sans-serif" font-size="12" font-weight="400" fill="#b5c6da">Approval • freshness</text><text x="32" y="970" font-family="Arial,sans-serif" font-size="14" font-weight="400" fill="#b5c6da">Ownership: teal = consumer automation  •  purple = configuration / policy  •  blue = execution / delivery  •  amber = evidence</text><text x="32" y="996" font-family="Arial,sans-serif" font-size="14" font-weight="400" fill="#b5c6da">Arrows show conceptual lifecycle, not static imports. Direct CLI bypasses managed allocation; PR validation stops before browser execution.</text><text x="32" y="1022" font-family="Arial,sans-serif" font-size="14" font-weight="400" fill="#b5c6da">Public delivery is independent of test outcome. Optional hooks are dashed. Shop and Lab can be replaced without editing core.</text></svg><div class="panel" id="inspect" aria-live="polite">Select an architecture card to inspect its responsibility.</div><div id="architectureCards"></div></section></main><script>
+const $ = id => document.getElementById(id);
+const baseline = 2200;
+let index = 0, timer, playing = true, steps = [];
+const entry = () => $('entry').value;
+const gate = () => entry() === 'Quality Gate';
+const pr = () => entry() === 'PR Validation';
+const outcome = () => $('outcome').value;
+const suite = () => $('suite').value;
+const release = () => gate() && suite() === 'Release';
+const planned = () => gate() ? release() ? 29 : 2 : ['Smoke', 'Sanity'].includes(suite()) ? 1 : 27;
+
+function suites() {
+  const names = gate() ? ['Quick', 'Release'] : ['Smoke', 'Sanity', 'Regression', 'All'];
+  $('suite').replaceChildren(...names.map(name => new Option(name, name)));
+  if (gate()) $('suite').value = 'Release';
+  $('gateContextField').hidden = !gate();
+  $('gateContext').disabled = !gate();
+  $('outcome').disabled = $('mode').disabled = pr();
+}
+
+function delivery() {
+  const mode = $('mode').value;
+  if (mode === 'Internal') return 'Private evidence; history requires explicit authorization.';
+  if (mode === 'Local') return 'Loopback preview with history and flaky analytics.';
+  const hosted = entry() === 'Hosted Independent' || (gate() && $('gateContext').value === 'Hosted');
+  if (!hosted) return 'Public publication not eligible for this local execution. It requires an authorized hosted context.';
+  if ($('env').value !== 'QA') return 'Public publication not eligible for UAT under the shipped policy.';
+  return 'Potentially eligible: approved repository, main, workflow_dispatch, all applications, policy and evidence approval. Test outcome is separate; an approved bundle may deploy after freshness checks.';
+}
+
+function build() {
+  const n = planned();
+  const setting = gate() ? $('gateContext').value + ' stage settings' : n === 1 ? 'Chromium / 1 worker' : 'three browsers / 2 workers';
+  steps = [
+    ['Entry', entry()],
+    ['Resolve configuration', [$('env').value, suite(), setting].join(' · ') + '; credential values never displayed.'],
+    ['Discovery', pr() ? 'Lint, typecheck, Node validation and native test listing. No browser execution or Public publication.' : 'Planned default instances: ' + n + '.'],
+  ];
+  if (pr()) return;
+  steps.push(['Evidence scope', entry() === 'Direct Playwright' ? 'Shared legacy artifacts.' :
+    gate() ? 'Unique gate and isolated stage directories.' : 'Unique managed run directory.']);
+  if (gate()) {
+    steps.push(['Smoke', '1 Chromium instance passes.'],
+      ['Sanity', outcome() === 'Pass' ? '1 Chromium instance passes.' :
+        outcome() === 'Flaky' ? 'Recovered retry; gate blocks on flaky outcome.' : 'Failed stage; gate blocks.']);
+    if (release()) steps.push(['Regression', outcome() === 'Pass' ? '27 instances across Chromium, Firefox and WebKit.' :
+      'Not executed — blocked by Sanity.', outcome() !== 'Pass']);
+  } else {
+    steps.push(['Native execution', n + ' planned instances; consumer specs, fixtures, flows and pages.'],
+      ['Attempt outcome', outcome() === 'Flaky' ? 'Recovered retry (requires retries enabled).' :
+        outcome() === 'Fail' ? 'One simulated failed instance.' : 'All simulated instances pass.']);
+  }
+  steps.push(['Finalize evidence', 'Native HTML, JSON, JUnit, raw Allure; eligible staged runtime JSON finalized. Failure evidence retained as configured.'],
+    ['Report generation', gate() ? 'Stage Allure generation and gate dashboard assembly.' : 'Separate Allure generation and dashboard build operations.'],
+    ['Delivery', delivery()]);
+}
+const visuals={"Entry": ["38bdf8", "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"m7 9 3 3-3 3m6 0h4\"/>"], "Resolve configuration": ["c084fc", "<path d=\"M4 6h16M4 12h16M4 18h16\"/><circle cx=\"8\" cy=\"6\" r=\"2\" fill=\"#17263c\"/><circle cx=\"16\" cy=\"12\" r=\"2\" fill=\"#17263c\"/><circle cx=\"10\" cy=\"18\" r=\"2\" fill=\"#17263c\"/>"], "Discovery": ["60a5fa", "<circle cx=\"10\" cy=\"10\" r=\"6\"/><path d=\"m14 14 6 6M7 10h6m-3-3v6\"/>"], "Evidence scope": ["fbbf24", "<path d=\"M3 7h7l2 3h9v10H3zM3 7V4h7l2 3h9v3\"/>"], "Smoke": ["2dd4bf", "<path d=\"m13 2-9 12h7l-1 8 10-13h-7z\"/>"], "Sanity": ["34d399", "<path d=\"m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6\"/>"], "Regression": ["818cf8", "<rect x=\"2\" y=\"4\" width=\"20\" height=\"15\" rx=\"2\"/><path d=\"M2 8h20M8 22h8M12 19v3M6 12h3m2 0h3m2 0h3\"/>"], "Native execution": ["818cf8", "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"m10 9 5 3-5 3z\"/>"], "Attempt outcome": ["fb923c", "<path d=\"M20 11a8 8 0 1 0-2 6M20 5v6h-6M9 12l2 2 4-4\"/>"], "Finalize evidence": ["fbbf24", "<path d=\"M5 3h10l4 4v14H5zM15 3v5h4M8 12h8M8 16h5\"/>"], "Report generation": ["a78bfa", "<path d=\"M4 3v17h17M8 16v-5m5 5V7m5 9V4\"/>"], "Delivery": ["38bdf8", "<path d=\"M4 12 20 4l-5 16-4-7zM11 13l9-9\"/>"]};
+const activeSteps = () => steps.filter(step => !step[2]).length;
+const lastStep = () => index === steps.length - 1;
+function render() {
+  $('nodes').innerHTML = steps.map(([name, , blocked], i) => {
+    const [color, path] = visuals[name];
+    const state = blocked ? 'blocked' : i === index ? 'on' : i < index ? 'done' : '';
+    const status = blocked ? 'Not executed' : i === index ? '● Current step' : i < index ? '✓ Visited' : 'Pending';
+    return '<button class="node '+state+'" style="--accent:#'+color+'" data-step="'+i+
+      '" aria-current="'+(i===index?'step':'false')+'" '+(blocked?'disabled':'')+
+      '><span class="node-top"><span class="node-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+path+
+      '</svg></span><small>'+String(i+1).padStart(2,'0')+'</small></span><b>'+name+'</b><span class="status">'+status+'</span></button>';
+  }).join('');
+  const position = steps.slice(0, index + 1).filter(step => !step[2]).length;
+  $('progressBar').style.width = position / activeSteps() * 100 + '%';
+  $('progressText').textContent = position+' OF '+activeSteps()+' STEPS';
+  $('step').textContent = 'STEP '+position+' / '+activeSteps();
+  $('heading').textContent = steps[index][0];
+  $('detail').textContent = steps[index][1];
+  const final = lastStep(), finished = final && !pr(), n = planned();
+  const passed = finished ? outcome() === 'Pass' ? n : gate() ? 1 : n - 1 : '—';
+  const failed = finished ? Number(outcome() === 'Fail') : '—';
+  const flaky = finished ? Number(outcome() === 'Flaky') : '—';
+  const skipped = finished ? release() && outcome() !== 'Pass' ? 27 : 0 : '—';
+  const status = !final ? 'In progress' : pr() ? 'Validation complete' : outcome() === 'Pass' ? 'Passed' :
+    gate() ? 'Blocked' : outcome() === 'Flaky' ? 'Flaky' : 'Failed';
+  $('metrics').innerHTML = [['Planned', pr() ? '—' : n], ['Passed', passed], ['Failed', failed],
+    ['Flaky', flaky], ['Not executed', skipped], ['Status', status]]
+    .map(([label, value]) => '<div><small>'+label+'</small><b>'+value+'</b></div>').join('');
+}
+function schedule() {
+  clearTimeout(timer);
+  if (lastStep()) playing = false;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  if (playing) timer = setTimeout(next, baseline / Number($('speed').value));
+}
+function jump(to) {
+  if (!steps[to] || steps[to][2]) return;
+  index = to;
+  render();
+  schedule();
+}
+function next() {
+  const to = steps.findIndex((step, i) => i > index && !step[2]);
+  if (to >= 0) jump(to);
+}
+function reset() {
+  build();
+  jump(0);
+}
+$('entry').onchange = () => { suites(); reset(); };
+for (const id of ['suite', 'env', 'outcome', 'mode', 'gateContext']) $(id).onchange = reset;
+$('speed').onchange = schedule;
+$('play').onclick = () => {
+  playing = !playing;
+  if (playing && lastStep()) jump(0);
+  else schedule();
+};
+$('restart').onclick = () => { playing = true; reset(); };
+$('next').onclick = () => { playing = false; next(); schedule(); };
+$('nodes').onclick = event => {
+  const button = event.target.closest('[data-step]');
+  if (button) jump(Number(button.dataset.step));
+};
+$('archTab').onclick = () => {
+  $('arch').style.display = 'block';
+  $('execution').style.display = 'none';
+  $('archTab').className = 'active';
+  $('execTab').className = '';
+  playing = false;
+  schedule();
+};
+$('execTab').onclick = () => {
+  $('arch').style.display = 'none';
+  $('execution').style.display = 'block';
+  $('execTab').className = 'active';
+  $('archTab').className = '';
+};
+
+const details = [
+  [
+    "Invoke configured suites or gates, and select or replay runs.",
+    "Framework commands",
+    "package.json; framework/configuration/test-suite.cjs; framework/configuration/quality-gate.mjs",
+    "npm arguments → suite launcher or gate runner"
+  ],
+  [
+    "Dispatch hosted execution and validate pull requests.",
+    "Repository workflow integration",
+    ".github/workflows/test-automation.yml; .github/workflows/pr-validation.yml",
+    "Workflow inputs → hosted run or validation and discovery"
+  ],
+  [
+    "Expose Playwright CLI, UI, Inspector and Codegen.",
+    "Native Playwright",
+    "package.json; playwright.config.ts",
+    "Developer command → native Playwright tool"
+  ],
+  [
+    "Define application URLs, environments, execution topology and optional policies.",
+    "Consumer",
+    "config/project.config.ts",
+    "Consumer settings → validated framework configuration"
+  ],
+  [
+    "Validate configuration and resolve environment, application and native Playwright options.",
+    "Framework",
+    "framework/configuration/project.cjs; framework/configuration/defaults.ts; framework/configuration/playwright-settings.ts",
+    "Typed project and environment inputs → validated selectors and Playwright settings"
+  ],
+  [
+    "Validate application credentials and supply publication rules through configured interfaces.",
+    "Consumer integration",
+    "framework/configuration/suite-preflight.cjs; framework/security/publication-policy.mjs; automation/fixtures/shop/shop-credentials.cjs; automation/publication-policy.mjs",
+    "Validated module paths → suite preflight and publication decisions",
+    "Optional; configured for the examples"
+  ],
+  [
+    "Allocate, select and record isolated runs, or replay compatible native failed-test state.",
+    "Framework",
+    "framework/configuration/test-suite.cjs; framework/configuration/independent-run.cjs; framework/configuration/run-selection.cjs",
+    "Suite and CLI options → native Playwright child and managed run summary"
+  ],
+  [
+    "Plan and execute suites in order, reconcile outcomes and stop on the first blocked stage.",
+    "Framework",
+    "framework/configuration/quality-gate.mjs; framework/configuration/gate-results.mjs",
+    "Configured gate → isolated stage launcher calls and gate summary",
+    "Optional consumer gate configuration; Quick and Release shipped"
+  ],
+  [
+    "Own discovery, browser contexts, assertions, retries and native test outcomes.",
+    "Native Playwright",
+    "playwright.config.ts; framework/configuration/playwright-settings.ts",
+    "Resolved settings and consumer specs → browser runs and reporter events"
+  ],
+  [
+    "Define application scenarios and compose native test-scoped fixtures.",
+    "Consumer examples",
+    "automation/tests/lab/; automation/tests/shop/; automation/fixtures/",
+    "Native Playwright page and test context → application assertions and optional runtime staging"
+  ],
+  [
+    "Compose reusable UI objects and application journeys.",
+    "Consumer examples",
+    "automation/business-flows/shop/shopping.flow.ts; automation/pages/; automation/components/",
+    "Scenario inputs and Playwright page → reusable UI interactions and business results"
+  ],
+  [
+    "Supply consumer datasets and optional helpers for generated inputs and authentication state.",
+    "Consumer data and framework utilities",
+    "automation/test-data/; framework/utilities/test-data.ts; framework/utilities/auth-state.ts; config/project.config.ts",
+    "Consumer data and explicit helper calls → scenario inputs or scoped auth state",
+    "Static examples active; auth reuse disabled in the starter"
+  ],
+  [
+    "Keep execution evidence under a unique run ID and advance the latest pointer when appropriate.",
+    "Framework",
+    "framework/configuration/independent-run.cjs; framework/configuration/run-selection.cjs",
+    "Managed execution and reporter results → artifacts/runs/<run-id>/ and latest pointer"
+  ],
+  [
+    "Keep each gate stage in its own evidence directory under a gate summary.",
+    "Framework",
+    "framework/configuration/quality-gate.mjs; framework/configuration/project.cjs",
+    "Stage execution → artifacts/quality-gates/<gate-id>/<suite>/ and aggregate summary"
+  ],
+  [
+    "Resolve shared evidence paths for direct, non-managed Playwright execution.",
+    "Framework compatibility",
+    "playwright.config.ts; framework/configuration/playwright-settings.ts; framework/configuration/defaults.ts",
+    "Direct Playwright invocation → shared artifacts/ locations"
+  ],
+  [
+    "Build and preview selected local reports, evidence downloads and execution analytics.",
+    "Framework",
+    "framework/dashboard/build-dashboard.mjs; framework/dashboard/preview-dashboard.mjs; framework/reporting/execution-history.mjs; framework/reporting/flaky-analytics.mjs",
+    "Selected local evidence → dashboard, loopback preview and history"
+  ],
+  [
+    "Expose private evidence and scope historical access to authorized executions.",
+    "Framework",
+    "framework/dashboard/history-preview.mjs; framework/reporting/dashboard-artifacts.mjs; .github/workflows/test-automation.yml",
+    "Explicit execution authorization → Internal dashboard and scoped history"
+  ],
+  [
+    "Validate each native report and build a sanitized dashboard eligible for hosted delivery.",
+    "Framework with consumer policy",
+    "framework/security/public-reports.mjs; framework/dashboard/build-dashboard.mjs; .github/workflows/test-automation.yml",
+    "Authorized hosted evidence → sanitized bundle → optional Pages deployment",
+    "Optional; requires publication approval"
+  ],
+  [
+    "Install configured prerequisites, diagnose readiness and display version metadata.",
+    "Framework",
+    "framework/utilities/setup.mjs; framework/utilities/doctor.mjs; framework/utilities/version.mjs; framework/version.json",
+    "Developer commands and consumer settings → setup, diagnostics and version information"
+  ],
+  [
+    "Compare installed and candidate local framework versions without applying changes.",
+    "Framework",
+    "framework/utilities/upgrade-preview.mjs",
+    "Local candidate and optional baseline directories → compatibility and file-change preview",
+    "Optional developer command"
+  ],
+  [
+    "Generate consumer source templates with collision guards and dry-run support.",
+    "Framework",
+    "framework/utilities/generate.mjs",
+    "Type, app and name → preview or new consumer files",
+    "Optional developer command"
+  ],
+  [
+    "Check lint, types, Node validation and Playwright discovery without running browser scenarios.",
+    "Repository workflow and framework checks",
+    ".github/workflows/pr-validation.yml; package.json; eslint.config.mjs; tsconfig.json",
+    "Pull request to main → npm check and Playwright test listing"
+  ],
+  [
+    "Resolve environment-specific credentials and reject unsafe artifacts and hosted selections.",
+    "Framework",
+    "framework/configuration/credentials.cjs; framework/configuration/project.cjs; framework/configuration/run-selection.cjs; framework/security/credential-input.ts",
+    "Selected profile, run identity and paths → scoped credentials and validated access"
+  ],
+  [
+    "Stage optional business data and finalize evidence for eligible passing attempts.",
+    "Framework with consumer data",
+    "framework/utilities/data-export.mts; framework/reporting/runtime-data.setup.ts; framework/reporting/runtime-data.reporter.ts",
+    "Consumer payload and Playwright test identity → finalized runtime JSON",
+    "Optional per test"
+  ],
+  [
+    "Configure Playwright native HTML, JSON and JUnit reporters for the selected scope.",
+    "Framework configuration and native Playwright",
+    "playwright.config.ts; framework/configuration/playwright-settings.ts; framework/configuration/defaults.ts",
+    "Playwright outcomes → run-specific or shared native reports"
+  ],
+  [
+    "Collect raw Allure results and generate the corresponding HTML report.",
+    "Framework integration",
+    "framework/configuration/playwright-settings.ts; framework/reporting/local-reports.cjs; framework/configuration/quality-gate.mjs",
+    "Native test events → raw Allure results → generated HTML"
+  ],
+  [
+    "Keep screenshots, videos and traces according to the configured failure retention modes.",
+    "Native Playwright with consumer settings",
+    "config/project.config.ts; playwright.config.ts; framework/configuration/defaults.ts",
+    "Test failure and evidence settings → selected test-results directory"
+  ],
+  [
+    "Bind authorized hosted evidence, enforce independent report review and protect deployment freshness.",
+    "Framework and repository workflow",
+    "framework/configuration/project.cjs; framework/configuration/run-selection.cjs; framework/security/public-content-validation.mjs; framework/security/public-reports.mjs; .github/workflows/test-automation.yml",
+    "Hosted identity, policy and evidence → approved Public bundle and freshness-checked deployment",
+    "Optional Public delivery"
+  ]
+];
+const diagram = $('architectureDiagram');
+const svgNS = 'http://www.w3.org/2000/svg';
+const bands = [
+  ['Entry points','#60a5fa'], ['Configuration & policy','#c084fc'], ['Execution','#60a5fa'],
+  ['Replaceable consumer automation','#2dd4bf'], ['Evidence','#fbbf24'], ['Reporting & delivery','#60a5fa'],
+  ['Cross-cutting','#60a5fa'],
+];
+const groups = bands.map(([name, color]) => {
+  const section = document.createElement('section');
+  section.className = 'arch-band';
+  section.style.setProperty('--band', color);
+  const heading = document.createElement('h2');
+  heading.textContent = name;
+  const grid = document.createElement('div');
+  grid.className = 'arch-card-grid';
+  section.append(heading, grid);
+  $('architectureCards').append(section);
+  return {section, grid};
+});
+const cardShapes = [...diagram.querySelectorAll('rect[width="342"],rect[width="232"]')];
+const diagramLabels = [...diagram.querySelectorAll('g[transform]')];
+function inspect(i, responsive) {
+  const [responsibility, owner, paths, relation, status = 'Active'] = details[i];
+  const title = document.createElement('h2');
+  title.textContent = diagramLabels[i].nextElementSibling.textContent;
+  const list = document.createElement('dl');
+  for (const [field, value] of Object.entries({Responsibility: responsibility, Ownership: owner,
+    'Source files': paths, 'Inputs → outputs': relation, Status: status})) {
+    const label = document.createElement('dt'), content = document.createElement('dd');
+    label.textContent = field;
+    content.textContent = value;
+    list.append(label, content);
+  }
+  $('inspect').replaceChildren(title, list);
+  document.querySelectorAll('[data-card]').forEach(card => {
+    card.setAttribute('aria-pressed', String(Number(card.dataset.card) === i));
+  });
+  if (responsive) groups[Math.min(6, Math.floor(i / 3))].section.after($('inspect'));
+  else diagram.after($('inspect'));
+  $('inspect').scrollIntoView({ block: 'nearest' });
+}
+cardShapes.forEach((shape, i) => {
+  const icon = diagramLabels[i], title = icon.nextElementSibling, subtitle = title.nextElementSibling;
+  const hit = document.createElementNS(svgNS, 'rect');
+  for (const key of ['x','y','width','height','rx']) hit.setAttribute(key, shape.getAttribute(key));
+  hit.classList.add('arch-hit');
+  hit.dataset.card = i;
+  hit.setAttribute('role', 'button');
+  hit.setAttribute('tabindex', '0');
+  hit.setAttribute('aria-label', 'Inspect ' + title.textContent);
+  hit.setAttribute('aria-pressed', 'false');
+  hit.addEventListener('click', () => inspect(i, false));
+  hit.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      inspect(i, false);
+    }
+  });
+  diagram.append(hit);
+
+  const button = document.createElement('button');
+  button.className = 'arch-card';
+  if (shape.hasAttribute('stroke-dasharray')) button.classList.add('arch-optional');
+  button.dataset.card = i;
+  button.setAttribute('aria-pressed', 'false');
+  const badge = document.createElement('span');
+  badge.className = 'arch-icon';
+  badge.setAttribute('aria-hidden', 'true');
+  const iconSvg = document.createElementNS(svgNS, 'svg');
+  const background = icon.previousElementSibling;
+  iconSvg.setAttribute('viewBox', [background.getAttribute('x'), background.getAttribute('y'), 34, 34].join(' '));
+  iconSvg.append(background.cloneNode(true), icon.cloneNode(true));
+  badge.append(iconSvg);
+  const caption = document.createElement('span'), label = document.createElement('b'), summary = document.createElement('small');
+  label.textContent = title.textContent;
+  summary.textContent = subtitle.textContent;
+  caption.append(label, summary);
+  button.append(badge, caption);
+  button.addEventListener('click', () => inspect(i, true));
+  groups[Math.min(6, Math.floor(i / 3))].grid.append(button);
+});
+const compact = matchMedia('(max-width:1495px)');
+compact.addEventListener('change', () => {
+  if (compact.matches) $('architectureCards').before($('inspect'));
+  else diagram.after($('inspect'));
+});
+suites();
+reset();
+</script></html>
