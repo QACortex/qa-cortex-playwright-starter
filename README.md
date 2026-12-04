@@ -257,7 +257,11 @@ Stage 5 progress includes completed **IMP-10 – Reporting configuration and run
 
 **NEW-14 – Historical Execution Analytics** is complete. The [Execution History tab](docs/reporting.md#execution-history) separates independent runs from Quality Gates, supports dynamic filters and history ranges, and charts pass rates and duration for comparable runs. Local and authorized Internal previews link to previous dashboards and their run-specific Playwright HTML and Allure reports. Public reports exclude history. Three comparable Smoke runs passed with **100% latest and average pass rates** and an **11.097-second average wall-clock duration**. Validation passed **150/150 framework tests** and **23/23 targeted analytics and security tests**. All **2,794 existing execution and gate artifact files** remained unchanged, all **six native report links** worked, and final manual dashboard verification passed.
 
-The backlog contains **45 improvements**. **30 are completed**, **2 are deferred**, and **13 are pending**, for **66.7% completion**.
+**NEW-15 – Flaky Test Analytics** is complete. The [Flaky Tests view](docs/reporting.md#flaky-tests) uses native Playwright outcomes to count unique logical tests, flaky occurrences, and eligible instances. It shows comparable trends, browser breakdowns, ranked tests, and previous dashboard links. It shares History filters, keeps independent and Quality Gate results separate, and shows missing or partial coverage. The generic consumer passed controlled Chromium and Firefox retry validation, and all **13 manual dashboard acceptance checks** passed. History is available in Local and explicitly authorized Internal previews. Public output excludes flaky analytics.
+
+Allure may count a recovered retry as passed. Native Playwright outcomes are authoritative for flaky analytics. The [known Public Allure identifier limitation](docs/reporting.md#public-allure-identifier-limitation) remains, with the deterministic fixture corrected and production scanning unchanged.
+
+The backlog contains **45 improvements**. **31 are completed**, **2 are deferred**, and **12 are pending**, for **68.9% completion**. Stage 5 functional implementation is complete. Final integration testing, PR validation, merge, and hosted verification remain pending.
 
 ## License
 

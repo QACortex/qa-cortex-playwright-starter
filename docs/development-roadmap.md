@@ -42,7 +42,9 @@ Stage 4 integration passed ESLint, TypeScript and **121 framework validation tes
 
 ## Stage 5 reporting and analytics
 
-The consolidated backlog contains **45 improvements**. **30 are completed**, **2 are deferred**, and **13 are pending**, for **66.7% completion**.
+The consolidated backlog contains **45 improvements**. **31 are completed**, **2 are deferred**, and **12 are pending**, for **68.9% completion**.
+
+Stage 5 functional implementation is complete. Final integration testing, PR validation, merge, and hosted verification remain pending.
 
 | Improvement | Status | Outcome |
 | --- | --- | --- |
@@ -52,6 +54,7 @@ The consolidated backlog contains **45 improvements**. **30 are completed**, **2
 | NEW-16 – Failure categorisation | Deferred | Failure categorisation remains deferred as agreed. |
 | IMP-17 – Generic Execution Configuration | Completed | Consumers define their own suites, default suite and Quality Gates. Doctor discovers configured suites, and setup recommends `npm test -- --list` to discover the configured default. Dashboards and history use recorded selectors so saved executions remain readable after configuration changes. |
 | NEW-14 – Historical Execution Analytics | Completed | The analytics engine powers a separate Execution History tab with comparable execution trends and run-specific report navigation. |
+| NEW-15 – Flaky Test Analytics | Completed | The [Flaky Tests view](reporting.md#flaky-tests) shows retry-confirmed counts and comparable trends from native Playwright outcomes, with browser breakdowns, ranked logical tests, and links to earlier executions. |
 
 IMP-10 validation passed **129 framework tests** and **58 QA application test instances**. The independent Smoke, Sanity and Regression runs accounted for 29 passing instances, and the Release Gate accounted for another 29. SHA-256 comparison confirmed that all **85 independent-run artifact files** were preserved through the Release Gate.
 
@@ -64,6 +67,8 @@ IMP-17 acceptance included Chromium and Firefox execution in the independent Ban
 NEW-14 provides separate Independent Run and Quality Gate history, with dynamic suite, environment, application, and browser filters for independent runs. Last 5, Last 10, Last 30, and All ranges apply after filtering. Comparable runs are grouped into trend series for pass rate and wall-clock duration. Failed-test reruns are classified separately, and earlier dashboards remain accessible after configuration changes, with links to each run's Playwright HTML and Allure reports. History is available in Local previews and explicitly authorized Internal previews. Public reports exclude history. See the [Execution History guide](reporting.md#execution-history).
 
 Three comparable Smoke executions passed. The latest and average pass rates were both **100%**, and the average wall-clock duration was **11.097 seconds**. Framework validation passed **150/150**, and targeted analytics and security validation passed **23/23**. SHA-256 checks confirmed **2,794/2,794 existing execution and gate artifact files** were unchanged. All **six native report links** were verified, and final manual dashboard verification passed.
+
+NEW-15 passed all **13 manual dashboard acceptance checks**. Three controlled Chromium and Firefox executions in an independent consumer confirmed **2 unique flaky tests**, **12 flaky occurrences across 24 eligible instances**, and a **50% flaky rate**. The starter passed **160/160** framework tests, the consumer passed **151/151**, and all **six native report links** were verified. Independent runs and Quality Gates remain separate, with shared history filters and explicit coverage for missing or partial evidence. The deterministic Public Allure validation fixture was corrected. The [production limitation](reporting.md#public-allure-identifier-limitation) remains open, with trusted generation and provenance verification deferred for separate design and approval.
 
 ## Optional reference configurations
 
