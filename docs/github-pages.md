@@ -63,6 +63,6 @@ The workflow defaults to `contents: read`. Only the deployment job gets `pages: 
 - If deployment fails, inspect the artifact upload, freshness check, and deployment step logs. A freshness API error blocks deployment.
 - If a card is unavailable, check the workflow warning for that report. A hosted pass alone does not approve an export. Both native reports must match the selected hosted execution's Playwright JSON and pass their own review before inclusion.
 
-Hosted deployment of the expanded publication policy is pending. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+Deployment of the expanded publication policy was pending at the earlier checkpoint. The [Stage 5 roadmap](development-roadmap.md#stage-5-reporting-and-analytics) records the later verified deployments for an independent QA All pass and a blocked QA Release Gate. [GitHub Pages workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 Managed Local output is written under the selected run or gate's `dashboard/local/` directory. The shared legacy path is `artifacts/dashboard/local/`. Internal output is a separate restricted artifact. The public bundle can also contain approved synthetic Shop order and Lab invoice exports. Missing or rejected reports leave dashboard counts available and display a non-sensitive reason.
