@@ -7,12 +7,14 @@
 | Phase | Delivered |
 | --- | --- |
 | 1 | Repository foundation, Node.js/TypeScript/Playwright tooling, tracked lockfile and environment template, ignored local files and generated artifacts. |
-| 2 | Hybrid environment selection using JSON mappings and local environment variables, validated HTTP(S) base URLs, QA default, and production opt-in. |
+| 2 | Historical implementation: hybrid environment selection using JSON mappings and local environment variables, validated HTTP(S) base URLs, a QA default, and a production opt-in. Environment configuration and production selection were superseded. |
 | 3 | Test discovery, execution, worker limits, retries, failure handling, timeouts, and filter reference options. |
 | 4 | Shared browser and context defaults, Chromium/Firefox/WebKit projects, and an annotated 22-section configuration with optional examples. |
 | 5 | Authentication, catalogue, cart, checkout, order confirmation, invoice download, order history, order details modal, and logout. Reusable components and external JSON fixtures support the single shopping spec. |
 | 6 | HTML, JUnit, JSON, Allure, List, conditional GitHub annotations, failure retention, report scripts, and invoice attachments. |
 | 7 | Manual [GitHub Actions workflow](github-actions.md) with browser selection, QA secrets, report artifacts, and a run summary. Hosted cross-browser and intentional failure validation are complete. |
+
+Current environment settings live in the typed [`config/project.config.ts`](../config/project.config.ts), which replaced the historical JSON mappings. QA remains the default, UAT is included, and consumers can define additional non-production environments. The loader rejects reserved production selectors. Production execution is intentionally unsupported.
 
 See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for current coverage.
 
@@ -44,7 +46,12 @@ Stage 4 integration passed ESLint, TypeScript and **121 framework validation tes
 
 The consolidated backlog contains **45 improvements**. **31 are completed**, **2 are deferred**, and **12 are pending**, for **68.9% completion**.
 
-Stage 5 functional implementation is complete. Final integration testing, PR validation, merge, and hosted verification remain pending.
+Stage 5 functional implementation is complete. Local integration passed all 27 independent QA All instances and all 29 local Release Gate instances. [PR #23](https://github.com/QACortex/qa-cortex-playwright-starter/pull/23) was merged at `3fc5cdc` after the PR validation fixture correction.
+
+**Verified hosted evidence at `3fc5cdc`:**
+
+- [Independent QA All, run 47392481686](https://github.com/QACortex/qa-cortex-playwright-starter/actions/runs/47392481686) passed 27/27 instances. The Public dashboard deployed, and its approved Playwright HTML and Allure links were verified.
+- [QA Release Gate, run 47379730154](https://github.com/QACortex/qa-cortex-playwright-starter/actions/runs/47379730154) passed Smoke and blocked at Sanity. Regression did not execute. The Public dashboard for the blocked gate deployed, while both Sanity native reports were withheld. This evidence establishes gate blocking and Public delivery for that run. A passing hosted Release Gate has not been verified here.
 
 | Improvement | Status | Outcome |
 | --- | --- | --- |
@@ -58,9 +65,9 @@ Stage 5 functional implementation is complete. Final integration testing, PR val
 
 IMP-10 validation passed **129 framework tests** and **58 QA application test instances**. The independent Smoke, Sanity and Regression runs accounted for 29 passing instances, and the Release Gate accounted for another 29. SHA-256 comparison confirmed that all **85 independent-run artifact files** were preserved through the Release Gate.
 
-Manual dashboard verification passed for Local, Internal and Quality Gate views, including run selection, application and browser filters, native reports, and runtime JSON, PDF and ZIP downloads. Live GitHub Actions and GitHub Pages validation for the isolated reporting workflow remains pending Stage 5 integration.
+Manual dashboard verification passed for Local, Internal and Quality Gate views, including run selection, application and browser filters, native reports, and runtime JSON, PDF and ZIP downloads. At the IMP-10 checkpoint, live GitHub Actions and GitHub Pages validation was still pending.
 
-IMP-11 validation passed **130 framework tests** and **35 targeted security and reporting tests**. The before-and-after comparison matched **38 Public bundle entries** after excluding ZIP container timestamps. Live hosted validation remains pending Stage 5 integration.
+IMP-11 validation passed **130 framework tests** and **35 targeted security and reporting tests**. The before-and-after comparison matched **38 Public bundle entries** after excluding ZIP container timestamps. At the IMP-11 checkpoint, live hosted validation was still pending.
 
 IMP-17 acceptance included Chromium and Firefox execution in the independent Banking Automation consumer, custom Quality Gates, failed-test replay, and manual dashboard verification. The corrected validation fixtures use their own synthetic settings. The starter passed **150/150** tests, and the consumer passed **141/141** under both its original custom configuration and its renamed configuration without Quality Gates. SHA-256 checks matched **71/71 framework files** and confirmed **700/700 retained historical artifact files** were unchanged.
 

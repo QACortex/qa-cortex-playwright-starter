@@ -14,7 +14,7 @@ The project separates browser configuration, credentials, and scenario inputs. Q
 
 ## Environment and credentials
 
-[The Playwright configuration](../playwright.config.ts) loads a single local `.env`. Shell and CI values take precedence, including explicitly empty values. An unset selector defaults to QA. The resolver trims and lowercases explicit selectors and rejects unconfigured profiles before browser execution. Credentials come only from the selected profile.
+[The Playwright configuration](../playwright.config.ts) loads a single local `.env`. Shell and CI values take precedence, including explicitly empty values. An unset selector uses the configured default, which is QA in the bundled starter. The resolver trims and lowercases explicit selectors and rejects unconfigured profiles before browser execution. Credentials come only from the selected profile.
 
 ```properties
 ENV=qa
@@ -24,7 +24,9 @@ QA_PASSWORD=
 
 Set `ENV=uat` to switch to `UAT_USERNAME` and `UAT_PASSWORD`. Smoke, Lab tests, and discovery require no Shop credentials. Sanity and the existing-user Shop scenario require the sign-in pair. Regression and All also require the selected prefix's `REGISTRATION_EMAIL` and `REGISTRATION_PASSWORD` keys. The directly selected registration scenario requires its registration pair. If an existing username is supplied, the registration email must differ. Keep the Shop URL's trailing slash because `AuthPage.open()` navigates to `./`. The scenario verifies the approved demo origin before entering credentials or sample payment data.
 
-To add a custom non-production profile, supply both URLs in the environment map. Credential prefixes use uppercase letters and digits, with `-` encoded as `_H` and `_` as `_U` to keep names distinct. For example, `preview` uses `PREVIEW_USERNAME`, `team-preview` uses `TEAM_HPREVIEW_USERNAME`, and `team_preview` uses `TEAM_UPREVIEW_USERNAME`. Keep credentials in the shell, ignored `.env`, or CI secrets. Leave the tracked template blank.
+Each non-production profile in [`config/project.config.ts`](../config/project.config.ts) requires a primary `baseURL`. A single-application project can omit both `targets` and `applications`. For [multiple applications](multi-application.md), define each selectable application with a name and an existing, non-overlapping test directory under `automation/tests/`. An application uses the profile's `baseURL` unless it specifies a named `target`. Each referenced target must be present in every environment profile's `targets` map. URLs must be absolute HTTP or HTTPS URLs without embedded credentials.
+
+Credential prefixes use uppercase letters and digits, with `-` encoded as `_H` and `_` as `_U` to keep names distinct. For example, `preview` uses `PREVIEW_USERNAME`, `team-preview` uses `TEAM_HPREVIEW_USERNAME`, and `team_preview` uses `TEAM_UPREVIEW_USERNAME`. Keep credentials in the shell, ignored `.env`, or CI secrets. Leave the tracked template blank.
 
 ## Static input data
 
