@@ -30,11 +30,16 @@ npx --no-install playwright test --list --reporter=list
 | Environment | `qa` or `uat` | `qa` |
 | Execution strategy | Independent (`independent`), Quick Gate (`quick`), Release Gate (`release`) | `independent` |
 | Test suite | `smoke`, `sanity`, `regression`, `all` | `all` |
+| Application | Text input. Enter `all` or a configured ID such as `shop` or `lab` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 
 Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. For eligible QA runs on main with the approved public demo sign-in, the workflow generates the synthetic registration credentials in the test step. Other runs use the configured registration secrets. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
 
 The suite picker applies to Independent. A gate uses the configured stage sequence, installs the union of its browser projects, and calls the same runner as the local npm command. Stage policy controls the job result. After a blocked stage, the job can still upload a validated QA Pages bundle or an opt-in private diagnostic bundle. UAT cannot publish to Pages. See the [quality gate guide](quality-gates.md).
+
+### Consumer workflow inputs
+
+Edit the manual workflow's static environment, suite and strategy choices to match `environments`, `execution.suites` and `qualityGates.gates` in your project configuration. Update the application input's description and default for your configured `applications`. Keep `independent` as the strategy value for a single suite and `all` as the application selector for all applications. For gate strategies, list only configured gate IDs distinct from the `independent` workflow selector, and select all applications. If you do not configure gates, keep only the independent strategy. Update the test step's secret mappings for your own preflight contract. The configuration loader validates all selections and retains non-production restrictions. PR discovery requires no suite, application or secret inputs. Pages publication still requires separate explicit authorization.
 
 ### Workflow secrets
 

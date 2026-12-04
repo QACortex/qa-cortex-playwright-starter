@@ -23,9 +23,9 @@ suites: {
 },
 ```
 
-Run `npm run test:suite -- critical --list` to check selection. `npm test` and `npm run test:fresh` use the configured default. Starter aliases select their named suites and report which suites are available if one has been removed. Update the stage lists under `qualityGates.quick` and `qualityGates.release` to reference your suite IDs.
+Run `npm run test:suite -- critical --list` to check selection. `npm test` and `npm run test:fresh` use the configured default. Starter aliases select their named suites and report which suites are available if one has been removed. Define ordered sequences of your suite IDs in [`qualityGates.gates`](quality-gates.md).
 
-Configuration schema 1 still accepts the original four-suite map without selector fields or a default suite. It preserves the original tag matching and implicit All. To customize that map, update the framework first, then specify a selector for every suite and set the default explicitly. Earlier framework versions reject the new fields. The bundled Doctor, workflow inputs, and some dashboard labels still use starter names.
+Configuration schema 1 still accepts the original four-suite map without selector fields or a default suite. It preserves the original tag matching and implicit All. To customize that map, update the framework first, then specify a selector for every suite and set the default explicitly. Earlier framework versions reject the new fields. Doctor lists the configured suites. Update the bundled manual workflow inputs for your own configuration. Some dashboard labels still use starter names.
 
 ### Optional suite preflight
 

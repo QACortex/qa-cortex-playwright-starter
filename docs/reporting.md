@@ -117,7 +117,9 @@ npm run test:failed -- "--run=$run"
 npm run reports:clean -- "--run=$run"
 ```
 
-Managed reruns pass the selected run's validated Playwright failure IDs to native `--last-failed` in a new directory. The recorded suite, environment, application, browser selection, and repeat count apply. If test identities changed, rerun the source suite to refresh the failure state. For runs created directly with a custom output or failure-state path, use native Playwright and specify that path again.
+Managed reruns pass the selected run's validated Playwright failure IDs to native `--last-failed` in a new directory. The recorded suite, environment, application, browser selection, and repeat count apply. The launcher checks that the suite filter and application mappings still match the source metadata. If the source predates this check, the configuration is incompatible, or test identities changed, run the intended suite again to create fresh failure state.
+
+When no managed run is selected and only the legacy shared failure state is available, `npm run test:failed` uses `execution.defaultSuite` and the current environment. If that scope excludes the recorded failures, select the original scope with native Playwright or create a managed run for the intended suite. For runs created directly with a custom output or failure-state path, use native Playwright and specify that path again.
 
 Cleanup removes the selected completed run's reports, raw Allure results, evidence, and dashboards. Its summary, runtime exports, and other runs remain available. The latest pointer still identifies the cleaned run, so select another run explicitly to open older reports. Active and interrupted runs are excluded from cleanup.
 

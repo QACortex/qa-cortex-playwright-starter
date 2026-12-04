@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -16,7 +16,10 @@ const suites = {
   complete: { matchAll: true, browsers: ['chromium', 'firefox', 'webkit'], workers: 2 },
 };
 const execution = { ...project.settings.execution, suites, defaultSuite: 'complete' };
-const qualityGates = { quick: ['critical'], release: ['functional', 'e2e'], failOnFlaky: true, failOnSkipped: true };
+const qualityGates = {
+  gates: { deployment: ['critical', 'functional'], certification: ['critical', 'functional', 'e2e'] },
+  failOnFlaky: true, failOnSkipped: true,
+};
 const secret = 'PRIVATE-SYNTHETIC-FILTER';
 const profile = name => ({
   baseURL: `https://${name}.example.invalid/`,
@@ -33,11 +36,13 @@ function consumer(overrides = {}) {
     },
     ...overrides,
   });
-  for (const file of ['playwright.config.ts', 'package.json']) copyFileSync(new URL(file, checkout), join(fixture.root, file));
+  for (const file of ['playwright.config.ts', 'package.json', '.nvmrc']) copyFileSync(new URL(file, checkout), join(fixture.root, file));
   for (const app of ['banking', 'payments']) mkdirSync(join(fixture.root, 'automation/tests', app), { recursive: true });
   writeFileSync(join(fixture.root, 'automation/tests/banking/banking.spec.ts'), `
 import { test } from '@playwright/test';
-test('critical case', { tag: ['@priority-high', '@e2e'] }, () => {});
+test('critical case', { tag: ['@priority-high', '@e2e'] }, () => {
+  if (process.env.SYNTHETIC_TEST_FAILURE) throw new Error('Synthetic test failure.');
+});
 test('extended tag case', { tag: '@priority-high-extra' }, () => {});
 `);
   writeFileSync(join(fixture.root, 'automation/tests/payments/payments.spec.ts'), `
@@ -80,6 +85,7 @@ test('independent consumer config discovers custom suites, defaults and override
   const baseline = coreHashes(fileURLToPath(new URL('framework/', checkout)));
   const { default: config } = await fixture.load('configuration/project.cjs');
   assert.equal(config.defaultSuite, 'complete');
+  assert.deepEqual(config.resolveGate('deployment'), ['critical', 'functional']);
   assert.equal(config.resolveEnvironment({}).name, 'sit');
   assert.equal(config.applicationBaseURL('payments', { ENV: 'preprod' }), 'https://payments-preprod.example.invalid/');
   assert.throws(() => config.resolveEnvironment({ ENV: 'production' }), /Unsupported ENV value/);
@@ -173,6 +179,146 @@ test('rejects missing or unsafe generic suite definitions and validates gate ref
       return true;
     });
   }
-  const gate = consumer({ qualityGates: { ...qualityGates, quick: ['smoke'] } });
-  await assert.rejects(gate.load('configuration/project.cjs'), /qualityGates\.quick.*IDs defined in execution\.suites/);
+  const gate = consumer({ qualityGates: { ...qualityGates, gates: { deployment: ['smoke'] } } });
+  await assert.rejects(gate.load('configuration/project.cjs'), /qualityGates\.gates\.deployment.*IDs defined in execution\.suites/);
+});
+
+test('named gate validation is fail-closed and earlier schema 1 definitions remain usable', async () => {
+  const invalid = consumer({ qualityGates: {
+    gates: { ['../' + secret]: ['critical'], constructor: ['critical'],
+      deployment: ['critical', 'critical'], certification: [] },
+    quick: ['critical'], failOnFlaky: true, failOnSkipped: 'yes',
+  } });
+  await assert.rejects(invalid.load('configuration/project.cjs'), error => {
+    assert.match(error.message, /unknown property/);
+    assert.match(error.message, /safe lowercase gate ID/g);
+    for (const path of ['gates.deployment:', 'gates.certification:', 'failOnSkipped:']) assert.ok(error.message.includes(path));
+    assert.ok(!error.message.includes(secret));
+    return true;
+  });
+  const legacy = consumer({ qualityGates: {
+    quick: ['critical'], release: ['critical', 'functional'], failOnFlaky: true, failOnSkipped: false,
+  } });
+  assert.deepEqual((await legacy.load('configuration/project.cjs')).default.resolveGate('release'), ['critical', 'functional']);
+  const withoutGates = consumer({ qualityGates: undefined });
+  const { default: config } = await withoutGates.load('configuration/project.cjs');
+  assert.throws(() => config.resolveGate('quick'), /none; configure qualityGates.gates/);
+  const alias = run(withoutGates.root, ['run', 'gate:quick']);
+  assert.equal(alias.status, 1);
+  assert.match(alias.output, /none; configure qualityGates.gates/);
+});
+
+test('independent consumer runs custom gates in order and blocks safely at credential preflight', () => {
+  const { root } = consumer({ suitePreflight: 'automation/preflight.cjs' });
+  const baseline = coreHashes(fileURLToPath(new URL('framework/', checkout)));
+  writeFileSync(join(root, 'automation/preflight.cjs'), `
+exports.validate = (suite, env = process.env) => {
+  if (suite === 'functional' && env.SYNTHETIC_PREFLIGHT_FAILURE) throw new Error(env.SYNTHETIC_PREFLIGHT_FAILURE);
+};
+`);
+  function gate(id, overrides, expectedCode) {
+    const execution = run(root, ['run', 'gate', '--', id], overrides);
+    assert.equal(execution.status, expectedCode, execution.output);
+    const summaryPath = execution.output.match(/Gate \w+: (artifacts\/quality-gates\/gate-[a-f0-9]{32}\/summary\.json)/)?.[1];
+    assert.ok(summaryPath, execution.output);
+    assert.ok(!execution.output.includes(secret));
+    const summaryText = readFileSync(join(root, summaryPath), 'utf8');
+    assert.ok(!summaryText.includes(secret));
+    return JSON.parse(summaryText);
+  }
+  const passing = gate('deployment', { ENV: 'preprod' }, 0);
+  assert.equal(passing.strategy, 'deployment');
+  assert.equal(passing.environment, 'preprod');
+  assert.deepEqual(passing.sequence, ['critical', 'functional']);
+  assert.deepEqual(passing.stages.map(stage => stage.status), ['passed', 'passed']);
+  for (const stage of passing.stages) {
+    assert.ok(stage.artifacts.json.startsWith(stage.suite + '/'));
+    assert.ok(existsSync(join(root, 'artifacts/quality-gates', passing.runId, stage.artifacts.json)));
+  }
+  const blocked = gate('certification', { SYNTHETIC_PREFLIGHT_FAILURE: secret }, 1);
+  assert.equal(blocked.strategy, 'certification');
+  assert.equal(blocked.blockingStage, 'functional');
+  assert.deepEqual(blocked.stages.map(stage => stage.status), ['passed', 'blocked', 'not-executed']);
+  assert.equal(blocked.stages[1].reason, 'credential-error');
+  assert.equal(existsSync(join(root, 'artifacts/quality-gates', blocked.runId, 'e2e')), false);
+  const unknown = run(root, ['run', 'gate', '--', 'unknown']);
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.output, /Available gates: deployment, certification/);
+  const doctor = run(root, ['run', 'doctor'], { SYNTHETIC_PREFLIGHT_FAILURE: secret });
+  assert.ok(!doctor.output.includes(secret));
+  for (const suite of Object.keys(suites)) {
+    assert.match(doctor.output, new RegExp('PASS.*' + suite + '.* test instance'));
+  }
+  assert.match(doctor.output, /WARN.*functional credentials/);
+  assert.doesNotMatch(doctor.output, /smoke|sanity|regression/i);
+  assert.deepEqual(coreHashes(join(root, 'framework')), baseline);
+});
+
+test('custom failed-test rerun replays recorded selectors and rejects changed or removed suites', () => {
+  const { root } = consumer({ qualityGates: undefined });
+  const failure = run(root, ['run', 'test:suite', '--', 'critical', '--app=banking'], {
+    ENV: 'preprod', SYNTHETIC_TEST_FAILURE: '1',
+  });
+  assert.equal(failure.status, 1, failure.output);
+  const sourceId = failure.output.match(/Independent run: (run-\S+)/)[1];
+  const replay = () => run(root, ['run', 'test:failed', '--', '--run=' + sourceId]);
+  const outcome = replay();
+  assert.equal(outcome.status, 0, outcome.output);
+  assert.match(outcome.output, /1 passed/);
+  const rerunId = outcome.output.match(/Independent run: (run-\S+)/)[1];
+  const recorded = JSON.parse(readFileSync(join(root, 'artifacts/runs', rerunId, 'summary.json'), 'utf8'));
+  assert.deepEqual([recorded.sourceRunId, recorded.suite, recorded.environment, recorded.application, recorded.browsers],
+    [sourceId, 'critical', 'preprod', 'banking', ['chromium']]);
+  const sourcePath = join(root, 'artifacts/runs', sourceId, 'summary.json');
+  const sourceText = readFileSync(sourcePath, 'utf8');
+  const sourceSummary = JSON.parse(sourceText);
+  delete sourceSummary.selectionFingerprint;
+  writeFileSync(sourcePath, JSON.stringify(sourceSummary));
+  const unverified = replay();
+  assert.equal(unverified.status, 1);
+  assert.match(unverified.output, /Cannot verify the source run/);
+  assert.doesNotMatch(unverified.output, /Independent run:/);
+  writeFileSync(sourcePath, sourceText);
+  const configPath = join(root, 'config/project.config.ts');
+  const config = readFileSync(configPath, 'utf8');
+  writeFileSync(configPath, config.replace('"@priority-high"', '"@other"'));
+  const changed = replay();
+  assert.equal(changed.status, 1);
+  assert.match(changed.output, /Cannot verify the source run/);
+  assert.doesNotMatch(changed.output, /Independent run:/);
+  const updated = JSON.parse(config.slice('module.exports = '.length));
+  delete updated.execution.suites.critical;
+  writeFileSync(configPath, 'module.exports = ' + JSON.stringify(updated));
+  const removed = replay();
+  assert.equal(removed.status, 1);
+  assert.doesNotMatch(removed.output, /Independent run:/);
+});
+
+test('hosted launcher accepts configured consumer selections and binds the run to its synthetic workflow', () => {
+  const { root } = consumer();
+  const output = join(root, 'workflow-output.txt');
+  const env = {
+    ...process.env, ENV: 'preprod', SELECTED_SUITE: 'functional', SELECTED_APPLICATION: 'payments',
+    GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '100', GITHUB_RUN_ATTEMPT: '2', GITHUB_REPOSITORY: 'example/synthetic-project',
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: 'a'.repeat(40),
+    GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '', PRIVATE_DIAGNOSTICS: 'false',
+  };
+  const launch = overrides => spawnSync(process.execPath, ['framework/configuration/hosted-suite.mjs'], {
+    cwd: root, env: { ...env, ...overrides }, encoding: 'utf8', timeout: 30_000,
+  });
+  const result = launch();
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const workflowOutput = readFileSync(output, 'utf8');
+  assert.match(workflowOutput, /demo_report_approved=false/);
+  const id = workflowOutput.match(/managed_run_id=(run-\S+)/)[1];
+  const summary = JSON.parse(readFileSync(join(root, 'artifacts/runs', id, 'summary.json'), 'utf8'));
+  assert.deepEqual([summary.suite, summary.environment, summary.application, summary.hosted.workflowRun, summary.hosted.attempt],
+    ['functional', 'preprod', 'payments', '100', '2']);
+  for (const override of [{ SELECTED_SUITE: 'smoke' }, { SELECTED_APPLICATION: 'invalid' }, { ENV: 'prod' }]) {
+    const invalid = launch(override);
+    assert.ifError(invalid.error);
+    assert.equal(invalid.status, 1);
+    assert.equal(readFileSync(output, 'utf8'), workflowOutput);
+  }
 });

@@ -1,5 +1,6 @@
 
 const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { constants } = require('node:os');
 const { dirname } = require('node:path');
@@ -19,6 +20,7 @@ const extra = selection?.remaining ?? args;
 
 const suiteSettings = project.resolveSuite(suite);
 if (!suiteSettings) throw new Error('Specify a suite with npm run test:suite -- <suite>.');
+const legacyUnfiltered = rerun && !source && !suiteSettings.grep;
 // Only inspect options that affect suite safety or that Playwright parses as numbers.
 // Forward the original arguments so Playwright handles selection, wildcards and help.
 const numericOptions = { workers: 1, 'repeat-each': 1, retries: 0, timeout: 0, 'global-timeout': 0, 'max-failures': 0 };
@@ -63,6 +65,15 @@ if (applicationOptions.length > 1 || (applicationOptions.length && !applicationO
   throw new Error('Specify one application as --app=<id>.');
 }
 const application = resolveApplication(source?.application ?? applicationOptions[0]?.value);
+const applicationScope = Object.entries(settings.applications ?? {})
+  .filter(([id]) => !application || id === application.id)
+  .map(([id, { testDir, target }]) => [id, testDir, target ?? null])
+  .sort(([left], [right]) => left.localeCompare(right, 'en'));
+const selectionFingerprint = createHash('sha256')
+  .update(JSON.stringify([suiteSettings.grep?.source ?? null, applicationScope])).digest('hex');
+if (source && source.selectionFingerprint !== selectionFingerprint) {
+  throw new Error('Cannot verify the source run’s suite and application selection. Run the source suite again to create compatible failure state.');
+}
 if (application && tokens.some(token => token.kind === 'option' && token.name === 'pass-with-no-tests')) {
   throw new Error('Application selection requires matching tests. Remove --pass-with-no-tests.');
 }
@@ -154,7 +165,7 @@ if (rerun) {
 if (managed) project.loadLocalEnvironment();
 const run = managed ? allocateRun({
   suite, application: application?.id ?? null, browsers: source?.browsers ?? (hasOption('project') ? null : suiteSettings.browsers),
-  sourceRunId: source?.runId, repeatEach, selectionScope: classifySelection(), hosted, rerun,
+  sourceRunId: source?.runId, repeatEach, selectionScope: classifySelection(), selectionFingerprint, hosted, rerun,
   env: source ? { ENV: source.environment } : process.env,
 }) : null;
 const failureFile = rerun && artifact(run, project.defaults.reporting.paths.testResults, '.last-run.json');
@@ -181,6 +192,9 @@ const child = spawn(process.execPath, [
   ...(rerun ? ['--last-failed', '--last-failed-file', failureFile] : []),
   ...(source ? [...source.browsers.map(browser => '--project=' + browser),
     '--repeat-each=' + repeatEach] : []),
+  ...(legacyUnfiltered && !hasOption('project')
+    ? suiteSettings.browsers.map(browser => '--project=' + browser) : []),
+  ...(legacyUnfiltered && !hasOption('workers') ? ['--workers=' + suiteSettings.workers] : []),
   ...(isolated && isList && !reporters.length ? ['--reporter=list'] : []),
   ...forwarded,
 ], {
@@ -192,7 +206,7 @@ const child = spawn(process.execPath, [
     ...(hosted && { GITHUB_OUTPUT: '', QA_CORTEX_HOSTED_SUITE: '1', QA_CORTEX_HOSTED_DEMO_APPROVED: '' }),
     ...(run && { QA_CI_RUNTIME_DIAGNOSTICS: '1' }),
     QA_CORTEX_RUN_ID: run?.runId ?? '',
-    QA_TEST_SUITE: rerun && !source && !suiteSettings.grep ? '' : suite,
+    QA_TEST_SUITE: legacyUnfiltered ? '' : suite,
     QA_TEST_APPLICATION: application?.id ?? '',
   },
   stdio: 'inherit',

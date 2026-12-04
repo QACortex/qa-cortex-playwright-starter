@@ -199,12 +199,18 @@ function validateProject() {
         expect(`evidence.${name}`, evidence[name], modes.includes(evidence[name]), `one of ${modes.join(', ')}`);
       }
     }
-    if (record('qualityGates', qualityGates, ['quick', 'release', 'failOnFlaky', 'failOnSkipped'])) {
-      for (const name of ['quick', 'release']) {
-        const stages = qualityGates[name];
-        expect(`qualityGates.${name}`, stages, Array.isArray(stages) && stages.length > 0 &&
-          stages.every(stage => isSuiteId(stage) && Object.hasOwn(execution?.suites ?? {}, stage)) && new Set(stages).size === stages.length,
-        'a non-empty sequence of distinct IDs defined in execution.suites');
+    const namedGates = objectRecord(qualityGates) && Object.hasOwn(qualityGates, 'gates');
+    const gateKeys = namedGates ? ['gates'] : ['quick', 'release'];
+    if (qualityGates !== undefined && record('qualityGates', qualityGates, [...gateKeys, 'failOnFlaky', 'failOnSkipped'])) {
+      const definitions = namedGates ? qualityGates.gates : Object.fromEntries(gateKeys.map(id => [id, qualityGates[id]]));
+      const base = namedGates ? 'qualityGates.gates' : 'qualityGates';
+      if (expect(base, definitions, objectRecord(definitions) && Object.keys(definitions).length > 0, 'a non-empty map of gate definitions')) {
+        for (const [index, [id, stages]] of Object.entries(definitions).entries()) {
+          if (!expect(`${base}[entry #${index + 1}] ID`, id, isSuiteId(id), 'a safe lowercase gate ID')) continue;
+          expect(`${base}.${id}`, stages, Array.isArray(stages) && stages.length > 0 &&
+            stages.every(stage => isSuiteId(stage) && Object.hasOwn(execution?.suites ?? {}, stage)) && new Set(stages).size === stages.length,
+          'a non-empty sequence of distinct IDs defined in execution.suites');
+        }
       }
       for (const key of ['failOnFlaky', 'failOnSkipped']) {
         expect(`qualityGates.${key}`, qualityGates[key], typeof qualityGates[key] === 'boolean', 'a boolean');
@@ -256,6 +262,21 @@ const configurationSchemaVersion = resolveConfigurationSchema(settings?.configur
 validateProject();
 const legacySuites = usesLegacySuites(settings.execution);
 const defaultSuite = settings.execution.defaultSuite ?? 'all';
+const gateSettings = settings.qualityGates;
+const qualityGates = gateSettings && {
+  gates: gateSettings.gates ?? { quick: gateSettings.quick, release: gateSettings.release },
+  failOnFlaky: gateSettings.failOnFlaky,
+  failOnSkipped: gateSettings.failOnSkipped,
+};
+
+function resolveGate(id) {
+  const gates = qualityGates?.gates ?? {};
+  if (!isSuiteId(id) || !Object.hasOwn(gates, id)) {
+    throw new Error('Choose a configured gate with npm run gate -- <gate>. Available gates: ' +
+      (Object.keys(gates).join(', ') || 'none; configure qualityGates.gates') + '.');
+  }
+  return gates[id];
+}
 
 function resolveSuite(id) {
   if (id === undefined || id === '') return undefined;
@@ -435,6 +456,6 @@ module.exports = {
   settings, defaults, root, repositoryUrl, frameworkVersion, configurationSchemaVersion, artifactPath, assertArtifactPath, resolveEnvironment,
   isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
   resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution, runPath,
-  gatePath, gateStage, executionArtifactPath, loadLocalEnvironment, defaultSuite, resolveSuite,
+  gatePath, gateStage, executionArtifactPath, loadLocalEnvironment, defaultSuite, resolveSuite, qualityGates, resolveGate,
 };
 

@@ -36,7 +36,7 @@ test('aggregates invalid settings and omits secret values and unknown keys', asy
       'defaultEnvironment:', 'publication.repository:', 'publication.environment:', 'publication.policy:',
       'execution.browsers[1]:', 'execution.workers:', 'execution.timeout:', 'execution.assertionTimeout:',
       'execution.ciRetries:', 'execution.suites.smoke.browsers:', 'execution.suites.smoke.workers:',
-      'execution.suites.sanity.browsers[0]:', 'execution.defaultSuite:', 'qualityGates.release:',
+      'execution.suites.sanity.browsers[0]:', 'execution.defaultSuite:', 'qualityGates.gates.release:',
     ]) assert.ok(error.message.includes(path), path);
     assert.ok(!error.message.includes(secret));
     return true;

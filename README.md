@@ -113,6 +113,8 @@ Quick runs Smoke → Sanity and plans two browser test instances. Release runs S
 
 Every run writes a summary and stage reports under `artifacts/quality-gates/<run-id>/`. See the [quality gate guide](docs/quality-gates.md) for the policy, dashboard preview, and failure diagnosis.
 
+Define your own gate sequences in `qualityGates.gates` and run one with `npm run gate -- <gate-id>`.
+
 ## Flexible Execution Overrides
 
 Put native Playwright arguments after `--`. Explicit browser and worker choices take precedence over suite settings. Project defaults supply settings the suite leaves unspecified. File selection, `--grep` and `--grep-invert` narrow the selected suite.

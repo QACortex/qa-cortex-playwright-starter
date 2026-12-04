@@ -48,5 +48,8 @@ export type ProjectConfig = {
   browser: Pick<PlaywrightWorkerOptions, 'headless'> &
     Pick<PlaywrightTestOptions, 'testIdAttribute' | 'actionTimeout' | 'navigationTimeout'>;
   evidence: { screenshot: ScreenshotMode; video: VideoMode; trace: TraceMode };
-  qualityGates: { quick: readonly string[]; release: readonly string[]; failOnFlaky: boolean; failOnSkipped: boolean };
+  qualityGates?: { failOnFlaky: boolean; failOnSkipped: boolean } & (
+    { gates: Readonly<Record<string, readonly string[]>>; quick?: never; release?: never } |
+    { gates?: never; quick: readonly string[]; release: readonly string[] }
+  );
 };

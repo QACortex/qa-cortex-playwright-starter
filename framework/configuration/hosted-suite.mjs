@@ -7,7 +7,7 @@ import runSelection from './run-selection.cjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 
 const suite = process.env.SELECTED_SUITE;
-if (!Object.hasOwn(project.settings.execution.suites, suite)) throw new Error('Unsupported suite.');
+if (!project.resolveSuite(suite)) throw new Error('Choose a configured suite in the workflow inputs.');
 project.resolveEnvironment();
 const application = project.resolveApplication(process.env.SELECTED_APPLICATION);
 const env = { ...process.env };

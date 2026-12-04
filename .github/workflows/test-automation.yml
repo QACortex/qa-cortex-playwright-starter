@@ -85,17 +85,22 @@ jobs:
           selection="$(node <<'NODE'
           const project = require('./framework/configuration/project.cjs');
           const strategy = process.env.EXECUTION_STRATEGY;
+          project.resolveEnvironment();
           const app = project.resolveApplication(process.env.SELECTED_APPLICATION);
-          const { suites } = project.settings.execution;
           let stages;
-          if (strategy === 'independent' && Object.hasOwn(suites, process.env.SELECTED_SUITE)) {
+          if (strategy === 'independent') {
             stages = [process.env.SELECTED_SUITE];
-          } else if (['quick', 'release'].includes(strategy) && !app) {
-            stages = project.settings.qualityGates[strategy];
+          } else if (!app) {
+            stages = project.resolveGate(strategy);
           } else {
             throw new Error('Unsupported execution selection. Quality gates require all applications.');
           }
-          console.log([...new Set(stages.flatMap(stage => suites[stage].browsers))].join(' '));
+          const browsers = stages.flatMap(stage => {
+            const suite = project.resolveSuite(stage);
+            if (!suite) throw new Error('Choose a configured suite in the workflow inputs.');
+            return suite.browsers;
+          });
+          console.log([...new Set(browsers)].join(' '));
           NODE
           )"
           read -r -a browsers <<< "$selection"
@@ -114,18 +119,10 @@ jobs:
           UAT_REGISTRATION_PASSWORD: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_PASSWORD || '' }}
           QA_CI_RUNTIME_DIAGNOSTICS: '1'
         run: |
-          case "$ENV" in
-            qa|uat) ;;
-            *) echo "::error::Unsupported environment."; exit 1 ;;
-          esac
           if [[ "$EXECUTION_STRATEGY" != independent ]]; then
-            npm run "gate:$EXECUTION_STRATEGY"
+            npm run gate -- "$EXECUTION_STRATEGY"
             exit $?
           fi
-          case "$SELECTED_SUITE" in
-            smoke|sanity|regression|all) ;;
-            *) echo "::error::Unsupported suite."; exit 1 ;;
-          esac
 
           # Keep the test exit code and record a fallback duration for interrupted runs.
           SECONDS=0

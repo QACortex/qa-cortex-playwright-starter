@@ -4,7 +4,7 @@ const { join } = require('node:path');
 
 const requireProject = createRequire(join(process.cwd(), 'package.json'));
 
-function readConfiguration(suites) {
+function readConfiguration() {
   let project;
   try {
     project = requireProject('./framework/configuration/project.cjs');
@@ -14,8 +14,10 @@ function readConfiguration(suites) {
   }
 
   const { name, execution, browser, applications } = project.settings;
+  const suites = Object.keys(execution.suites);
   const result = {
     name,
+    suites,
     browsers: execution.browsers,
     headless: browser.headless,
     schema: project.configurationSchemaVersion,
@@ -48,4 +50,4 @@ function readConfiguration(suites) {
   return result;
 }
 
-writeFileSync(3, JSON.stringify(readConfiguration(process.argv.slice(2))));
+writeFileSync(3, JSON.stringify(readConfiguration()));

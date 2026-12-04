@@ -7,9 +7,29 @@ npm run gate:quick
 npm run gate:release
 ```
 
-Configure stage order and strictness in [project.config.ts](../config/project.config.ts). Configured gates use distinct suite names. The runner discovers each stage without executing tests and uses the plan to verify the stage's structured Playwright JSON. Each executed stage runs with its suite browsers, workers, credential preflight, and native retries. The next stage starts after a pass. Gate commands reject arguments so a filter or browser override cannot reduce coverage.
+Define gates under `qualityGates.gates` in [project.config.ts](../config/project.config.ts). For example, a consumer with `critical`, `functional` and `e2e` suites can use:
 
-Both strictness flags default to true. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression. `failOnFlaky` controls tests that pass on retry. `failOnSkipped` controls unexpected skips. Declared skips are recorded, and a stage still needs at least one executed instance. The summary records native stage exit codes separately from the gate exit code.
+```ts
+qualityGates: {
+  gates: {
+    deployment: ['critical', 'functional'],
+    certification: ['critical', 'functional', 'e2e'],
+  },
+  failOnFlaky: true,
+  failOnSkipped: true,
+},
+```
+
+```powershell
+npm run gate -- deployment
+npm run gate -- certification
+```
+
+Gate IDs start with a lowercase letter and contain up to 40 lowercase letters, digits or hyphens. Reserved filesystem names and unsafe path identifiers are rejected. Each sequence must have at least one stage and reference distinct configured suites. Omit `qualityGates` for independent execution only. Existing schema 1 configurations with top-level `quick` and `release` sequences still work. Use the nested map when adding custom gates. The starter aliases select `quick` and `release` and fail with available-gate guidance if those IDs are absent.
+
+The runner discovers each stage without executing tests and uses the plan to verify the stage's structured Playwright JSON. Each executed stage runs with its suite browsers, workers, credential preflight, and native retries. The next stage starts after a pass. The generic command accepts only the gate ID, and aliases accept no additional arguments. Gates always cover all configured applications.
+
+Both strictness flags are required when defining gates and are set to `true` in the starter. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression. `failOnFlaky` controls tests that pass on retry. `failOnSkipped` controls unexpected skips. Declared skips are recorded, and a stage still needs at least one executed instance. The summary records native stage exit codes separately from the gate exit code.
 
 ## Artifacts and dashboard
 
@@ -29,6 +49,8 @@ artifacts/quality-gates/<run-id>/
 Executed stages preserve their own HTML, JSON and JUnit reports, Allure raw results and HTML when Java and results are available, runtime exports, and retained failure evidence. The gate decision reflects test results. Missing optional HTML is shown as unavailable. Reports and runtime exports can contain sensitive data. Keep raw stage directories private.
 
 The summary distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
+
+For custom gates, use `summary.json` and the named stage directories as the source of truth. The dashboard presentation and history still have starter-specific gate and stage assumptions.
 
 ```powershell
 node framework/dashboard/preview-dashboard.mjs <run-id>

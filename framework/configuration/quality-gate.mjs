@@ -23,10 +23,11 @@ const safeCliEnvironment = {
 };
 
 const [strategy, ...extra] = process.argv.slice(2);
-const policy = project.settings.qualityGates;
-if (!['quick', 'release'].includes(strategy) || extra.length) {
-  throw new Error('Use npm run gate:quick or npm run gate:release without execution overrides.');
+if (extra.length) {
+  throw new Error('Use npm run gate -- <gate> without execution overrides.');
 }
+const sequence = project.resolveGate(strategy);
+const policy = project.qualityGates;
 project.loadLocalEnvironment();
 if ([process.env.SELECTED_APPLICATION, process.env.QA_TEST_APPLICATION].some(id => id && id !== 'all')) {
   throw new Error('Quality gates require all applications. Use an independent suite for application selection.');
@@ -43,8 +44,8 @@ const summary = {
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
   policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
-  sequence: policy[strategy],
-  stages: policy[strategy].map(suite => ({
+  sequence,
+  stages: sequence.map(suite => ({
     suite, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
     uniqueCases: null, planned: null, executed: 0, attempts: 0, retries: 0, unexpectedSkipped: 0,
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
