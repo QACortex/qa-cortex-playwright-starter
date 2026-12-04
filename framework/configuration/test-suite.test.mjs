@@ -57,7 +57,8 @@ function inspect(name, ...args) {
 }
 
 test('npm test and test:all discover the same suite', () => {
-  assert.equal(scripts.test, scripts['test:all']);
+  assert.equal(scripts.test, 'node framework/configuration/test-suite.cjs --default');
+  assert.equal(scripts['test:all'], 'node framework/configuration/test-suite.cjs all');
   const flags = ['--', '--list', '--reporter=list'];
   const short = npm(['test', ...flags]);
   const named = npm(['run', 'test:all', ...flags]);

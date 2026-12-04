@@ -86,9 +86,11 @@ For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and 
 | `npm run test:smoke` | TC-01 | Chromium | 1 |
 | `npm run test:sanity` | TC-02 | Chromium | 1 |
 | `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
-| `npm test` or `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
+| `npm test` (starter default) or `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
 
-Start with `npm run test:smoke` for a credential-free run. `npm test` runs All and requires the selected environment's Shop sign-in and registration credentials. Shop Sanity requires sign-in credentials. Combined and Shop-selected Regression and All runs require both accounts. Use `--app=lab` with a named suite to exclude Shop from its credential preflight. Discovery also runs without Shop credentials.
+Start with `npm run test:smoke` for a credential-free run. `npm test` runs `execution.defaultSuite`, which is All in the starter and requires the selected environment's Shop sign-in and registration credentials. Shop Sanity requires sign-in credentials. Combined and Shop-selected Regression and All runs require both accounts. Use `--app=lab` with a named suite to exclude Shop from its credential preflight. Discovery also runs without Shop credentials.
+
+Use `npm run test:suite -- <suite-id> --list` to discover a configured suite, or omit `--list` to execute it. See [custom suite configuration](docs/playwright-configuration.md#configure-execution-suites).
 
 ```powershell
 npm run test:smoke

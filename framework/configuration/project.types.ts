@@ -4,8 +4,11 @@ import type {
 import type { FrameworkDefaults } from './defaults';
 
 type BrowserName = keyof FrameworkDefaults['browserDevices'];
-type SuiteName = 'smoke' | 'sanity' | 'regression' | 'all';
-type Suite = { browsers: readonly BrowserName[]; workers: number };
+export type Suite = { browsers: readonly BrowserName[]; workers: number } & (
+  { tag: string; matchAll?: never } |
+  { matchAll: true; tag?: never } |
+  { tag?: never; matchAll?: never } // Earlier schema 1 configurations used implicit selectors.
+);
 
 export type EnvironmentTargets = { baseURL: string; targets?: Readonly<Record<string, string>> };
 
@@ -35,7 +38,8 @@ export type ProjectConfig = {
   execution: Required<Pick<PlaywrightTestConfig, 'fullyParallel'>> & {
     browsers: readonly BrowserName[];
     workers: number;
-    suites: Record<SuiteName, Suite>;
+    suites: Readonly<Record<string, Suite>>;
+    defaultSuite?: string;
     timeout: number;
     assertionTimeout: number;
     localRetries: number;
@@ -44,5 +48,5 @@ export type ProjectConfig = {
   browser: Pick<PlaywrightWorkerOptions, 'headless'> &
     Pick<PlaywrightTestOptions, 'testIdAttribute' | 'actionTimeout' | 'navigationTimeout'>;
   evidence: { screenshot: ScreenshotMode; video: VideoMode; trace: TraceMode };
-  qualityGates: { quick: readonly SuiteName[]; release: readonly SuiteName[]; failOnFlaky: boolean; failOnSkipped: boolean };
+  qualityGates: { quick: readonly string[]; release: readonly string[]; failOnFlaky: boolean; failOnSkipped: boolean };
 };

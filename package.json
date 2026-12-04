@@ -12,7 +12,7 @@
     "framework:version": "node framework/utilities/version.mjs",
     "framework:upgrade:preview": "node framework/utilities/upgrade-preview.mjs",
     "generate": "node framework/utilities/generate.mjs",
-    "test": "node framework/configuration/test-suite.cjs all",
+    "test": "node framework/configuration/test-suite.cjs --default",
     "gate:quick": "node framework/configuration/quality-gate.mjs quick",
     "gate:release": "node framework/configuration/quality-gate.mjs release",
     "lint": "eslint . --max-warnings=0",
@@ -33,7 +33,8 @@
     "test:smoke": "node framework/configuration/test-suite.cjs smoke",
     "test:sanity": "node framework/configuration/test-suite.cjs sanity",
     "test:regression": "node framework/configuration/test-suite.cjs regression",
-    "test:all": "node framework/configuration/test-suite.cjs all"
+    "test:all": "node framework/configuration/test-suite.cjs all",
+    "test:suite": "node framework/configuration/test-suite.cjs"
   },
   "keywords": [],
   "author": "",

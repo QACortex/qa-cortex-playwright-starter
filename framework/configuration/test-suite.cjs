@@ -14,13 +14,11 @@ const rerun = command === '--failed';
 const fresh = command === '--fresh';
 const selection = rerun ? runArguments(args, { allowPositionals: true }) : null;
 const source = selection ? selectRun(selection.id) : null;
-const suite = source?.suite ?? (fresh || rerun ? 'all' : command);
+const suite = source?.suite ?? (fresh || rerun || command === '--default' ? project.defaultSuite : command);
 const extra = selection?.remaining ?? args;
 
-const { suites } = settings.execution;
-if (!Object.hasOwn(suites, suite)) {
-  throw new Error('Choose a suite: ' + Object.keys(suites).join(', ') + '.');
-}
+const suiteSettings = project.resolveSuite(suite);
+if (!suiteSettings) throw new Error('Specify a suite with npm run test:suite -- <suite>.');
 // Only inspect options that affect suite safety or that Playwright parses as numbers.
 // Forward the original arguments so Playwright handles selection, wildcards and help.
 const numericOptions = { workers: 1, 'repeat-each': 1, retries: 0, timeout: 0, 'global-timeout': 0, 'max-failures': 0 };
@@ -155,7 +153,7 @@ if (rerun) {
 }
 if (managed) project.loadLocalEnvironment();
 const run = managed ? allocateRun({
-  suite, application: application?.id ?? null, browsers: source?.browsers ?? (hasOption('project') ? null : suites[suite].browsers),
+  suite, application: application?.id ?? null, browsers: source?.browsers ?? (hasOption('project') ? null : suiteSettings.browsers),
   sourceRunId: source?.runId, repeatEach, selectionScope: classifySelection(), hosted, rerun,
   env: source ? { ENV: source.environment } : process.env,
 }) : null;
@@ -194,7 +192,7 @@ const child = spawn(process.execPath, [
     ...(hosted && { GITHUB_OUTPUT: '', QA_CORTEX_HOSTED_SUITE: '1', QA_CORTEX_HOSTED_DEMO_APPROVED: '' }),
     ...(run && { QA_CI_RUNTIME_DIAGNOSTICS: '1' }),
     QA_CORTEX_RUN_ID: run?.runId ?? '',
-    QA_TEST_SUITE: rerun && !source ? '' : suite,
+    QA_TEST_SUITE: rerun && !source && !suiteSettings.grep ? '' : suite,
     QA_TEST_APPLICATION: application?.id ?? '',
   },
   stdio: 'inherit',
