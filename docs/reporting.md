@@ -148,6 +148,16 @@ Saved reports and same-mode dashboard links remain accessible after suites, envi
 
 Local preview can navigate saved Local dashboards. Internal history requires an explicitly selected Internal execution and serves only that authorized context. Public dashboards exclude history. A static Local or Internal dashboard can display its saved overview, but its history tab needs the loopback preview to query retained artifacts. Hosted runners have separate workspaces, so cross-workflow trends require separately retaining and restoring the relevant private execution artifacts. A Pages deployment does not collect history. Historical gate records remain available even when the current project defines no gates.
 
+### Flaky analytics engine
+
+The framework's `collectFlakyAnalytics({ mode, filters, limit, authorizedExecutions })` function in [flaky-analytics.mjs](../framework/reporting/flaky-analytics.mjs) reads the same authorized history as the overview engine. It is available to Local and explicitly authorized Internal callers. This engine has no dashboard or Public endpoint.
+
+Playwright's final native outcome determines whether an instance passed, failed, was flaky, or was skipped. A retry contributes only through that final outcome. Repetitions and browsers count as separate instances. The flaky rate is `flaky / (passed + failed + flaky) × 100`, calculated after adding eligible counts across the selected records within each execution category. Confirmed zero flaky occurrences and missing data are reported separately. Zero denominators return an unavailable rate.
+
+A logical test uses the normalized report-relative file path and full suite and test title hierarchy. The same test across projects contributes to one logical identity. Renaming or moving a test starts a different identity. Ambiguous duplicate identities are withheld. Application attribution uses the recorded selector or application snapshot. Older combined runs and gate stages without recorded ownership cannot provide named application totals. The last confirmed occurrence uses the recorded completion time of the run or stage.
+
+Suite, environment, and strategy filters select executions. Browser and named application filters also scope the test instances contributing to rates and rankings. Where scope cannot be verified, coverage indicates the missing data. The same four history ranges apply after filtering. Existing comparison groups and breaks remain in force. Gate stages count once each, including a test intentionally repeated in separate stages. Failed-test reruns have their own totals and stay outside full-suite trends.
+
 ## Verified execution and failure artifacts
 
 The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. Playwright HTML and Allure showed all nine named stages and an invoice attachment for each browser. The generated JUnit and JSON reports each recorded three passing tests, and Allure HTML generation completed with Java 21.
