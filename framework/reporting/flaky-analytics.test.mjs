@@ -253,7 +253,14 @@ test('mode authorization, invalid IDs and junction escapes preserve the history 
   assert.throws(() => collect({ mode: 'internal' }), /explicit authorized/);
   assert.throws(() => collect({ mode: 'internal', authorizedExecutions: [{ kind: 'independent', id: '../escape' }] }), /explicit authorized/);
   assert.throws(() => collect({ filters: { browsers: ['made-up'] } }), /Invalid test analytics filters/);
-  const authorized = collect({ mode: 'internal', authorizedExecutions: [{ kind: 'independent', id: own.id }] });
-  assert.deepEqual(authorized.records.map(row => row.id), [own.id]);
-  assert.equal(authorized.metrics.independent.flakyOccurrences, 1);
+  const actions = process.env.GITHUB_ACTIONS;
+  try {
+    delete process.env.GITHUB_ACTIONS;
+    const authorized = collect({ mode: 'internal', authorizedExecutions: [{ kind: 'independent', id: own.id }] });
+    assert.deepEqual(authorized.records.map(row => row.id), [own.id]);
+    assert.equal(authorized.metrics.independent.flakyOccurrences, 1);
+  } finally {
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  }
 });

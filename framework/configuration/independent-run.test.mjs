@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { syntheticProject } from '../security/validation-fixture.mjs';
+import { syntheticProject, validationEnvironment } from '../security/validation-fixture.mjs';
 import { isRunId } from '../utilities/data-export.mts';
 
 const execute = promisify(execFile);
@@ -39,8 +39,8 @@ function fixture({ application = false } = {}) {
     try {
       const { stdout } = await execute(process.execPath, args, {
         cwd: root,
-        env: { ...process.env, ENV: 'qa', QA_CI_RUNTIME_DIAGNOSTICS: '',
-          SYNTHETIC_FAIL: '0', ...overrides },
+        env: validationEnvironment({ ENV: 'qa', QA_CI_RUNTIME_DIAGNOSTICS: '',
+          SYNTHETIC_FAIL: '0', ...overrides }),
         timeout: 30_000,
       });
       return { code: 0, stdout };
@@ -293,7 +293,7 @@ test('dashboard uses the selected run and native failure rerun preserves source 
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
   const preview = execFile(process.execPath, ['framework/dashboard/preview-dashboard.mjs', '--run=' + rerunId], {
-    cwd: root, env: { ...process.env, REPORT_MODE: 'internal', DASHBOARD_PORT: String(port) },
+    cwd: root, env: validationEnvironment({ REPORT_MODE: 'internal', DASHBOARD_PORT: String(port) }),
   });
   try {
     const [output] = await once(preview.stdout, 'data', { signal: AbortSignal.timeout(10_000) });

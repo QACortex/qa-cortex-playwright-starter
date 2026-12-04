@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { repository, syntheticProject } from '../security/validation-fixture.mjs';
+import { repository, syntheticProject, validationEnvironment } from '../security/validation-fixture.mjs';
 
 const secret = 'private-synthetic-value';
 
@@ -29,13 +29,13 @@ test('Record lifecycle', { tag: '@smoke' }, async ({}, info) => {
 });`);
   const output = join(root, 'outputs');
   const jobSummary = join(root, 'job-summary');
-  const env = {
-    ...process.env, SELECTED_SUITE: 'smoke', SELECTED_APPLICATION: 'all', ENV: 'qa', GITHUB_ACTIONS: 'true',
+  const env = validationEnvironment({
+    SELECTED_SUITE: 'smoke', SELECTED_APPLICATION: 'all', ENV: 'qa', GITHUB_ACTIONS: 'true',
     GITHUB_REPOSITORY: repository, GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_RUN_ID: '12345', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: 'a'.repeat(40), GITHUB_SERVER_URL: 'https://github.com',
     PRIVATE_DIAGNOSTICS: 'false', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: jobSummary, QA_PUBLIC_TOKEN: '',
     SYNTHETIC_SECRET: secret, FORCE_FAILURE: '0', HOSTED_RUN_ID: '',
-  };
+  });
   const invoke = (command, args = [], overrides = {}) => {
     const result = spawnSync(process.execPath, ['framework/' + command, ...args], {
       cwd: root, env: { ...env, ...overrides }, encoding: 'utf8', timeout: 30_000,

@@ -6,6 +6,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const repository = 'example/synthetic-project';
 
+// Keep executable discovery and OS settings while clearing the parent CI context.
+export function validationEnvironment(overrides = {}) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(?:GITHUB_|QA_CORTEX_HOSTED_|HOSTED_RUN_ID$|CI$|REPORT_MODE$)/i.test(key)));
+  return { ...env, ...overrides };
+}
+
 const singleBrowser = { browsers: ['chromium'], workers: 1 };
 const browsers = ['chromium', 'firefox', 'webkit'];
 const allBrowsers = { browsers, workers: 2 };
