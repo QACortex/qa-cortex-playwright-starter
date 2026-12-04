@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { repository, syntheticProject } from '../security/validation-fixture.mjs';
+import { repository, syntheticProject, validationEnvironment } from '../security/validation-fixture.mjs';
 
 const applications = {
   notes: { name: 'Notes', testDir: 'automation/tests/notes' },
@@ -55,8 +55,8 @@ test('application definitions reject invalid identifiers, names, target mappings
 
 function run(fixture, runner, args, variables = {}) {
   const result = spawnSync(process.execPath, [runner, ...args], {
-    cwd: fixture.root, env: { ...process.env, ENV: 'qa', GITHUB_ACTIONS: '', QA_TEST_APPLICATION: '',
-      SELECTED_APPLICATION: '', NOTES_TOKEN: '', ...variables }, encoding: 'utf8', timeout: 45_000,
+    cwd: fixture.root, env: validationEnvironment({ ENV: 'qa', QA_TEST_APPLICATION: '',
+      SELECTED_APPLICATION: '', NOTES_TOKEN: '', ...variables }), encoding: 'utf8', timeout: 45_000,
   });
   if (result.error) throw result.error;
   return { output: result.stdout + result.stderr, code: result.status };
@@ -138,7 +138,9 @@ test('dashboard application counts use file ownership and filtered runs cannot p
   const reportPath = join(fixture.root, 'artifacts/reports/json/results.json');
   mkdirSync(join(reportPath, '..'), { recursive: true });
   writeFileSync(reportPath, JSON.stringify(report));
-  const dashboard = run(fixture, 'framework/dashboard/build-dashboard.mjs', [], { SELECTED_BROWSER: 'chromium' });
+  const dashboard = run(fixture, 'framework/dashboard/build-dashboard.mjs', [], {
+    REPORT_MODE: 'local', SELECTED_BROWSER: 'chromium',
+  });
   assert.equal(dashboard.code, 0, dashboard.output);
   const data = JSON.parse(readFileSync(join(fixture.root, 'artifacts/dashboard/local/data/execution-summary.json'), 'utf8'));
   assert.deepEqual(data.applications, summary.applications);
