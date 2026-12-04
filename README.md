@@ -12,13 +12,14 @@
 
 ## Overview
 
-Build, run, manage, and report automated browser tests without designing a framework from scratch. Use native Playwright for test authoring and execution, and configure the framework to manage suites, quality gates, isolated evidence, reporting dashboards, and developer tooling.
+Playwright runs the tests. QA Cortex provides the reusable infrastructure around it, including configuration, suite and gate orchestration, isolated evidence, reporting, and developer tooling. Automation engineers, learners, and QA teams can start writing tests with those workflows already in place.
 
 QA Cortex Shop and Automation Lab are replaceable reference implementations. Use them to learn the framework, then bring your own application. Your team owns its configuration and application automation. QA Cortex maintains the reusable framework core.
 
 **Contents**
 
 - [Why QA Cortex?](#why-qa-cortex)
+- [Key framework features](#key-framework-features)
 - [Quick start](#quick-start)
 - [Framework architecture](#framework-architecture)
 - [Project structure](#project-structure)
@@ -34,10 +35,39 @@ QA Cortex Shop and Automation Lab are replaceable reference implementations. Use
 
 ## Why QA Cortex?
 
-- **Use your own applications.** Define environments, browser projects, suites, and gates in typed configuration.
-- **Keep native Playwright workflows.** Use its locators, assertions, browser isolation, retries, UI mode, and Inspector. Organize application code with specs, typed fixtures, page objects, components, and flows.
-- **Make quality decisions with evidence.** Run independent suites or ordered gates. Review the reports and failure evidence from the exact execution.
-- **Get started and iterate quickly.** Use one-command setup, readiness diagnostics, scaffolding, and upgrade previews. Run the same framework checks locally and in pull requests, and dispatch application runs through GitHub Actions.
+The comparison starts with a [newly initialized Playwright project](https://playwright.dev/docs/intro#installing-playwright). Playwright already provides locators, assertions, browser isolation, retries, and debugging. Its initializer can also install browsers and add a GitHub Actions workflow.
+
+| Capability | Standard Playwright starter | QA Cortex Playwright Starter |
+| --- | --- | --- |
+| Reusable framework architecture | Custom implementation around the runner | Included with separate core and application code |
+| Centralized typed configuration | Native typed runner config | Included typed project settings with runtime validation |
+| Environments and applications | Native projects and options. Profiles and application selection require setup. | Included profile and application resolution |
+| Managed execution and custom suites | Native projects, tags, and filters. Custom suite orchestration. | Included named suites and managed runs |
+| Configurable quality gates | Native exit codes and failure controls. Custom stage orchestration. | Included ordered gates with stop-on-block handling |
+| Independent execution artifacts | Native per-test output. Run-level retention requires setup. | Included run IDs and isolated artifact directories |
+| Interactive automation dashboard | Native HTML report. Custom execution dashboard. | Included execution and gate dashboards |
+| Historical execution analytics | Custom cross-run tracking | Included comparable trends and history filters |
+| Flaky test analytics | Native flaky outcomes. Custom cross-run aggregation. | Included flaky rates, breakdowns, and rankings |
+| Runtime business data exports | Native attachments. Custom structured export lifecycle. | Included retry-aware JSON staging and finalization |
+| Integrated reporting | Native HTML, JSON, and JUnit. Allure and report workflows require setup. | Preconfigured reporters and run-specific report commands |
+| Controlled Public publication | Custom authorization and artifact review | Included policy and validation for eligible hosted publication |
+| Developer productivity | Native UI, Inspector, and Codegen | Native tools plus framework setup, Doctor, and scaffolding |
+| Framework version and upgrade management | Custom framework lifecycle tooling | Included version checks and read-only upgrade preview |
+
+## Key framework features
+
+1. **Reusable framework architecture.** Use the application-independent core with your own specs, fixtures, page objects, and flows. Shop and Lab are replaceable examples. Your team owns its application automation and configuration, and QA Cortex maintains the core. [Page Object Model](docs/page-object-model.md)
+2. **Centralized configuration management.** Define project settings in one typed file that validates settings before execution. Use QA, UAT, or custom non-production profiles for one or more applications, with environment-specific credentials and optional suite preflight. [Configuration](docs/playwright-configuration.md) · [Credentials](docs/test-data-management.md#environment-and-credentials)
+3. **Managed test execution.** Choose a configured suite or application, then run through native Playwright. Managed runs get execution IDs and isolated artifacts. Start a fresh default-suite run or replay failures from a compatible recorded execution. [Run selection and reruns](docs/reporting.md#select-an-isolated-run)
+4. **Configurable quality gates.** Run Quick, Release, or your own ordered suite sequence. A blocked stage stops later stages. The bundled policy blocks failed tests, flaky outcomes, and unexpected skips, with stage evidence and a consolidated summary. [Quality gates](docs/quality-gates.md)
+5. **Interactive automation dashboard.** Review execution and gate summaries, application and browser breakdowns, available native reports, and eligible data and artifact downloads. Configure project branding and use Local, Internal, or eligible Public reporting. [Dashboard modes](docs/reporting.md#dashboard-modes)
+6. **Historical execution and flaky test analytics.** Group comparable runs, inspect trends and flaky-test rankings, and filter independent results by suite, application, and browser. Quality Gates have a separate history. Analytics are available in Local and explicitly authorized Internal previews. Public dashboards exclude both views. [Execution History](docs/reporting.md#execution-history) · [Flaky Tests](docs/reporting.md#flaky-tests)
+7. **Runtime business data management.** Stage structured JSON for business results such as orders or transactions. Exports are isolated by execution and test attempt, including parallel and retried attempts. The runtime reporter finalizes eligible passing attempts, and the read API validates saved envelopes. [Runtime data exports](docs/runtime-data-export.md)
+8. **Integrated reporting and evidence.** Use Playwright HTML, JSON, JUnit, and Allure with configured failure screenshots, videos, and traces. Keep available evidence and attached documents tied to the execution, including when only partial results are available. Clean managed reports and test evidence while retaining the run summary and finalized runtime exports. [Reporting and cleanup](docs/reporting.md#select-an-isolated-run)
+9. **Security and controlled publication.** Separate private evidence from eligible Public output. Publication requires hosted authorization, execution identity checks, sensitive-data validation, and a consumer policy. Native reports and runtime exports have separate approvals, and Public PDFs require review. Optional authentication-state reuse is disabled in the starter. [Public report policy](docs/reporting.md#public-report-policy) · [Authentication state](docs/authentication.md)
+10. **CI/CD integration.** Validate pull requests without running application browsers. Manually dispatch hosted suites or gates, collect permitted artifacts, and deploy approved dashboard bundles through a separate GitHub Pages job. [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md)
+11. **Developer productivity toolkit.** Use automated setup, Framework Doctor, scaffolding, and dynamic data generators. Run ESLint, TypeScript, and framework tests through `npm run check`, and keep native Playwright UI, Inspector, and Codegen available. [Setup](docs/setup.md) · [Scaffolding](docs/code-generation.md) · [Dynamic data](docs/test-data.md)
+12. **Framework lifecycle and upgrade management.** Track framework and configuration schema versions independently of your package version. Compare local directories in a read-only preview. An original baseline enables three-way comparison of consumer edits and potential conflicts. Review Node compatibility and schema migration before applying changes yourself. [Version management](docs/version-management.md) · [Upgrade preview](docs/upgrade-preview.md)
 
 ## Quick start
 
