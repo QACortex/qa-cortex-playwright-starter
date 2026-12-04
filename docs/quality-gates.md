@@ -50,7 +50,7 @@ Executed stages preserve their own HTML, JSON and JUnit reports, Allure raw resu
 
 The summary distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
 
-For custom gates, use `summary.json` and the named stage directories as the source of truth. The dashboard presentation and history still have starter-specific gate and stage assumptions.
+The dashboard uses the gate ID and ordered stage sequence recorded with the execution. Renaming or removing a gate, including omitting `qualityGates` entirely, leaves its saved dashboards and history readable. A changed sequence is compared separately. See [Execution History](reporting.md#execution-history) for preview and access details.
 
 ```powershell
 node framework/dashboard/preview-dashboard.mjs <run-id>

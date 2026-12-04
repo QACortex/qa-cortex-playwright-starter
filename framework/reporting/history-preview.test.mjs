@@ -5,9 +5,12 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
+import project from '../configuration/project.cjs';
 
 const startedAt = '2026-01-01T00:00:00.000Z';
 const stamp = seconds => new Date(Date.parse(startedAt) + seconds * 1000).toISOString();
@@ -19,7 +22,7 @@ const runURL = id => '_executions/independent/' + id + '/';
 const write = (file, data) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, data); };
 const json = (file, data) => write(file, JSON.stringify(data));
 
-function fixture(t) {
+function fixture(t, overrides = {}) {
   const previews = [];
   // Stop child processes before the synthetic fixture removes their working
   // directory. Windows holds that directory open while a preview is running.
@@ -27,7 +30,7 @@ function fixture(t) {
     for (const { child } of previews) child.kill();
     await Promise.all(previews.map(({ closed }) => closed));
   });
-  const { root, load } = syntheticProject({ publication: undefined });
+  const { root, load } = syntheticProject({ publication: undefined, ...overrides });
   const env = { ...process.env, GITHUB_ACTIONS: '', ENV: 'qa', GITHUB_RUN_ID: '', GITHUB_SHA: '' };
   function run(n, options = {}) {
     const id = idFor(n);
@@ -208,6 +211,151 @@ test('Internal history requires explicit context and hosted Internal rejects mis
   const mismatch = await preview(instance, 'internal', ['--run=' + own.id], { ...github, GITHUB_RUN_ATTEMPT: '3' });
   assert.equal((await mismatch.get('history-data.json')).status, 403);
   assert.equal((await mismatch.get(runURL(own.id))).status, 404);
+});
+
+test('consumer dashboards and history survive changed and removed selectors with framework files unchanged', async t => {
+  const chromium = { browsers: ['chromium'], workers: 1 };
+  const suites = {
+    critical: { ...chromium, tag: '@critical' }, functional: { ...chromium, tag: '@functional' },
+    e2e: { ...chromium, tag: '@e2e' }, complete: { ...chromium, matchAll: true },
+  };
+  const environments = { sit: { baseURL: 'https://sit.example.invalid' }, preprod: { baseURL: 'https://preprod.example.invalid' } };
+  const applications = {
+    banking: { name: 'Banking', testDir: 'automation/tests/banking' },
+    payments: { name: '<b>Payments</b>', testDir: 'automation/tests/payments' },
+  };
+  const policy = { failOnFlaky: true, failOnSkipped: true };
+  const gates = { deployment: ['critical', 'functional'], certification: ['critical', 'functional', 'e2e', 'complete'] };
+  const instance = fixture(t, { defaultEnvironment: 'sit', environments, applications,
+    execution: { ...project.settings.execution, suites, defaultSuite: 'complete' }, qualityGates: { gates, ...policy } });
+  const { root } = instance;
+  for (const { testDir } of Object.values(applications)) mkdirSync(join(root, testDir), { recursive: true });
+  const original = { suite: 'critical', environment: 'sit', application: 'payments', applicationSnapshot: applications };
+  const first = instance.run(21, { ...original, selectionFingerprint: 'a'.repeat(64) });
+  const second = instance.run(22, { ...original, selectionFingerprint: 'b'.repeat(64) });
+  const legacy = instance.run(23, { suite: 'functional', environment: 'preprod', application: null });
+  instance.build('local', ['--run=' + first.id]);
+  instance.build('internal', ['--run=' + first.id]);
+  const date = stamp(12);
+  const gate = {
+    schemaVersion: 1, runId: gateId, strategy: 'certification', environment: 'sit', policy, startedAt, endedAt: date,
+    durationMs: 12000, status: 'blocked', reason: 'credential-error', blockingStage: 'functional',
+    sequence: gates.certification,
+    stages: gates.certification.map((suite, index) => ({ suite, exitCode: index === 0 ? 0 : null,
+      ...(index === 0 && { startedAt, endedAt: stamp(3), planned: 1, executed: 1 }),
+      status: ['passed', 'blocked', 'not-executed', 'not-executed'][index] })),
+  };
+  const gateRoot = join(root, 'artifacts/quality-gates', gateId);
+  const stage = join(gateRoot, 'critical');
+  const stageReport = JSON.parse(readFileSync(first.jsonPath, 'utf8'));
+  stageReport.config.metadata = { environment: 'sit' };
+  json(join(stage, 'reports/json/results.json'), stageReport);
+  write(join(stage, 'reports/playwright/index.html'), '<p>Custom stage Playwright report</p>');
+  write(join(stage, 'reports/allure/index.html'), '<p>Custom stage Allure report</p>');
+  write(join(stage, 'test-results/download.pdf'), '%PDF-Synthetic');
+  json(join(gateRoot, 'summary.json'), gate);
+  const { buildGateDashboard } = await instance.load('dashboard/build-dashboard.mjs');
+  await buildGateDashboard(gate, 'local', new Map());
+  const otherId = 'gate-' + 'b'.repeat(32);
+  const sequence = ['e2e', 'critical'];
+  json(join(root, 'artifacts/quality-gates', otherId, 'summary.json'), {
+    ...gate, runId: otherId, sequence, blockingStage: 'critical',
+    stages: sequence.map((suite, index) => ({ suite, status: index ? 'blocked' : 'passed' })),
+  });
+
+  const configPath = join(root, 'config/project.config.ts');
+  const settings = JSON.parse(readFileSync(configPath, 'utf8').slice('module.exports = '.length));
+  settings.defaultEnvironment = 'stage';
+  settings.environments = { stage: environments.preprod };
+  settings.applications = { ledger: { name: 'Ledger', testDir: applications.payments.testDir } };
+  settings.execution.browsers = ['firefox'];
+  settings.execution.suites = { renamed: { ...chromium, browsers: ['firefox'], tag: '@new' } };
+  settings.execution.defaultSuite = 'renamed';
+  delete settings.qualityGates;
+  writeFileSync(configPath, 'module.exports = ' + JSON.stringify(settings));
+
+  const protectedFiles = [join(first.folder, 'summary.json'), first.jsonPath, join(gateRoot, 'summary.json')];
+  const hashes = files => files.map(path => createHash('sha256').update(readFileSync(path)).digest('hex'));
+  const before = hashes(protectedFiles);
+  const server = await preview(instance, 'local', ['--run=' + first.id]);
+  const options = (await (await server.get('history-data.json?options=1')).json()).options;
+  assert.deepEqual(options.suites, ['critical', 'functional']);
+  assert.deepEqual(options.environments, ['preprod', 'sit']);
+  assert.deepEqual(options.applications, [null, 'payments']);
+  const rows = await (await server.get('history-data.json?suite=critical&environment=sit&application=payments')).json();
+  assert.deepEqual(rows.records.map(row => row.id), [second.id, first.id]);
+  assert.deepEqual(rows.groups[0].series.map(series => series.breakBefore), [null, 'execution-settings-changed']);
+  assert.doesNotMatch(JSON.stringify(rows), /selectionFingerprint|applicationSnapshot|a{64}|b{64}/);
+  assert.equal((await server.get(runURL(first.id))).status, 200);
+  assert.equal((await server.get(gateURL)).status, 200);
+  assert.equal((await server.get(gateURL + 'critical/playwright/index.html')).status, 200);
+  assert.equal((await server.get(gateURL + 'critical/allure/index.html')).status, 200);
+  assert.equal((await server.get(gateURL + 'critical/artifacts/test-results/download.pdf')).status, 200);
+  const gateOptions = (await (await server.get('history-data.json?kind=gate&options=1')).json()).options;
+  assert.deepEqual(gateOptions.strategies, ['certification']);
+  const history = await (await server.get('history-data.json?kind=gate&strategy=certification')).json();
+  assert.equal(history.groups.length, 2);
+  assert.deepEqual(history.records.find(row => row.id === gateId).sequence, gates.certification);
+  assert.deepEqual(hashes(protectedFiles), before);
+  const rerun = spawnSync(process.execPath, ['framework/configuration/test-suite.cjs', '--failed', '--run=' + first.id], {
+    cwd: root, env: instance.env, encoding: 'utf8', timeout: 15000,
+  });
+  assert.equal(rerun.status, 1);
+  assert.match(rerun.stderr, /Unsupported ENV value/);
+  assert.doesNotMatch(rerun.stdout, /Independent run:/);
+
+  const internal = await preview(instance, 'internal', ['--run=' + first.id]);
+  assert.equal((await internal.get(runURL(first.id))).status, 200);
+  assert.equal((await internal.get(gateURL)).status, 404);
+  const { createHistoryPreview } = await instance.load('dashboard/history-preview.mjs');
+  const publicHistory = createHistoryPreview({ mode: 'public', prefix, context: { kind: 'independent', id: first.id } });
+  assert.equal(publicHistory.resolve(runURL(first.id)), null);
+
+  instance.build('local', ['--run=' + first.id]);
+  instance.build('local', ['--run=' + legacy.id]);
+  const dashboard = await (await server.get('data/execution-summary.json')).json();
+  assert.equal(dashboard.suite, 'critical');
+  assert.equal(dashboard.environment, 'sit');
+  assert.equal(dashboard.browser, 'chromium');
+  assert.equal(dashboard.applications.find(app => app.id === 'payments').name, '<b>Payments</b>');
+  assert.equal(dashboard.applications.some(app => app.id === 'ledger'), false);
+  assert.doesNotMatch(JSON.stringify(dashboard), /selectionFingerprint|applicationSnapshot/);
+  const oldDashboard = JSON.parse(readFileSync(join(legacy.folder, 'dashboard/local/data/execution-summary.json'), 'utf8'));
+  assert.equal(oldDashboard.applicationOwnership, 'unavailable');
+  assert.equal(oldDashboard.applications, undefined);
+
+  const dom = new Map();
+  const node = () => ({ children: [], dataset: {}, childrenOptions: [],
+    add(option) { this.childrenOptions.push(option); },
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children.length = 0; },
+    set innerHTML(_) { throw new Error('Dashboard content must use text nodes.'); },
+  });
+  let initializing = true;
+  runInNewContext(readFileSync(join(root, 'framework/dashboard/assets/dashboard.js'), 'utf8') +
+    '\nrender(independent); render(gateSummary);', {
+    independent: dashboard,
+    gateSummary: await (await server.get(gateURL + 'data/execution-summary.json')).json(),
+    document: { getElementById(id) {
+      if (id === 'theme') return null;
+      if (id === 'execution-status' && initializing) { initializing = false; return null; }
+      if (!dom.has(id)) dom.set(id, node());
+      return dom.get(id);
+    }, documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node },
+    Option: function (name, value) { this.textContent = name; this.value = value; },
+  });
+  assert.equal(dom.get('application-filter').childrenOptions.find(item => item.value === 'payments').textContent, '<b>Payments</b>');
+  assert.equal(dom.get('suite').textContent, 'Certification Gate');
+  assert.deepEqual(dom.get('gate-stages').children.map(panel => panel.children[0].textContent),
+    ['Critical · Passed', 'Functional · Blocked', 'End-to-end · Not executed', 'Complete · Not executed']);
+  assert.deepEqual(hashes(protectedFiles), before);
+
+  const checkout = fileURLToPath(new URL('../', import.meta.url));
+  const paths = readdirSync(checkout, { recursive: true, withFileTypes: true })
+    .filter(file => file.isFile() && !/\.test\.(mjs|cjs)$/.test(file.name))
+    .map(file => join(file.parentPath, file.name));
+  const relativePaths = paths.map(path => relative(checkout, path));
+  assert.deepEqual(hashes(relativePaths.map(path => join(root, 'framework', path))), hashes(paths));
 });
 
 test('Public builds and serves its existing overview without loading the history engine', async t => {

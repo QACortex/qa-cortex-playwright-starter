@@ -38,7 +38,9 @@ const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 
 const displayNumber = value => Number.isFinite(value) && value >= 0 ? number.format(value) : '—';
 const displayDuration = value => Number.isFinite(value) && value >= 0 ? `${displayNumber(value)} s` : '—';
 const label = value => Object.hasOwn(labels, value) ? labels[value] : '—';
-const environmentLabel = value => Object.hasOwn(labels, value) ? labels[value] : value || '—';
+const selectorLabel = value => Object.hasOwn(labels, value) ? labels[value] :
+  typeof value === 'string' && /^[a-z][a-z0-9_-]*$/.test(value)
+    ? value.split(/[-_]/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : '—';
 const text = (id, value) => { byId(id).textContent = value; };
 
 function displayDate(id, value, suffix = '') {
@@ -65,9 +67,9 @@ function render(summary) {
   }
   setStatus('execution-status', summary.status);
   text('report-mode', label(summary.mode));
-  text('environment', environmentLabel(summary.environment));
+  text('environment', selectorLabel(summary.environment));
   text('browser', label(summary.browser));
-  text('suite', label(summary.suite));
+  text('suite', selectorLabel(summary.suite));
   text('duration', displayDuration(summary.durationSeconds));
   if (/^[a-f0-9]{7}$/.test(summary.commit ?? '')) text('commit', summary.commit);
   displayDate('started-at', summary.startedAt);
@@ -97,7 +99,8 @@ function render(summary) {
   const applications = Array.isArray(summary.applications) ? summary.applications : [];
   const executionApplication = applications.find(item => item.id === summary.executionApplication);
   const select = byId('application-filter');
-  byId('application-controls').hidden = !applications.length;
+  byId('application-controls').hidden = !applications.length && summary.applicationOwnership !== 'unavailable';
+  if (summary.applicationOwnership === 'unavailable') select.disabled = true;
   for (const application of applications) select.add(new Option(application.name, application.id));
   select.onchange = () => {
     const application = applications.find(item => item.id === select.value);
@@ -105,7 +108,10 @@ function render(summary) {
       ? 'Statistics, browser results and individual runtime exports are filtered. Native reports and other evidence cover the full run.'
       : executionApplication
         ? `This run selected ${executionApplication.name}. Reports and downloads cover that execution.`
-        : 'Statistics and downloads cover the full run.');
+        : summary.applicationOwnership === 'unavailable'
+          ? 'Application ownership: Unavailable.' + (summary.executionApplication
+            ? ` Recorded selection: ${selectorLabel(summary.executionApplication)}.` : '')
+          : 'Statistics and downloads cover the full run.');
     renderApplicationView(summary, application);
   };
   select.onchange();
@@ -128,9 +134,9 @@ function renderApplicationView(summary, application) {
 function renderGate(gate, mode) {
   setStatus('execution-status', gate.status);
   text('report-mode', label(mode));
-  text('environment', environmentLabel(gate.environment));
+  text('environment', selectorLabel(gate.environment));
   text('suite-label', 'Execution strategy');
-  text('suite', gate.strategy === 'quick' ? 'Quick Gate' : 'Release Gate');
+  text('suite', selectorLabel(gate.strategy) + ' Gate');
   text('duration', displayDuration(gate.durationMs / 1000));
   displayDate('started-at', gate.startedAt);
   displayDate('updated-at', gate.endedAt, ' UTC');
@@ -143,23 +149,25 @@ function renderGate(gate, mode) {
   }
   byId('gate').hidden = false;
   if (gate.blockingStage) {
-    text('gate-blocker', `Blocked at ${label(gate.blockingStage)} (${gate.reason.replaceAll('-', ' ')}).`);
+    const reason = typeof gate.reason === 'string' ? gate.reason.replaceAll('-', ' ') : 'unavailable';
+    text('gate-blocker', `Blocked at ${selectorLabel(gate.blockingStage)} (${reason}).`);
     byId('gate-blocker').hidden = false;
   }
   for (const stage of gate.stages) {
-    if (!['smoke', 'sanity', 'regression', 'all'].includes(stage.suite)) continue;
+    if (typeof stage.suite !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(stage.suite)) continue;
+    const stagePath = ['assets', 'data', 'stages'].includes(stage.suite) ? 'stages/' + stage.suite : stage.suite;
     const panel = document.createElement('article');
     panel.className = 'panel report-card';
     const heading = document.createElement('h3');
-    heading.textContent = label(stage.suite) + ' · ' + label(stage.status);
+    heading.textContent = selectorLabel(stage.suite) + ' · ' + label(stage.status);
     const metrics = document.createElement('p');
     const duration = stage.durationMs === null ? '—' : displayDuration(stage.durationMs / 1000);
     metrics.textContent = `Planned ${displayNumber(stage.planned)} · Executed ${displayNumber(stage.executed)} · ${counts(stage)} · Retries ${displayNumber(stage.retries)} · ${duration}`;
     panel.append(heading, metrics);
     for (const [caption, value, expected] of [
-      ['Playwright HTML', stage.reports?.playwright, `./${stage.suite}/playwright/`],
-      ['Allure', stage.reports?.allure, `./${stage.suite}/allure/`],
-      ['Runtime data and evidence', stage.downloads, `./${stage.suite}/#runtime`],
+      ['Playwright HTML', stage.reports?.playwright, `./${stagePath}/playwright/`],
+      ['Allure', stage.reports?.allure, `./${stagePath}/allure/`],
+      ['Runtime data and evidence', stage.downloads, `./${stagePath}/#runtime`],
     ]) {
       if (value !== expected) continue;
       const link = document.createElement('a');
@@ -246,7 +254,7 @@ function renderDownloads(summary, application) {
       if (filters.some(key => byId('filter-' + key).value && byId('filter-' + key).value !== value(file, key))) continue;
       const row = tbody.insertRow();
       const when = new Date(file.executedAt);
-      for (const cell of [file.title, label(file.browser) + ' / ' + environmentLabel(file.environment),
+      for (const cell of [file.title, label(file.browser) + ' / ' + selectorLabel(file.environment),
         file.runId + ' · ' + (Number.isFinite(when.getTime()) ? date.format(when) + ' UTC' : '—') + ' · ' + value(file, 'attempt'),
         file.name + ' · ' + file.type + ' · ' + displayNumber(file.size) + ' bytes']) {
         row.insertCell().textContent = cell;

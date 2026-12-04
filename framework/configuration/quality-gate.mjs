@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
+import runSelection from './run-selection.cjs';
 import { emptyCounts, evaluateStage, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
@@ -47,6 +48,7 @@ const summary = {
   sequence,
   stages: sequence.map(suite => ({
     suite, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
+    selectionFingerprint: runSelection.fingerprintSelection(project.resolveSuite(suite)),
     uniqueCases: null, planned: null, executed: 0, attempts: 0, retries: 0, unexpectedSkipped: 0,
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
   })),

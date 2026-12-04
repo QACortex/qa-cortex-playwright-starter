@@ -368,10 +368,10 @@ function applicationBaseURL(id, env = process.env) {
   return application?.target ? profile.targets[application.target] : profile.baseURL;
 }
 
-function applicationForTestFile(file) {
+function applicationForTestFile(file, applications = settings.applications) {
   if (typeof file !== 'string' || !/^(?:[\w.-]+\/)*[\w.-]+$/.test(file) ||
       file.split('/').some(part => part === '.' || part === '..')) return undefined;
-  return Object.entries(settings.applications ?? {}).find(([, application]) =>
+  return Object.entries(applications ?? {}).find(([, application]) =>
     ('automation/tests/' + file).startsWith(application.testDir + '/'))?.[0];
 }
 
@@ -457,5 +457,6 @@ module.exports = {
   isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
   resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution, runPath,
   gatePath, gateStage, executionArtifactPath, loadLocalEnvironment, defaultSuite, resolveSuite, qualityGates, resolveGate,
+  isSuiteId, allowedEnvironmentName,
 };
 

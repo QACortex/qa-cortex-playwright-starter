@@ -60,6 +60,23 @@ function assertArtifactFile(path) {
 
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString() === value;
+const isRecordedApplication = value => typeof value === 'string' && /^[a-z][a-z0-9_-]*$/.test(value) && value !== 'all';
+const isSelectionFingerprint = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+function fingerprintSelection(suiteSettings, applicationId) {
+  const applications = Object.entries(project.settings.applications ?? {})
+    .filter(([id]) => !applicationId || id === applicationId)
+    .map(([id, { testDir, target }]) => [id, testDir, target ?? null])
+    .sort(([left], [right]) => left.localeCompare(right, 'en'));
+  return createHash('sha256').update(JSON.stringify([suiteSettings.grep?.source ?? null, applications])).digest('hex');
+}
+
+function validApplicationSnapshot(snapshot) {
+  return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) &&
+    Object.entries(snapshot).every(([id, entry]) => isRecordedApplication(id) &&
+      typeof entry?.name === 'string' && /^[^\r\n\t]{1,80}$/.test(entry.name) &&
+      typeof entry.testDir === 'string' && /^automation\/tests(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]*)+$/.test(entry.testDir));
+}
 
 function readRun(id, options) {
   const path = project.runPath(id, 'summary.json');
@@ -73,18 +90,17 @@ function readRun(id, options) {
   }
   const outcomes = { running: [null, 'passed', 'failed', 'timedout', 'interrupted'],
     completed: ['passed', 'failed', 'timedout'], aborted: ['failed'], interrupted: ['interrupted'] };
-  const selector = value => typeof value === 'string' && /^[a-z][a-z0-9_-]*$/.test(value);
   if (run?.runId !== id || run.schemaVersion !== 1 || !Object.hasOwn(outcomes, run.status) ||
-      !outcomes[run.status].includes(run.outcome) || !Object.hasOwn(project.settings.execution.suites, run.suite) ||
-      !selector(run.environment) || (run.application !== null && !selector(run.application)) ||
+      !outcomes[run.status].includes(run.outcome) || !project.isSuiteId(run.suite) ||
+      !project.allowedEnvironmentName(run.environment) || (run.application !== null && !isRecordedApplication(run.application)) ||
+      (run.applicationSnapshot !== undefined && !validApplicationSnapshot(run.applicationSnapshot)) ||
       (run.browsers !== null && (!Array.isArray(run.browsers) ||
         run.browsers.some(browser => !['chromium', 'firefox', 'webkit'].includes(browser)))) ||
       !isFrameworkVersion(run.frameworkVersion) || !isSchemaVersion(run.configurationSchemaVersion) || !timestamp(run.startedAt) ||
-      (run.status === 'running' ? run.completedAt !== null : !timestamp(run.completedAt)) ||
+      (run.status === 'running' ? run.completedAt !== null : !timestamp(run.completedAt) || run.completedAt < run.startedAt) ||
       !['independent', 'failed-test-rerun'].includes(run.executionType) ||
       (run.selectionScope !== undefined && !['suite', 'filtered', 'unknown'].includes(run.selectionScope)) ||
-      (run.selectionFingerprint !== undefined && (typeof run.selectionFingerprint !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(run.selectionFingerprint))) ||
+      (run.selectionFingerprint !== undefined && !isSelectionFingerprint(run.selectionFingerprint)) ||
       (run.repeatEach !== undefined && (!Number.isSafeInteger(run.repeatEach) || run.repeatEach < 1)) ||
       (run.sourceRunId !== undefined && (!isRunId(run.sourceRunId) || run.executionType !== 'failed-test-rerun'))) {
     throw new Error('Selected run has invalid or unsupported summary metadata.');
@@ -134,6 +150,7 @@ function selectHostedRun(id, env = process.env) {
   if (!isRunId(id)) throw new Error('An explicit hosted run ID is required.');
   const identity = hostedIdentity(env);
   const run = readRun(id);
+  project.resolveSuite(run.suite);
   if (Object.entries(identity).some(([key, value]) => run.hosted?.[key] !== value) ||
       typeof run.hosted?.demoApproved !== 'boolean' || run.executionType !== 'independent' ||
       run.suite !== env.SELECTED_SUITE || run.environment !== project.resolveEnvironment(env).name ||
@@ -199,4 +216,5 @@ function assertArtifactTree(root) {
 module.exports = {
   artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, readArtifactJson,
   readHostedReport, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
+  isRecordedApplication, isSelectionFingerprint, fingerprintSelection,
 };

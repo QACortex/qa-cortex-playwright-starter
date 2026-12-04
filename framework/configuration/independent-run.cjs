@@ -43,6 +43,8 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     ...(repeatEach !== undefined && { repeatEach }),
     ...(selectionScope !== undefined && { selectionScope }),
     ...(selectionFingerprint !== undefined && { selectionFingerprint }),
+    applicationSnapshot: Object.fromEntries(Object.entries(project.settings.applications ?? {})
+      .map(([id, { name, testDir }]) => [id, { name, testDir }])),
     ...(sourceRunId !== undefined && { sourceRunId }),
     ...(hosted && { hosted }),
   };

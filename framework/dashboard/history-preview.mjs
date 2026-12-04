@@ -2,9 +2,9 @@ import { resolve } from 'node:path';
 import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
-import { collectExecutionHistory, collectHistoryOptions } from '../reporting/execution-history.mjs';
+import { collectExecutionHistory, collectHistoryOptions, readGate } from '../reporting/execution-history.mjs';
 
-const { assertArtifactFile, readArtifactJson, readRun } = selection;
+const { assertArtifactFile, readRun, isRecordedApplication } = selection;
 const selector = /^[a-z][a-z0-9_-]{0,79}$/;
 const route = /^_executions\/(independent|gate)\/([^/]+)\/(.*)$/;
 const validId = (kind, id) => kind === 'independent' ? isRunId(id) : /^gate-[a-f0-9]{32}$/.test(id);
@@ -26,8 +26,9 @@ function query(search) {
   for (const key of ['suite', 'environment', 'application', 'strategy']) {
     if (!params.has(key)) continue;
     const value = params.get(key);
-    if (!selector.test(value) || (key === 'suite' && !Object.hasOwn(project.settings.execution.suites, value)) ||
-        (key === 'strategy' && !['quick', 'release'].includes(value))) return null;
+    if ((key === 'suite' || key === 'strategy') && !project.isSuiteId(value)) return null;
+    if (key === 'environment' && !project.allowedEnvironmentName(value)) return null;
+    if (key === 'application' && value !== 'all' && !isRecordedApplication(value)) return null;
     if ((key === 'strategy' && kind !== 'gate') || (['suite', 'application'].includes(key) && kind !== 'independent')) return null;
     filters[key] = key === 'application' && value === 'all' ? null : value;
   }
@@ -50,7 +51,7 @@ export function createHistoryPreview({ mode, prefix, context }) {
   let busy = false;
   const authorizedExecutions = context ? [context] : undefined;
   function allowed(kind, id) {
-    return mode === 'local' || (context?.kind === kind && context.id === id);
+    return mode === 'local' || (mode === 'internal' && context?.kind === kind && context.id === id);
   }
   return {
     resolve(relative) {
@@ -62,14 +63,13 @@ export function createHistoryPreview({ mode, prefix, context }) {
       if (kind === 'independent') {
         if (readRun(id, { maxBytes: 128 * 1024 }).status === 'running') return null;
       } else {
-        const gate = readArtifactJson(project.gatePath(id, 'summary.json'), { maxBytes: 128 * 1024 });
-        if (gate?.runId !== id || gate.schemaVersion !== 1 || !['passed', 'blocked', 'interrupted'].includes(gate.status)) return null;
+        readGate(id);
       }
       assertArtifactFile(resolve(root, 'index.html'));
       return { root, path };
     },
     async serve(request, response, search) {
-      if (mode === 'internal' && !context) {
+      if (mode !== 'local' && (mode !== 'internal' || !context)) {
         send(response, request.method, 403, { error: 'History requires an explicitly selected Internal execution.' });
         return;
       }

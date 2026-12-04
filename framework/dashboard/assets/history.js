@@ -14,13 +14,19 @@ const labels = {
   'test-population-changed': 'Test population changed', 'execution-settings-changed': 'Execution settings changed',
   'unavailable-results': 'Unavailable results separate these series',
 };
-const label = value => labels[value] ?? (typeof value === 'string' ? value[0]?.toUpperCase() + value.slice(1) : missing);
+const label = value => Object.hasOwn(labels, value) ? labels[value] :
+  typeof value === 'string' && value ? value[0].toUpperCase() + value.slice(1) : missing;
+const recordedLabel = value => {
+  const starter = { qa: 'QA', uat: 'UAT' };
+  return Object.hasOwn(starter, value) ? starter[value] :
+    typeof value === 'string' && value ? value.split(/[-_]/).map(label).join(' ') : missing;
+};
 const number = value => Number.isFinite(value) ? numberFormat.format(value) : missing;
 const percent = value => Number.isFinite(value) ? percentFormat.format(value) : missing;
 const duration = value => Number.isFinite(value) ? number(value / 1000) + ' s' : missing;
 const date = value => Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) + ' UTC' : missing;
 const browserSet = values => Array.isArray(values) && values.length ? values.join(' + ') : missing;
-const application = id => id === null ? 'All applications' : id ?? missing;
+const application = id => id === null ? 'All applications' : recordedLabel(id);
 const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
 let kind = 'independent';
 let request;
@@ -58,9 +64,9 @@ async function fetchHistory(params, signal) {
 
 function populate(options) {
   const definitions = {
-    suite: options.suites.map(value => [value, label(value)]),
-    strategy: options.strategies.map(value => [value, label(value)]),
-    environment: options.environments.map(value => [value, value]),
+    suite: options.suites.map(value => [value, recordedLabel(value)]),
+    strategy: options.strategies.map(value => [value, recordedLabel(value) + ' Gate']),
+    environment: options.environments.map(value => [value, recordedLabel(value)]),
     application: options.applications.map(value => [value ?? 'all', application(value)]),
     browsers: options.browsers.map(value => [value, browserSet(value.split(','))]),
   };
@@ -111,10 +117,10 @@ function table(records) {
       stages.append(html('summary', record.stages.length + ' stages'));
       const list = html('ol');
       for (const stage of record.stages) {
-        list.append(html('li', label(stage.suite) + ' · ' + label(stage.status) + ' · ' + countText(stage.counts)));
+        list.append(html('li', recordedLabel(stage.suite) + ' · ' + label(stage.status) + ' · ' + countText(stage.counts)));
       }
       stages.append(list);
-      cells.push(label(record.strategy), selection.environment, label(record.outcome), countText(record.counts),
+      cells.push(recordedLabel(record.strategy) + ' Gate', recordedLabel(selection.environment), label(record.outcome), countText(record.counts),
         duration(record.durationMs), stages);
     } else {
       const execution = [label(record.executionType), label(selection.scope)];
@@ -126,7 +132,7 @@ function table(records) {
         note.className = 'hint';
         app.append(note);
       }
-      cells.push(label(selection.suite), selection.environment, app,
+      cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), app,
         browserSet(selection.browsers), execution.join(' · '),
         label(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
         countText(record.counts), percent(record.passRate), duration(record.durationMs), record.frameworkVersion ?? missing);
@@ -292,8 +298,8 @@ function render(data) {
   const previous = seriesSelect.value;
   const choices = groups.flatMap(group => group.series.map((series, index) => {
     const row = indexes.get(series.runIds.at(-1));
-    const scope = row.kind === 'gate' ? label(row.strategy) + ' Gate · ' + row.selection.environment
-      : [label(row.selection.suite), row.selection.environment, application(row.selection.application),
+    const scope = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate · ' + recordedLabel(row.selection.environment)
+      : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment), application(row.selection.application),
         browserSet(row.selection.browsers)].join(' · ');
     return new Option(scope + ' · Group ' + group.id + ', series ' + (index + 1), series.id);
   }));

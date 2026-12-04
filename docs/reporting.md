@@ -127,6 +127,23 @@ Pointer lock waits are bounded to approximately five seconds. Report commands fa
 
 Direct Playwright, `npm run test:ui`, and `npm run test:debug` retain native behavior and legacy artifact paths. Native `--output` and reporter overrides are available on those paths. Managed runs use the framework's output paths and reporters and reject conflicting overrides. Direct and managed `--list` use the list reporter by default. Explicit native reporter overrides can write their own output. Stop direct native executions before cleaning legacy artifacts because they run outside the framework's lock.
 
+## Execution History
+
+Start the loopback preview and select **Execution History**. Set `$run` to a completed independent run ID or `$gate` to a Quality Gate run ID with a saved dashboard.
+
+```powershell
+$env:REPORT_MODE = 'local'
+node framework/dashboard/preview-dashboard.mjs "--run=$run"
+# Or preview a saved gate in a separate invocation
+node framework/dashboard/preview-dashboard.mjs "$gate"
+```
+
+Filters come from recorded executions available to the preview. Last 5, Last 10, Last 30 and All apply after filtering. Independent runs and gates are listed separately. Changes to the recorded test population, selection fingerprint or runner settings separate comparable series. Gate sequences are compared in their recorded order.
+
+Saved reports and same-mode dashboard links remain accessible after suites, environments, applications or gates are renamed or removed. Following a link opens the saved files. The preview does not regenerate them. When an older managed run has no recorded application mapping, the overview shows application ownership as **Unavailable**. A historical dashboard grants no rerun eligibility. Reruns still require the recorded selectors and compatible selection in current configuration.
+
+Local preview can navigate saved Local dashboards. Internal history requires an explicitly selected Internal execution and serves only that authorized context. Public dashboards and static previews do not serve historical data. Historical gate records remain available even when the current project defines no gates.
+
 ## Verified execution and failure artifacts
 
 The fresh QA run passed the shopping scenario in Chromium, Firefox, and WebKit. Playwright HTML and Allure showed all nine named stages and an invoice attachment for each browser. The generated JUnit and JSON reports each recorded three passing tests, and Allure HTML generation completed with Java 21.

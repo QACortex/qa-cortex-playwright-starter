@@ -1,6 +1,5 @@
 
 const { spawn } = require('node:child_process');
-const { createHash } = require('node:crypto');
 const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { constants } = require('node:os');
 const { dirname } = require('node:path');
@@ -8,13 +7,14 @@ const { parseArgs } = require('node:util');
 const project = require('./project.cjs');
 const { root, settings, resolveApplication } = project;
 const { allocateRun, finishRun } = require('./independent-run.cjs');
-const { artifact, hostedIdentity, lockArtifacts, readArtifactJson, runArguments, selectRun } = require('./run-selection.cjs');
+const { artifact, fingerprintSelection, hostedIdentity, lockArtifacts, readArtifactJson, runArguments, selectRun } = require('./run-selection.cjs');
 
 const [command, ...args] = process.argv.slice(2);
 const rerun = command === '--failed';
 const fresh = command === '--fresh';
 const selection = rerun ? runArguments(args, { allowPositionals: true }) : null;
 const source = selection ? selectRun(selection.id) : null;
+if (source) project.resolveEnvironment({ ENV: source.environment });
 const suite = source?.suite ?? (fresh || rerun || command === '--default' ? project.defaultSuite : command);
 const extra = selection?.remaining ?? args;
 
@@ -65,12 +65,7 @@ if (applicationOptions.length > 1 || (applicationOptions.length && !applicationO
   throw new Error('Specify one application as --app=<id>.');
 }
 const application = resolveApplication(source?.application ?? applicationOptions[0]?.value);
-const applicationScope = Object.entries(settings.applications ?? {})
-  .filter(([id]) => !application || id === application.id)
-  .map(([id, { testDir, target }]) => [id, testDir, target ?? null])
-  .sort(([left], [right]) => left.localeCompare(right, 'en'));
-const selectionFingerprint = createHash('sha256')
-  .update(JSON.stringify([suiteSettings.grep?.source ?? null, applicationScope])).digest('hex');
+const selectionFingerprint = fingerprintSelection(suiteSettings, application?.id);
 if (source && source.selectionFingerprint !== selectionFingerprint) {
   throw new Error('Cannot verify the source run’s suite and application selection. Run the source suite again to create compatible failure state.');
 }

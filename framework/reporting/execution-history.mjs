@@ -17,8 +17,6 @@ const emptyCounts = () => ({ passed: 0, failed: 0, flaky: 0, skipped: 0 });
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString() === value;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
-const selector = value => typeof value === 'string' && /^[a-z][a-z0-9_-]*$/.test(value);
-const validSuite = suite => typeof suite === 'string' && Object.hasOwn(project.settings.execution.suites, suite);
 const validCounts = counts => counts && countKeys.every(key => integer(counts[key]));
 const pickCounts = counts => Object.fromEntries(countKeys.map(key => [key, counts[key]]));
 const total = counts => countKeys.reduce((sum, key) => sum + counts[key], 0);
@@ -36,17 +34,19 @@ function runPath(kind, id, ...parts) {
   return kind === 'independent' ? project.runPath(id, ...parts) : project.gatePath(id, ...parts);
 }
 
-function readGate(id) {
+export function readGate(id) {
   const gate = readArtifactJson(project.gatePath(id, 'summary.json'), { maxBytes: summaryLimit });
   if (gate?.runId !== id || gate.schemaVersion !== 1 ||
-      !['quick', 'release'].includes(gate.strategy) || !['passed', 'blocked', 'interrupted'].includes(gate.status) ||
-      !selector(gate.environment) || !timestamp(gate.startedAt) || !timestamp(gate.endedAt) ||
+      !project.isSuiteId(gate.strategy) || !['passed', 'blocked', 'interrupted'].includes(gate.status) ||
+      !project.allowedEnvironmentName(gate.environment) || !timestamp(gate.startedAt) || !timestamp(gate.endedAt) ||
       gate.endedAt < gate.startedAt || !integer(gate.durationMs) ||
       typeof gate.policy?.failOnFlaky !== 'boolean' || typeof gate.policy?.failOnSkipped !== 'boolean' ||
-      !Array.isArray(gate.sequence) || !gate.sequence.length || !gate.sequence.every(validSuite) ||
+      !Array.isArray(gate.sequence) || !gate.sequence.length || !gate.sequence.every(project.isSuiteId) ||
       new Set(gate.sequence).size !== gate.sequence.length || !Array.isArray(gate.stages) ||
       !same(gate.sequence, gate.stages.map(stage => stage?.suite)) ||
-      gate.stages.some(stage => !['passed', 'blocked', 'interrupted', 'not-executed'].includes(stage.status))) {
+      gate.stages.some(stage => !['passed', 'blocked', 'interrupted', 'not-executed'].includes(stage.status) ||
+        (stage.selectionFingerprint !== undefined && !selection.isSelectionFingerprint(stage.selectionFingerprint))) ||
+      (gate.blockingStage != null && !gate.sequence.includes(gate.blockingStage))) {
     throw new Error('Invalid historical gate summary.');
   }
   return gate;
@@ -290,7 +290,7 @@ function groupKey(record) {
 
 function comparisons(details) {
   const groups = new Map();
-  for (const { record, population, runner, coverageVerified } of [...details].reverse()) {
+  for (const { record, population, runner, coverageVerified, selectionFingerprint } of [...details].reverse()) {
     const key = groupKey(record);
     record.comparison = { population: population ? 'known' : 'unknown', coverageVerified: Boolean(coverageVerified),
       groupId: null, seriesId: null,
@@ -311,7 +311,8 @@ function comparisons(details) {
       group.previous = { gap: true };
       continue;
     }
-    const policy = JSON.stringify([runner, record.selection.repeatEach, record.frameworkVersion, record.configurationSchemaVersion]);
+    const policy = JSON.stringify([runner, record.selection.repeatEach, record.frameworkVersion, record.configurationSchemaVersion,
+      selectionFingerprint]);
     const previous = group.previous;
     const breakBefore = previous?.gap ? 'unavailable-results' :
       previous && previous.population !== population ? 'test-population-changed' :
@@ -394,7 +395,8 @@ export function collectExecutionHistory({ mode, authorizedExecutions, filters = 
         ? [{ application: record.selection.application, counts: metrics.counts }] : null,
       runner: record.kind === 'independent' ? metrics.runner ?? null : null,
     });
-    details.push({ record, population: metrics.population, runner: metrics.runner, coverageVerified: metrics.coverageVerified });
+    details.push({ record, population: metrics.population, runner: metrics.runner, coverageVerified: metrics.coverageVerified,
+      selectionFingerprint: record.kind === 'gate' ? raw.stages.map(stage => stage.selectionFingerprint ?? null) : raw.selectionFingerprint ?? null });
   }
   const groups = comparisons(details);
   for (const { record } of details) if (record.comparison.seriesId) totals[record.kind].contributingExecutions++;
