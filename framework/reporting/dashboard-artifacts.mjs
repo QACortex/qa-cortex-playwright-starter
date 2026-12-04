@@ -1,6 +1,6 @@
 import project from '../configuration/project.cjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
-import { scanJson } from '../security/public-reports.mjs';
+import { scanJson } from '../security/public-content-validation.mjs';
 import { createRequire } from 'node:module';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -45,7 +45,7 @@ function safeTree(root, pattern) {
 
 const artifact = (path, name, type, bytes) => ({ path, name, type, size: bytes.length });
 
-export function collectPrivateReports(root, files, summary) {
+export function collectPrivateReports(root, files, summary, { runtimeDiagnostics = false } = {}) {
   if (!root || !directory(root)) return;
   const manifest = summary.artifacts;
   const folders = project.companionReports(root);
@@ -80,6 +80,13 @@ export function collectPrivateReports(root, files, summary) {
     files.set('artifacts/' + name, bytes);
     manifest.push(artifact('artifacts/' + name, basename(name), type, bytes));
   }
+  const diagnostics = join(root, 'runtime-diagnostics.json');
+  if (runtimeDiagnostics && regularFile(diagnostics)) {
+    const bytes = readFileSync(diagnostics);
+    const path = 'artifacts/runtime-diagnostics.json';
+    files.set(path, bytes);
+    manifest.push(artifact(path, 'runtime-diagnostics.json', 'Runtime diagnostics', bytes));
+  }
 }
 
 export const publicRuntimeRecord = record => publicationPolicy?.publicRuntimeRecord(record) ?? null;
@@ -94,7 +101,7 @@ function attemptKey(title, project, at, retry) {
   return JSON.stringify([title, project, Date.parse(at), retry]);
 }
 
-function collectAttempts(report) {
+function collectAttempts(report, applicationMappings) {
   const attempts = new Map();
   function visit(suites) {
     if (!Array.isArray(suites)) return;
@@ -105,7 +112,7 @@ function collectAttempts(report) {
           for (const result of Array.isArray(test.results) ? test.results : []) {
             if (result?.status === 'passed') {
               const key = attemptKey(spec.title, test.projectName, result.startTime, result.retry);
-              attempts.set(key, attempts.has(key) ? undefined : project.applicationForTestFile(spec.file));
+              attempts.set(key, attempts.has(key) ? undefined : project.applicationForTestFile(spec.file, applicationMappings));
             }
           }
         }
@@ -117,14 +124,14 @@ function collectAttempts(report) {
   return attempts;
 }
 
-export async function collectRuntimeData(root, report, mode, approved, files, summary) {
+export async function collectRuntimeData(root, report, mode, approved, files, summary, runId, applicationMappings) {
   const candidates = new Map();
-  const attempts = collectAttempts(report);
+  const attempts = collectAttempts(report, applicationMappings);
   const start = Date.parse(report?.stats?.startTime);
   const end = start + report?.stats?.duration;
   if (!directory(root) || !attempts.size || !Number.isFinite(end)) return;
   for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !runName.test(entry.name)) continue;
+    if (!entry.isDirectory() || !runName.test(entry.name) || (runId && entry.name !== runId)) continue;
     const run = join(root, entry.name);
     const records = [];
     let invalid = false;

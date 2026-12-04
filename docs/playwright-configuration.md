@@ -10,6 +10,23 @@ This reference covers the 22 configuration topics from the original Playwright 1
 
 Set `ENV` to a configured profile in the shell or `.env`. The framework defaults to QA when the selector is unset and rejects an explicit unknown selector. Each profile requires a primary `baseURL` for Playwright. Use optional `targets` for named URLs your tests resolve explicitly. The bundled Lab uses `targets.lab`. A single-application profile can be as simple as `qa: { baseURL: 'http://localhost:3000/' }`. See [test data management](test-data-management.md) for credential selection.
 
+### Configure execution suites
+
+Set `execution.defaultSuite` to a key in `execution.suites`. Every suite defines `browsers`, a positive integer `workers`, and exactly one of `tag` or `matchAll: true`. Suite IDs use lowercase letters, digits and hyphens, start with a letter, and have at most 40 characters. Tags are case-sensitive literals such as `@critical`. Use `matchAll: true` for a suite without a tag restriction.
+
+```ts
+// Fields within execution in config/project.config.ts
+defaultSuite: 'complete',
+suites: {
+  critical: { tag: '@critical', browsers: ['chromium'], workers: 1 },
+  complete: { matchAll: true, browsers: ['chromium', 'firefox'], workers: 2 },
+},
+```
+
+Run `npm run test:suite -- critical --list` to check selection. `npm test` and `npm run test:fresh` use the configured default. Starter aliases select their named suites and report which suites are available if one has been removed. Define ordered sequences of your suite IDs in [`qualityGates.gates`](quality-gates.md).
+
+Configuration schema 1 still accepts the original four-suite map without selector fields or a default suite. It preserves the original tag matching and implicit All. To customize that map, update the framework first, then specify a selector for every suite and set the default explicitly. Earlier framework versions reject the new fields. Doctor lists the configured suites. Update the bundled manual workflow inputs for your own configuration. Some dashboard labels still use starter names.
+
 ### Optional suite preflight
 
 For application-specific checks before named suites, set `suitePreflight: 'automation/preflight.cjs'` in the project config. Export a synchronous `validate(suite, env)` function. Return normally to proceed or throw to block the suite. The framework displays a fixed message for the suite, so the exception and its values stay private.
@@ -171,6 +188,8 @@ The shipped QA and UAT keys resolve to the same demo applications. Discovery che
 The Starter uses List, runtime export, HTML, JUnit, JSON, and Allure reporters. GitHub Actions adds its annotation reporter. Metadata contains the framework name and resolved environment. Git commit and diff capture are disabled. See the [reporting guide](reporting.md) for paths and dashboard modes.
 
 Native reporter examples include `['list', { printSteps: true }]` for detailed terminal output and `['blob', { outputDir: 'artifacts/reports/blob' }]` for merging shard results. Choose optional reporters in a separate native config. Replacing the Starter reporter list removes runtime export support unless that reporter is included.
+
+Managed npm suite executions use a new directory under `artifacts/runs/` and reserve reporter and output paths. Use direct Playwright for custom `--reporter` and `--output` values. Discovery with `--list` uses the list reporter by default and creates no managed history. See [run selection and reporting](reporting.md#select-an-isolated-run).
 
 ### Artifact Management
 

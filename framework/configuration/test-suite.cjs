@@ -1,15 +1,26 @@
 
 const { spawn } = require('node:child_process');
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { constants } = require('node:os');
+const { dirname } = require('node:path');
 const { parseArgs } = require('node:util');
-const { root, settings, resolveApplication } = require('./project.cjs');
+const project = require('./project.cjs');
+const { root, settings, resolveApplication } = project;
+const { allocateRun, finishRun } = require('./independent-run.cjs');
+const { artifact, fingerprintSelection, hostedIdentity, lockArtifacts, readArtifactJson, runArguments, selectRun } = require('./run-selection.cjs');
 
-const [suite, ...extra] = process.argv.slice(2);
+const [command, ...args] = process.argv.slice(2);
+const rerun = command === '--failed';
+const fresh = command === '--fresh';
+const selection = rerun ? runArguments(args, { allowPositionals: true }) : null;
+const source = selection ? selectRun(selection.id) : null;
+if (source) project.resolveEnvironment({ ENV: source.environment });
+const suite = source?.suite ?? (fresh || rerun || command === '--default' ? project.defaultSuite : command);
+const extra = selection?.remaining ?? args;
 
-const { suites } = settings.execution;
-if (!Object.hasOwn(suites, suite)) {
-  throw new Error('Choose a suite: ' + Object.keys(suites).join(', ') + '.');
-}
+const suiteSettings = project.resolveSuite(suite);
+if (!suiteSettings) throw new Error('Specify a suite with npm run test:suite -- <suite>.');
+const legacyUnfiltered = rerun && !source && !suiteSettings.grep;
 // Only inspect options that affect suite safety or that Playwright parses as numbers.
 // Forward the original arguments so Playwright handles selection, wildcards and help.
 const numericOptions = { workers: 1, 'repeat-each': 1, retries: 0, timeout: 0, 'global-timeout': 0, 'max-failures': 0 };
@@ -24,11 +35,40 @@ for (const [name, short] of Object.entries({ config: 'c', workers: 'j', grep: 'g
 }
 const { tokens } = parseArgs({ args: extra, options, tokens: true, strict: false, allowPositionals: true });
 const isList = tokens.some(token => token.kind === 'option' && token.name === 'list');
+const hasOption = (...names) => tokens.some(token => token.kind === 'option' && names.includes(token.name));
+// Only known non-selecting overrides can accompany a full-suite invocation.
+const selectionFilters = ['grep', 'grep-invert', 'shard', 'test-list', 'test-list-invert', 'only-changed', 'last-failed'];
+const suiteOptions = ['app', 'project', 'workers', 'retries', 'repeat-each', 'timeout', 'global-timeout',
+  'headed', 'trace', 'pass-with-no-tests', 'forbid-only', 'fail-on-flaky-tests', 'quiet'];
+function classifySelection() {
+  if (rerun || hasOption(...selectionFilters) || tokens.some(token => token.kind === 'option' &&
+      (token.name === 'x' || token.name === 'max-failures' && token.value !== '0'))) return 'filtered';
+  let variadicProjects = false;
+  let ambiguous = false;
+  for (const token of tokens) {
+    if (token.kind === 'positional') {
+      if (!variadicProjects) return 'filtered';
+      ambiguous = true;
+    } else {
+      // Playwright accepts more browser names after --project. The generic
+      // parser cannot distinguish those tokens from file filters.
+      variadicProjects = token.kind === 'option' && token.name === 'project';
+    }
+  }
+  if (ambiguous) return 'unknown';
+  if (tokens.some(token => token.kind === 'option' && !suiteOptions.includes(token.name) &&
+      !(token.name === 'max-failures' && token.value === '0'))) return 'unknown';
+  return 'suite';
+}
 const applicationOptions = tokens.filter(token => token.kind === 'option' && token.name === 'app');
 if (applicationOptions.length > 1 || (applicationOptions.length && !applicationOptions[0].value)) {
   throw new Error('Specify one application as --app=<id>.');
 }
-const application = resolveApplication(applicationOptions[0]?.value);
+const application = resolveApplication(source?.application ?? applicationOptions[0]?.value);
+const selectionFingerprint = fingerprintSelection(suiteSettings, application?.id);
+if (source && source.selectionFingerprint !== selectionFingerprint) {
+  throw new Error('Cannot verify the source run’s suite and application selection. Run the source suite again to create compatible failure state.');
+}
 if (application && tokens.some(token => token.kind === 'option' && token.name === 'pass-with-no-tests')) {
   throw new Error('Application selection requires matching tests. Remove --pass-with-no-tests.');
 }
@@ -64,24 +104,129 @@ for (const token of tokens) {
   }
 }
 
+const gate = project.gateStage();
+if (gate && (fresh || rerun)) throw new Error('Fresh runs and failed-test reruns are independent executions.');
+const isolated = !gate;
+const managed = isolated && !isList && !hasOption('help', 'h');
+const hosted = managed && process.env.QA_CORTEX_HOSTED_SUITE === '1'
+  ? { ...hostedIdentity(process.env), demoApproved: process.env.QA_CORTEX_HOSTED_DEMO_APPROVED === 'true' }
+  : undefined;
+const reporters = tokens.filter(token => token.kind === 'option' && token.name === 'reporter');
+if (managed && (reporters.length || hasOption('output', 'add-reporter', 'ui', 'ui-host', 'ui-port', 'debug', 'last-failed', 'last-failed-file'))) {
+  throw new Error('Isolated suite runs use framework artifact paths, reporters and non-interactive execution.');
+}
+if (rerun && (isList || hasOption('help', 'h', 'last-failed', 'last-failed-file', 'pass-with-no-tests'))) {
+  throw new Error('Use test:failed to execute recorded failures. Use a suite command for discovery.');
+}
+if (source && (source.status !== 'completed' || !source.browsers?.length ||
+    source.browsers.some(browser => !settings.execution.browsers.includes(browser)))) {
+  throw new Error('The source must be a completed run with compatible browser selection.');
+}
+if (source && (tokens.some(token => token.kind === 'positional') ||
+    hasOption('app', 'project', 'grep', 'grep-invert', 'repeat-each', 'shard', 'test-list', 'test-list-invert'))) {
+  throw new Error('A managed failed-test rerun uses the source run’s recorded test selection.');
+}
+let failureState;
+let repeatEach = Number(tokens.find(token => token.kind === 'option' && token.name === 'repeat-each')?.value ?? 1);
+if (rerun) {
+  const { paths } = project.defaults.reporting;
+  const release = lockArtifacts(source);
+  try {
+    const native = readArtifactJson(artifact(source, paths.testResults, '.last-run.json'));
+    if (!['passed', 'failed', 'timedout', 'interrupted'].includes(native?.status) ||
+        !Array.isArray(native.failedTests) || native.failedTests.some(id => typeof id !== 'string' || !/^[a-f0-9]{20}-[a-f0-9]{20}$/.test(id))) {
+      throw new Error('Incompatible Playwright failure state. Run the suite again to create compatible state.');
+    }
+    if (!native.failedTests.length) throw new Error('The selected execution contains no failed tests.');
+    failureState = native;
+    if (source) {
+      const report = source.repeatEach === undefined ? readArtifactJson(artifact(source, paths.json)) : null;
+      repeatEach = source.repeatEach ?? Math.max(1, ...(report.config?.projects ?? []).map(entry => entry.repeatEach ?? 1));
+      if (!Number.isSafeInteger(repeatEach) || repeatEach < 1) throw new Error('Incompatible repeat selection.');
+    }
+  } catch (error) {
+    release();
+    if (error instanceof SyntaxError) {
+      console.error('Playwright failure state or required report metadata is invalid. Run the suite again.');
+      process.exit(1);
+    }
+    if (error.code === 'ENOENT') {
+      throw new Error('Playwright failure state or required report metadata is missing or unreadable. Run the suite again.', { cause: error });
+    }
+    throw error;
+  }
+  release();
+}
+if (managed) project.loadLocalEnvironment();
+const run = managed ? allocateRun({
+  suite, application: application?.id ?? null, browsers: source?.browsers ?? (hasOption('project') ? null : suiteSettings.browsers),
+  sourceRunId: source?.runId, repeatEach, selectionScope: classifySelection(), selectionFingerprint, hosted, rerun,
+  env: source ? { ENV: source.environment } : process.env,
+}) : null;
+const failureFile = rerun && artifact(run, project.defaults.reporting.paths.testResults, '.last-run.json');
+if (rerun) {
+  project.assertArtifactPath(failureFile, false);
+  mkdirSync(dirname(failureFile), { recursive: true });
+  writeFileSync(failureFile, JSON.stringify(failureState), { flag: 'wx' });
+}
+const managedEnvironment = isolated ? {
+  PLAYWRIGHT_JSON_OUTPUT_FILE: '', PLAYWRIGHT_JSON_OUTPUT_DIR: '', PLAYWRIGHT_JSON_OUTPUT_NAME: '',
+  PLAYWRIGHT_JUNIT_OUTPUT_FILE: '', PLAYWRIGHT_JUNIT_OUTPUT_DIR: '', PLAYWRIGHT_JUNIT_OUTPUT_NAME: '',
+  PLAYWRIGHT_HTML_OUTPUT_DIR: '', PLAYWRIGHT_HTML_REPORT: '', PLAYWRIGHT_HTML_ATTACHMENTS_BASE_URL: '',
+  PLAYWRIGHT_HTML_OPEN: 'never', PLAYWRIGHT_LAST_RUN_OUTPUT_FILE: '',
+  PWDEBUG: '', PWTEST_WATCH: '',
+} : {};
+if (run) console.log(`Independent run: ${run.runId}`);
+if (hosted && process.env.GITHUB_OUTPUT) {
+  appendFileSync(process.env.GITHUB_OUTPUT, `managed_run_id=${run.runId}\n`);
+}
+
 const child = spawn(process.execPath, [
   require.resolve('@playwright/test/cli'),
   'test',
+  ...(rerun ? ['--last-failed', '--last-failed-file', failureFile] : []),
+  ...(source ? [...source.browsers.map(browser => '--project=' + browser),
+    '--repeat-each=' + repeatEach] : []),
+  ...(legacyUnfiltered && !hasOption('project')
+    ? suiteSettings.browsers.map(browser => '--project=' + browser) : []),
+  ...(legacyUnfiltered && !hasOption('workers') ? ['--workers=' + suiteSettings.workers] : []),
+  ...(isolated && isList && !reporters.length ? ['--reporter=list'] : []),
   ...forwarded,
 ], {
   cwd: root,
   env: {
     ...process.env,
-    QA_TEST_SUITE: suite,
+    ...managedEnvironment,
+    ...(source && { ENV: source.environment }),
+    ...(hosted && { GITHUB_OUTPUT: '', QA_CORTEX_HOSTED_SUITE: '1', QA_CORTEX_HOSTED_DEMO_APPROVED: '' }),
+    ...(run && { QA_CI_RUNTIME_DIAGNOSTICS: '1' }),
+    QA_CORTEX_RUN_ID: run?.runId ?? '',
+    QA_TEST_SUITE: legacyUnfiltered ? '' : suite,
     QA_TEST_APPLICATION: application?.id ?? '',
   },
   stdio: 'inherit',
 });
 
-const handlers = new Map(['SIGINT', 'SIGTERM'].map(signal => [signal, () => child.kill(signal)]));
+let requestedSignal;
+const handlers = new Map(['SIGINT', 'SIGTERM'].map(signal => [signal, () => {
+  requestedSignal = signal;
+  child.kill(signal);
+}]));
 for (const [signal, handler] of handlers) process.on(signal, handler);
 child.once('error', error => console.error('Could not start Playwright:', error.message));
-child.once('close', (code, signal) => {
+child.once('close', async (code, signal) => {
   for (const [name, handler] of handlers) process.off(name, handler);
   process.exitCode = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1);
+  if (run) {
+    try {
+      const summary = await finishRun(run.runId, { code, signal: signal ?? requestedSignal });
+      if (source && summary.status === 'aborted') {
+        console.error('Rerun did not execute recorded tests. If test identities changed, run the source suite again.');
+      }
+    } catch (error) {
+      console.error(error.message.startsWith('Latest-run pointer is locked') ? error.message :
+        'Could not finalize independent run metadata. Check the run directory.');
+      if (process.exitCode === 0) process.exitCode = 1;
+    }
+  }
 });

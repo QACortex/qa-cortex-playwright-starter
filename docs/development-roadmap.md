@@ -40,13 +40,43 @@ Improvement backlog totals after Stage 4 implementation are **25 completed, 1 de
 
 Stage 4 integration passed ESLint, TypeScript and **121 framework validation tests**. The QA runs passed **27/27** in a fresh cross-browser run and **29/29** in the Release Gate, with zero failures, flaky results or skips. Local and Internal stage dashboards exposed the native reports and eligible downloads. The local Public build check withheld private content when publication approval was absent.
 
+## Stage 5 reporting and analytics
+
+The consolidated backlog contains **45 improvements**. **31 are completed**, **2 are deferred**, and **12 are pending**, for **68.9% completion**.
+
+Stage 5 functional implementation is complete. Final integration testing, PR validation, merge, and hosted verification remain pending.
+
+| Improvement | Status | Outcome |
+| --- | --- | --- |
+| IMP-10 – Reporting configuration and run isolation | Completed | Managed executions isolate artifacts by default. Local and hosted reporting select the intended execution, and Public reporting verifies the hosted workflow run and attempt. |
+| IMP-09 – Runtime export simplification | Completed | Verified the existing two-argument staging call and clarified optional case IDs, finalization, run paths and Public approval in the [runtime export guide](runtime-data-export.md). |
+| IMP-11 – Public reporting security modularisation | Completed | Extracted shared Public content validation into [`public-content-validation.mjs`](../framework/security/public-content-validation.mjs). Publication rules, eligibility and artifact contracts remain unchanged. |
+| NEW-16 – Failure categorisation | Deferred | Failure categorisation remains deferred as agreed. |
+| IMP-17 – Generic Execution Configuration | Completed | Consumers define their own suites, default suite and Quality Gates. Doctor discovers configured suites, and setup recommends `npm test -- --list` to discover the configured default. Dashboards and history use recorded selectors so saved executions remain readable after configuration changes. |
+| NEW-14 – Historical Execution Analytics | Completed | The analytics engine powers a separate Execution History tab with comparable execution trends and run-specific report navigation. |
+| NEW-15 – Flaky Test Analytics | Completed | The [Flaky Tests view](reporting.md#flaky-tests) shows retry-confirmed counts and comparable trends from native Playwright outcomes, with browser breakdowns, ranked logical tests, and links to earlier executions. |
+
+IMP-10 validation passed **129 framework tests** and **58 QA application test instances**. The independent Smoke, Sanity and Regression runs accounted for 29 passing instances, and the Release Gate accounted for another 29. SHA-256 comparison confirmed that all **85 independent-run artifact files** were preserved through the Release Gate.
+
+Manual dashboard verification passed for Local, Internal and Quality Gate views, including run selection, application and browser filters, native reports, and runtime JSON, PDF and ZIP downloads. Live GitHub Actions and GitHub Pages validation for the isolated reporting workflow remains pending Stage 5 integration.
+
+IMP-11 validation passed **130 framework tests** and **35 targeted security and reporting tests**. The before-and-after comparison matched **38 Public bundle entries** after excluding ZIP container timestamps. Live hosted validation remains pending Stage 5 integration.
+
+IMP-17 acceptance included Chromium and Firefox execution in the independent Banking Automation consumer, custom Quality Gates, failed-test replay, and manual dashboard verification. The corrected validation fixtures use their own synthetic settings. The starter passed **150/150** tests, and the consumer passed **141/141** under both its original custom configuration and its renamed configuration without Quality Gates. SHA-256 checks matched **71/71 framework files** and confirmed **700/700 retained historical artifact files** were unchanged.
+
+NEW-14 provides separate Independent Run and Quality Gate history, with dynamic suite, environment, application, and browser filters for independent runs. Last 5, Last 10, Last 30, and All ranges apply after filtering. Comparable runs are grouped into trend series for pass rate and wall-clock duration. Failed-test reruns are classified separately, and earlier dashboards remain accessible after configuration changes, with links to each run's Playwright HTML and Allure reports. History is available in Local previews and explicitly authorized Internal previews. Public reports exclude history. See the [Execution History guide](reporting.md#execution-history).
+
+Three comparable Smoke executions passed. The latest and average pass rates were both **100%**, and the average wall-clock duration was **11.097 seconds**. Framework validation passed **150/150**, and targeted analytics and security validation passed **23/23**. SHA-256 checks confirmed **2,794/2,794 existing execution and gate artifact files** were unchanged. All **six native report links** were verified, and final manual dashboard verification passed.
+
+NEW-15 passed all **13 manual dashboard acceptance checks**. Three controlled Chromium and Firefox executions in an independent consumer confirmed **2 unique flaky tests**, **12 flaky occurrences across 24 eligible instances**, and a **50% flaky rate**. The starter passed **160/160** framework tests, the consumer passed **151/151**, and all **six native report links** were verified. Independent runs and Quality Gates remain separate, with shared history filters and explicit coverage for missing or partial evidence. The deterministic Public Allure validation fixture was corrected. The [production limitation](reporting.md#public-allure-identifier-limitation) remains open, with trusted generation and provenance verification deferred for separate design and approval.
+
 ## Optional reference configurations
 
 The [configuration reference](playwright-configuration.md) explains optional Playwright examples for mobile emulation, stored authentication, setup and teardown dependencies, local web servers, visual snapshots, and advanced runner settings.
 
 ## Future work
 
-The [public dashboard and Pages workflow](github-pages.md) are implemented locally, with hosted deployment validation pending. Interactive Playwright and Allure exports for approved demo runs have passed local validation. Automatic triggers remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations.
+Automatic triggers remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations. See the [Pages workflow guide](github-pages.md).
 
 Regression and All cover TC-01 through TC-09 across Chromium, Firefox, and WebKit. TC-09 validates the shipment lifecycle using sequential Playwright locator assertions. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.
 

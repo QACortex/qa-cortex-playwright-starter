@@ -67,11 +67,12 @@ const settings = {
     fullyParallel: true,
     browsers,
     workers: fullSuite.workers,
+    defaultSuite: 'all',
     suites: {
-      smoke: quickSuite,
-      sanity: quickSuite,
-      regression: fullSuite,
-      all: fullSuite,
+      smoke: { ...quickSuite, tag: '@smoke' },
+      sanity: { ...quickSuite, tag: '@sanity' },
+      regression: { ...fullSuite, tag: '@regression' },
+      all: { ...fullSuite, matchAll: true },
     },
     // Timeouts are in milliseconds.
     timeout: 30_000,
@@ -93,8 +94,10 @@ const settings = {
     trace: 'retain-on-failure',
   },
   qualityGates: {
-    quick: ['smoke', 'sanity'],
-    release: ['smoke', 'sanity', 'regression'],
+    gates: {
+      quick: ['smoke', 'sanity'],
+      release: ['smoke', 'sanity', 'regression'],
+    },
     failOnFlaky: true,
     failOnSkipped: true,
   },

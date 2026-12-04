@@ -30,11 +30,16 @@ npx --no-install playwright test --list --reporter=list
 | Environment | `qa` or `uat` | `qa` |
 | Execution strategy | Independent (`independent`), Quick Gate (`quick`), Release Gate (`release`) | `independent` |
 | Test suite | `smoke`, `sanity`, `regression`, `all` | `all` |
+| Application | Text input. Enter `all` or a configured ID such as `shop` or `lab` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 
 Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. For eligible QA runs on main with the approved public demo sign-in, the workflow generates the synthetic registration credentials in the test step. Other runs use the configured registration secrets. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
 
 The suite picker applies to Independent. A gate uses the configured stage sequence, installs the union of its browser projects, and calls the same runner as the local npm command. Stage policy controls the job result. After a blocked stage, the job can still upload a validated QA Pages bundle or an opt-in private diagnostic bundle. UAT cannot publish to Pages. See the [quality gate guide](quality-gates.md).
+
+### Consumer workflow inputs
+
+Edit the manual workflow's static environment, suite and strategy choices to match `environments`, `execution.suites` and `qualityGates.gates` in your project configuration. Update the application input's description and default for your configured `applications`. Keep `independent` as the strategy value for a single suite and `all` as the application selector for all applications. For gate strategies, list only configured gate IDs distinct from the `independent` workflow selector, and select all applications. If you do not configure gates, keep only the independent strategy. Update the test step's secret mappings for your own preflight contract. The configuration loader validates all selections and retains non-production restrictions. PR discovery requires no suite, application or secret inputs. Pages publication still requires separate explicit authorization.
 
 ### Workflow secrets
 
@@ -50,6 +55,8 @@ The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci
 
 Playwright's exit status determines whether the test step fails. On failure, report generation still runs where inputs exist. Raw artifact upload is available only when a private repository explicitly enables private diagnostics. A setup failure can leave all report paths empty. The summary distinguishes the job result from the test step outcome, uses Playwright JSON statistics when valid, and reports unavailable counts without substituting zero. If JSON duration is unavailable, it uses the test step duration when recorded. Outside private diagnostics, the test step suppresses raw terminal output and detailed annotations. It reports failure with a fixed message. The summary shows aggregate counts and allowlisted per-attempt details for TC-01 through TC-09, including browser, retry number, status, duration, failure category, and runtime persistence status. A passing test can still fail the job if runtime persistence fails. Categories describe observable symptoms and narrow the next investigation.
 
+An independent run writes to `artifacts/runs/<run-id>/` and emits its ID before Playwright starts. Report generation, diagnostics and uploads use that explicit ID and verify the GitHub run, attempt, repository, ref and commit. Hosted commands never select through `latest.json`. The Pages step takes only the validated Public dashboard from the selected run. Missing, interrupted or mismatched execution data leaves the existing deployment in place.
+
 ## Download and open reports
 
 For a private run with diagnostics enabled, download the relevant ZIP under **Artifacts** or use the summary links. Public runs expose aggregate results and, for eligible demo executions, the validated interactive reports on Pages. The report artifact names end in the workflow attempt number. GitHub retains these uploads for 14 days. To preview a downloaded internal dashboard, extract its contents into `artifacts/dashboard/internal/`, set `REPORT_MODE=internal`, and start the Node preview. GitHub allows signed-in users with repository read access to download workflow artifacts. This repository is public, so the internal artifact and raw diagnostics stay disabled here. [GitHub artifact access documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
@@ -59,7 +66,7 @@ For a private run with diagnostics enabled, download the relevant ZIP under **Ar
 | `playwright-html` | Playwright HTML report with test steps and attachments |
 | `allure-html` | Generated Allure report |
 | `allure-raw-results` | Raw Allure results and attachment files for regeneration |
-| `junit-and-json` | Playwright JUnit XML and JSON results |
+| `junit-and-json` | Playwright JUnit XML and JSON results and runtime persistence diagnostics |
 | `internal-dashboard` | Dashboard, available native reports, permitted execution artifacts and matching runtime downloads |
 | `playwright-test-artifacts` | Per-test invoices and retained failure screenshots, videos, and traces |
 

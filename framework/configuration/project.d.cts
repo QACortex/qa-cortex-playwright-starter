@@ -1,11 +1,13 @@
 import type { FrameworkDefaults } from './defaults';
-import type { EnvironmentTargets, ProjectConfig } from './project.types';
+import type { EnvironmentTargets, ProjectConfig, Suite } from './project.types';
 
 export const settings: ProjectConfig;
 export const frameworkVersion: { name: string; version: string; configurationSchemaVersion: number; repository: string };
 export const configurationSchemaVersion: number;
 export const defaults: FrameworkDefaults;
 export const root: string;
+export const defaultSuite: string;
+export function resolveSuite(id?: string): (Suite & { grep?: RegExp }) | undefined;
 export function artifactPath(...parts: string[]): string;
 export function assertArtifactPath(path: string): void;
 export function executionArtifactPath(...parts: string[]): string;

@@ -1,6 +1,7 @@
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import project from '../configuration/project.cjs';
 import { appendFileSync, readFileSync } from 'node:fs';
+import selection from '../configuration/run-selection.cjs';
 import { stripVTControlCharacters } from 'node:util';
 
 const projects = new Set(project.settings.execution.browsers);
@@ -84,9 +85,26 @@ function readJson(path) {
   }
 }
 
+export function readHostedDiagnostics(run) {
+  try {
+    return selection.readHostedReport(run, 'runtimeDiagnostics');
+  } catch {
+    return undefined;
+  }
+}
+
 if (import.meta.main) {
   const { paths } = project.defaults.reporting;
-  const report = readJson(project.artifactPath(paths.json));
-  const runtime = readJson(project.artifactPath(paths.runtimeDiagnostics));
+  let report, runtime;
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    try {
+      const run = selection.selectHostedRun(process.env.HOSTED_RUN_ID);
+      report = selection.readHostedReport(run);
+      runtime = readHostedDiagnostics(run);
+    } catch { /* Hosted diagnostics never fall back to another execution. */ }
+  } else {
+    report = readJson(project.artifactPath(paths.json));
+    runtime = readJson(project.artifactPath(paths.runtimeDiagnostics));
+  }
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, renderAttemptDiagnostics(report, runtime));
 }

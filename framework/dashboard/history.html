@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{NAME}} · Execution History</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <link rel="stylesheet" href="./assets/history.css">
+  <script src="./assets/history.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to history</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="{{HOME}}"><span class="brand-mark" aria-hidden="true">{{MARK}}</span> {{BRAND}}</a>
+      <button type="button" id="history-theme" class="theme" aria-pressed="false">Light mode</button>
+    </div>
+  </header>
+  <main class="shell" id="main">
+    <nav class="history-tabs" aria-label="Execution views">
+      <a href="./index.html">Execution Overview</a>
+      <a aria-current="page" href="./history.html">Execution History</a>
+    </nav>
+    <section class="history-heading" aria-labelledby="history-title">
+      <h1 id="history-title">Execution History</h1>
+      <div class="history-tabs" role="group" aria-label="History views">
+        <button type="button" id="history-trends-view" aria-controls="history-trends-panel" aria-pressed="true">Execution Trends</button>
+        <button type="button" id="history-flaky-view" aria-controls="history-flaky-panel" aria-pressed="false">Flaky Tests</button>
+      </div>
+      <div class="history-tabs" role="group" aria-label="History type">
+        <button type="button" id="history-independent" aria-pressed="true">Independent Runs</button>
+        <button type="button" id="history-gate" aria-pressed="false">Quality Gates</button>
+      </div>
+      <p id="history-message" class="hint" role="status">History requires the Local or explicitly selected Internal loopback preview.</p>
+    </section>
+    <div id="history-content" hidden>
+      <form class="panel history-filters" id="history-filters" aria-label="Filter history">
+        <div id="history-suite-field"><label for="history-suite">Suite</label><select id="history-suite" name="suite"><option value="">Any suite</option></select></div>
+        <div id="history-strategy-field" hidden><label for="history-strategy">Strategy</label><select id="history-strategy" name="strategy"><option value="">Any strategy</option></select></div>
+        <div><label for="history-environment">Environment</label><select id="history-environment" name="environment"><option value="">Any environment</option></select></div>
+        <div id="history-application-field"><label for="history-application">Application selection</label><select id="history-application" name="application"><option value="">Any selection</option></select></div>
+        <div id="history-browsers-field"><label for="history-browsers">Browser selection</label><select id="history-browsers" name="browsers"><option value="">Any selection</option></select></div>
+        <div><label for="history-limit">Range</label><select id="history-limit" name="limit">
+          <option value="5">Last 5</option><option value="10" selected>Last 10</option>
+          <option value="30">Last 30</option><option value="all">All executions</option>
+        </select></div>
+      </form>
+      <div id="history-trends-panel">
+      <section class="section" aria-labelledby="history-metrics-title">
+        <div class="heading-row history-series">
+          <h2 id="history-metrics-title">Historical results</h2>
+          <div><label for="history-series">Comparison series</label><select id="history-series"><option value="">Unavailable</option></select></div>
+        </div>
+        <p class="hint" id="history-series-note"></p>
+        <dl class="stat-grid history-stats" id="history-stats"></dl>
+      </section>
+      <section class="section history-chart-grid" aria-label="Historical charts">
+        <figure class="panel history-chart"><h2>Execution results</h2><div id="history-outcomes"></div>
+          <figcaption class="hint">Each column represents one execution. Exact counts and missing results are listed in the table.</figcaption>
+        </figure>
+        <figure class="panel history-chart"><h2>Pass rate trend</h2><div id="history-pass-rate"></div></figure>
+        <figure class="panel history-chart"><h2>Wall-clock duration trend</h2><div id="history-duration"></div></figure>
+      </section>
+      <section class="section" aria-labelledby="history-table-title">
+        <h2 id="history-table-title">Executions</h2>
+        <div class="panel export-table history-table" tabindex="0" role="region" aria-label="Historical execution results">
+          <table><thead id="history-head"></thead><tbody id="history-rows"></tbody></table>
+        </div>
+      </section>
+      </div>
+      <div id="history-flaky-panel" hidden>
+        <section class="section" aria-labelledby="history-flaky-title">
+          <h2 id="history-flaky-title">Flaky test results</h2>
+          <p class="hint" id="history-flaky-coverage"></p>
+          <p class="hint">Flaky rate is flaky instances divided by passed, failed, and flaky instances. Retries do not increase the denominator.</p>
+          <dl class="stat-grid history-stats" id="history-flaky-stats"></dl>
+        </section>
+        <section class="section" aria-labelledby="history-flaky-trends">
+          <div class="heading-row history-series">
+            <h2 id="history-flaky-trends">Flaky execution trends</h2>
+            <div><label for="history-flaky-group">Comparison group</label><select id="history-flaky-group"></select></div>
+          </div>
+          <div class="history-chart-grid history-flaky-charts">
+            <figure class="panel history-chart"><h3>Flaky rate</h3><div id="history-flaky-rate"></div></figure>
+            <figure class="panel history-chart"><h3>Flaky occurrences</h3><div id="history-flaky-occurrences"></div></figure>
+          </div>
+        </section>
+        <section class="section" aria-labelledby="history-flaky-browser-title">
+          <h2 id="history-flaky-browser-title">Browser breakdown</h2>
+          <div class="panel export-table history-table" tabindex="0" role="region" aria-label="Flaky outcomes by browser">
+            <table><thead><tr><th scope="col">Browser</th><th scope="col">Flaky occurrences</th><th scope="col">Eligible instances</th><th scope="col">Flaky rate</th></tr></thead><tbody id="history-flaky-browsers"></tbody></table>
+          </div>
+        </section>
+        <section class="section" aria-labelledby="history-flaky-ranking-title">
+          <h2 id="history-flaky-ranking-title">Most frequently flaky tests</h2>
+          <div class="panel export-table history-table" tabindex="0" role="region" aria-label="Ranked flaky tests">
+            <table><thead><tr><th scope="col">Test and file</th><th scope="col">Application</th><th scope="col">Browsers</th><th scope="col">Flaky occurrences</th><th scope="col">Last confirmed occurrence</th><th scope="col">Executions</th></tr></thead><tbody id="history-flaky-ranking"></tbody></table>
+          </div>
+        </section>
+        <section class="section" aria-labelledby="history-flaky-executions-title">
+          <h2 id="history-flaky-executions-title">Execution coverage</h2>
+          <div class="panel export-table history-table" tabindex="0" role="region" aria-label="Flaky execution coverage">
+            <table><thead><tr><th scope="col">Execution</th><th scope="col">Coverage</th><th scope="col">Flaky occurrences</th><th scope="col">Eligible instances</th><th scope="col">Dashboard</th></tr></thead><tbody id="history-flaky-executions"></tbody></table>
+          </div>
+        </section>
+        <section class="section" id="history-flaky-reruns" aria-labelledby="history-flaky-reruns-title" hidden>
+          <h2 id="history-flaky-reruns-title">Failed-test reruns</h2>
+          <p class="hint">Reruns have separate totals and do not contribute to comparison trends.</p>
+          <p id="history-flaky-rerun-summary"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

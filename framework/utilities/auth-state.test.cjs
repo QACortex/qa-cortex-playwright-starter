@@ -4,7 +4,7 @@ const { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, statSync, sy
 const { join } = require('node:path');
 const { createRequire } = require('node:module');
 const { randomUUID } = require('node:crypto');
-const { test } = require('node:test');
+const { afterEach, beforeEach, test } = require('node:test');
 const { compileFunction } = require('node:vm');
 const ts = require('typescript');
 
@@ -18,6 +18,16 @@ const state = {
     httpOnly: true, secure: true, sameSite: 'Lax' }],
   origins: [],
 };
+
+let originalEnvironment;
+beforeEach(() => {
+  originalEnvironment = process.env.ENV;
+  process.env.ENV = 'qa';
+});
+afterEach(() => {
+  if (originalEnvironment === undefined) delete process.env.ENV;
+  else process.env.ENV = originalEnvironment;
+});
 
 async function fixture(authentication) {
   const { syntheticProject } = await import('../security/validation-fixture.mjs');
@@ -52,7 +62,7 @@ test('the configuration loader rejects invalid authentication settings without e
   }
 });
 
-test('concurrent requests share one login and isolate scopes and cleanup', async t => {
+test('concurrent requests share one login and isolate scopes and cleanup', async () => {
   const app = await fixture(enable);
   const auth = callbacks();
   const all = await Promise.all(Array.from({ length: 5 }, () => app.getAuthState(app.scope, auth)));
@@ -61,11 +71,6 @@ test('concurrent requests share one login and isolate scopes and cleanup', async
   const alternateRun = { ...app.scope, runId: randomUUID() };
   for (const change of [{ application: 'other-records' }, { account: 'secondary' }, { browserProject: 'firefox' },
     { parallelIndex: 1 }, alternateRun]) await app.getAuthState({ ...app.scope, ...change }, auth);
-  const saved = process.env.ENV;
-  t.after(() => {
-    if (saved === undefined) delete process.env.ENV;
-    else process.env.ENV = saved;
-  });
   process.env.ENV = 'uat';
   await app.getAuthState(app.scope, auth);
   assert.equal(auth.logins, 7);

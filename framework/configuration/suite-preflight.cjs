@@ -2,8 +2,6 @@ const project = require('./project.cjs');
 const { credentialPrefix } = require('./credentials.cjs');
 const { types } = require('node:util');
 
-const suites = ['smoke', 'sanity', 'regression', 'all'];
-
 function applyCredentialInputs(env, inputs) {
   if (!inputs || ![Object.prototype, null].includes(Object.getPrototypeOf(inputs))) {
     throw new Error('Invalid application credential inputs.');
@@ -30,7 +28,7 @@ function loadSuitePreflight() {
     }
     return {
       validate(suite, env = process.env, application) {
-        if (!suites.includes(suite)) return;
+        if (!project.resolveSuite(suite)) return;
         try {
           const result = integration.validate(suite, { ...env }, application);
           if (result !== undefined) {

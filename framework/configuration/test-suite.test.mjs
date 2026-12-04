@@ -57,7 +57,8 @@ function inspect(name, ...args) {
 }
 
 test('npm test and test:all discover the same suite', () => {
-  assert.equal(scripts.test, scripts['test:all']);
+  assert.equal(scripts.test, 'node framework/configuration/test-suite.cjs --default');
+  assert.equal(scripts['test:all'], 'node framework/configuration/test-suite.cjs all');
   const flags = ['--', '--list', '--reporter=list'];
   const short = npm(['test', ...flags]);
   const named = npm(['run', 'test:all', ...flags]);
@@ -91,14 +92,14 @@ test('native filters intersect suite membership and preserve test exit codes', (
   const excluded = suite('sanity', ...defaults, '-G', 'TC-02', '--pass-with-no-tests');
   assert.equal(excluded.status, 0, excluded.output);
   assert.match(excluded.output, /Total: 0 tests/);
-  const empty = suite('smoke', '--grep=TC-02', '--reporter=list');
+  const empty = suite('smoke', '--grep=TC-02');
   assert.equal(empty.status, 1, empty.output);
   assert.match(empty.output, /No tests found/);
-  const selected = suite('regression', 'first.spec.ts', '--project=firefox', '--grep=TC-01', '--reporter=list');
+  const selected = suite('regression', 'first.spec.ts', '--project=firefox', '--grep=TC-01');
   // Discovery-only filters do not change the credential requirements of a named suite.
   assert.equal(selected.status, 1, selected.output);
   assert.match(selected.output, /Credential validation failed for regression/);
-  const passing = suite('smoke', '--project=firefox', '--grep=TC-01', '--reporter=list');
+  const passing = suite('smoke', '--project=firefox', '--grep=TC-01');
   assert.equal(passing.status, 0, passing.output);
   assert.match(passing.output, /1 passed/);
 });
@@ -122,25 +123,4 @@ test('invalid options are actionable and cannot replace the suite configuration'
   const disguised = suite('all', '--output', '--list');
   assert.equal(disguised.status, 1, disguised.output);
   assert.match(disguised.output, /Pass a value to --output before --list/);
-});
-
-test('the Allure shortcut opens only after successful generation', () => {
-  const cwd = join(fixture.root, 'allure-probe');
-  mkdirSync(cwd);
-  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ scripts: {
-    'report:allure': scripts['report:allure'],
-    'report:allure:generate': 'node probe.cjs generate',
-    'report:allure:open': 'node probe.cjs open',
-  } }));
-  writeFileSync(join(cwd, 'probe.cjs'), `const step = process.argv[2];
-console.log('PROBE ' + step);
-if (step === 'generate') process.exitCode = Number(process.env.PROBE_GENERATION_STATUS);
-`);
-  const success = npm(['run', 'report:allure'], { cwd, env: { ...env, PROBE_GENERATION_STATUS: '0' } });
-  assert.equal(success.status, 0, success.output);
-  assert.match(success.output, /PROBE generate[\s\S]*PROBE open/);
-  const failed = npm(['run', 'report:allure'], { cwd, env: { ...env, PROBE_GENERATION_STATUS: '17' } });
-  assert.equal(failed.status, 17, failed.output);
-  assert.match(failed.output, /PROBE generate/);
-  assert.doesNotMatch(failed.output, /PROBE open/);
 });

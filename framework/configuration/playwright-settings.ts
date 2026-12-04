@@ -18,14 +18,14 @@ export function resolvePlaywrightSettings() {
   const suite = process.env.QA_TEST_SUITE;
   const gate = project.gateStage();
   if (gate && (gate.stage !== suite || application)) throw new Error('Quality gate stages require the selected suite and all applications.');
-  const output = (path: string) => gate ? project.executionArtifactPath(path) : `artifacts/${path}`;
-  const suiteSettings = suite && Object.hasOwn(execution.suites, suite)
-    ? execution.suites[suite as keyof typeof execution.suites]
-    : undefined;
+  const output = (path: string) => gate || process.env.QA_CORTEX_RUN_ID
+    ? project.executionArtifactPath(path) : `artifacts/${path}`;
+  const suiteSettings = project.resolveSuite(suite);
   const options = process.argv.slice(2);
   const separator = options.indexOf('--');
+  const listing = (separator === -1 ? options : options.slice(0, separator)).includes('--list');
   const preflight = loadSuitePreflight();
-  if (!(separator === -1 ? options : options.slice(0, separator)).includes('--list')) {
+  if (!listing) {
     preflight?.validate(suite, process.env, application?.id);
   }
 
@@ -48,14 +48,16 @@ export function resolvePlaywrightSettings() {
     execution,
     workers: suiteSettings?.workers ?? execution.workers,
     // Native CLI grep further narrows this configuration filter.
-    grep: suiteSettings && suite !== 'all' ? new RegExp('@' + suite + '\\b') : undefined,
+    grep: suiteSettings?.grep,
     browser,
     evidence,
     baseURL: application ? project.applicationBaseURL(application.id) : baseURL,
     testMatch,
-    reporter,
+    reporter: listing ? [['list']] satisfies ReporterDescription[] : reporter,
     metadata: { framework: name, environment, frameworkVersion: project.frameworkVersion.version,
-      configurationSchemaVersion: project.configurationSchemaVersion, ...(application && { application: application.id }) },
+      configurationSchemaVersion: project.configurationSchemaVersion, ...(application && { application: application.id }),
+      ...(!gate && process.env.QA_CORTEX_HOSTED_SUITE !== '1' && process.env.QA_CORTEX_RUN_ID &&
+        { independentRunId: process.env.QA_CORTEX_RUN_ID }) },
     captureGitInfo: { commit: false, diff: false },
     outputDir: output(paths.testResults),
     projects: execution.browsers.map(name => ({

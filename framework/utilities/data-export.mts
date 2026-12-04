@@ -35,7 +35,7 @@ function isIndex(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function isRunId(value: unknown): value is string {
+export function isRunId(value: unknown): value is string {
   return typeof value === 'string' && /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/.test(value);
 }
 

@@ -20,7 +20,10 @@ const environmentSelector = /^[a-z][a-z0-9_-]*$/;
 const applicationDirectory = /^automation\/tests(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]*)+$/;
 const publicationEnvironmentSelector = /^[a-z][a-z0-9-]{0,19}$/;
 const reservedProductionSelector = /^prod(?:uction)?(?:$|[-_])/;
-const suiteNames = ['smoke', 'sanity', 'regression', 'all'];
+const legacySuiteNames = ['smoke', 'sanity', 'regression', 'all'];
+const suiteIdPattern = /^[a-z][a-z0-9-]{0,39}$/;
+const reservedSuiteId = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|constructor|prototype)$/;
+const suiteTagPattern = /^@[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const browserNames = Object.keys(defaults.browserDevices);
 const screenshotModes = ['off', 'on', 'only-on-failure', 'on-first-failure'];
 const recordingModes = [
@@ -31,6 +34,14 @@ const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
 const objectRecord = value => value !== null && typeof value === 'object' &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
+const isSuiteId = value => matches(value, suiteIdPattern) && !reservedSuiteId.test(value);
+
+function usesLegacySuites(execution) {
+  const { suites, defaultSuite } = execution;
+  return defaultSuite === undefined && Object.keys(suites).length === legacySuiteNames.length &&
+    legacySuiteNames.every(id => Object.hasOwn(suites, id) && objectRecord(suites[id]) &&
+      !Object.hasOwn(suites[id], 'tag') && !Object.hasOwn(suites[id], 'matchAll'));
+}
 
 function validUrl(value, dashboard = false) {
   const url = typeof value === 'string' ? URL.parse(value) : null;
@@ -145,7 +156,7 @@ function validateProject() {
       }
     }
     expect('defaultEnvironment', defaultEnvironment, isSupportedEnvironment(defaultEnvironment), 'a configured non-production environment');
-    if (record('execution', execution, ['fullyParallel', 'browsers', 'workers', 'suites', 'timeout', 'assertionTimeout', 'localRetries', 'ciRetries'])) {
+    if (record('execution', execution, ['fullyParallel', 'browsers', 'workers', 'suites', 'defaultSuite', 'timeout', 'assertionTimeout', 'localRetries', 'ciRetries'])) {
       expect('execution.fullyParallel', execution.fullyParallel, typeof execution.fullyParallel === 'boolean', 'a boolean');
       browsers('execution.browsers', execution.browsers, browserNames);
       integer('execution.workers', execution.workers, 1);
@@ -153,14 +164,27 @@ function validateProject() {
       integer('execution.assertionTimeout', execution.assertionTimeout, 1);
       integer('execution.localRetries', execution.localRetries, 0);
       integer('execution.ciRetries', execution.ciRetries, 0);
-      if (record('execution.suites', execution.suites, suiteNames)) {
+      if (record('execution.suites', execution.suites)) {
+        const entries = Object.entries(execution.suites);
+        expect('execution.suites', entries, entries.length > 0, 'at least one configured suite');
+        const legacy = usesLegacySuites(execution);
+        if (!legacy) expect('execution.defaultSuite', execution.defaultSuite, isSuiteId(execution.defaultSuite) &&
+          Object.hasOwn(execution.suites, execution.defaultSuite), 'an ID defined in execution.suites');
         const selected = browserNames.filter(name => Array.isArray(execution.browsers) && execution.browsers.includes(name));
-        for (const name of suiteNames) {
+        for (const [index, [name, suite]] of entries.entries()) {
+          if (!expect(`execution.suites[entry #${index + 1}] ID`, name, isSuiteId(name),
+            'a safe lowercase suite ID using letters, digits or hyphens')) continue;
           const path = `execution.suites.${name}`;
-          const suite = execution.suites[name];
-          if (!record(path, suite, ['browsers', 'workers'])) continue;
+          if (!record(path, suite, ['browsers', 'workers', 'tag', 'matchAll'])) continue;
           browsers(`${path}.browsers`, suite.browsers, selected.length ? selected : browserNames);
           integer(`${path}.workers`, suite.workers, 1);
+          if (!legacy) {
+            const hasTag = Object.hasOwn(suite, 'tag');
+            const hasMatchAll = Object.hasOwn(suite, 'matchAll');
+            expect(path, suite, hasTag !== hasMatchAll, 'exactly one of tag or matchAll');
+            if (hasTag) expect(`${path}.tag`, suite.tag, matches(suite.tag, suiteTagPattern), 'an exact @tag using letters, digits, hyphens or underscores');
+            if (hasMatchAll) expect(`${path}.matchAll`, suite.matchAll, suite.matchAll === true, 'true');
+          }
         }
       }
     }
@@ -175,12 +199,18 @@ function validateProject() {
         expect(`evidence.${name}`, evidence[name], modes.includes(evidence[name]), `one of ${modes.join(', ')}`);
       }
     }
-    if (record('qualityGates', qualityGates, ['quick', 'release', 'failOnFlaky', 'failOnSkipped'])) {
-      for (const name of ['quick', 'release']) {
-        const stages = qualityGates[name];
-        expect(`qualityGates.${name}`, stages, Array.isArray(stages) && stages.length > 0 &&
-          stages.every(stage => suiteNames.includes(stage)) && new Set(stages).size === stages.length,
-        `a non-empty sequence of distinct suites (${suiteNames.join(', ')})`);
+    const namedGates = objectRecord(qualityGates) && Object.hasOwn(qualityGates, 'gates');
+    const gateKeys = namedGates ? ['gates'] : ['quick', 'release'];
+    if (qualityGates !== undefined && record('qualityGates', qualityGates, [...gateKeys, 'failOnFlaky', 'failOnSkipped'])) {
+      const definitions = namedGates ? qualityGates.gates : Object.fromEntries(gateKeys.map(id => [id, qualityGates[id]]));
+      const base = namedGates ? 'qualityGates.gates' : 'qualityGates';
+      if (expect(base, definitions, objectRecord(definitions) && Object.keys(definitions).length > 0, 'a non-empty map of gate definitions')) {
+        for (const [index, [id, stages]] of Object.entries(definitions).entries()) {
+          if (!expect(`${base}[entry #${index + 1}] ID`, id, isSuiteId(id), 'a safe lowercase gate ID')) continue;
+          expect(`${base}.${id}`, stages, Array.isArray(stages) && stages.length > 0 &&
+            stages.every(stage => isSuiteId(stage) && Object.hasOwn(execution?.suites ?? {}, stage)) && new Set(stages).size === stages.length,
+          'a non-empty sequence of distinct IDs defined in execution.suites');
+        }
       }
       for (const key of ['failOnFlaky', 'failOnSkipped']) {
         expect(`qualityGates.${key}`, qualityGates[key], typeof qualityGates[key] === 'boolean', 'a boolean');
@@ -230,6 +260,38 @@ function validateProject() {
 
 const configurationSchemaVersion = resolveConfigurationSchema(settings?.configurationSchemaVersion, frameworkVersion.configurationSchemaVersion);
 validateProject();
+const legacySuites = usesLegacySuites(settings.execution);
+const defaultSuite = settings.execution.defaultSuite ?? 'all';
+const gateSettings = settings.qualityGates;
+const qualityGates = gateSettings && {
+  gates: gateSettings.gates ?? { quick: gateSettings.quick, release: gateSettings.release },
+  failOnFlaky: gateSettings.failOnFlaky,
+  failOnSkipped: gateSettings.failOnSkipped,
+};
+
+function resolveGate(id) {
+  const gates = qualityGates?.gates ?? {};
+  if (!isSuiteId(id) || !Object.hasOwn(gates, id)) {
+    throw new Error('Choose a configured gate with npm run gate -- <gate>. Available gates: ' +
+      (Object.keys(gates).join(', ') || 'none; configure qualityGates.gates') + '.');
+  }
+  return gates[id];
+}
+
+function resolveSuite(id) {
+  if (id === undefined || id === '') return undefined;
+  if (!isSuiteId(id) || !Object.hasOwn(settings.execution.suites, id)) {
+    throw new Error('Choose a configured suite with npm run test:suite -- <suite>. Available suites: ' +
+      Object.keys(settings.execution.suites).join(', ') + '.');
+  }
+  const suite = settings.execution.suites[id];
+  // Keep the original tag boundary and implicit All for pre-existing schema 1 configs.
+  const grep = legacySuites
+    ? (id === 'all' ? undefined : new RegExp('@' + id + '\\b'))
+    : (suite.matchAll ? undefined : new RegExp('(?:^|\\s)' + suite.tag + '(?=\\s|$)'));
+  return { ...suite, grep };
+}
+
 const repositoryUrl = 'https://github.com/' + settings.repository;
 const artifactRoot = resolve(root, 'artifacts');
 const artifactPath = (...parts) => {
@@ -306,10 +368,10 @@ function applicationBaseURL(id, env = process.env) {
   return application?.target ? profile.targets[application.target] : profile.baseURL;
 }
 
-function applicationForTestFile(file) {
+function applicationForTestFile(file, applications = settings.applications) {
   if (typeof file !== 'string' || !/^(?:[\w.-]+\/)*[\w.-]+$/.test(file) ||
       file.split('/').some(part => part === '.' || part === '..')) return undefined;
-  return Object.entries(settings.applications ?? {}).find(([, application]) =>
+  return Object.entries(applications ?? {}).find(([, application]) =>
     ('automation/tests/' + file).startsWith(application.testDir + '/'))?.[0];
 }
 
@@ -327,8 +389,8 @@ function isHostedPublication(env) {
     env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.ENV === settings.publication.environment;
 }
 
-function assertArtifactPath(path) {
-  checkedPath(artifactRoot, path);
+function assertArtifactPath(path, isDirectory = true) {
+  checkedPath(artifactRoot, path, isDirectory);
 }
 
 function gatePath(runId, ...parts) {
@@ -342,7 +404,7 @@ function gatePath(runId, ...parts) {
 function gateStage(env = process.env) {
   const { QA_CORTEX_GATE_RUN: run, QA_CORTEX_GATE_STAGE: stage } = env;
   if (run === undefined && stage === undefined) return null;
-  if (!suiteNames.includes(stage)) throw new Error('Invalid quality gate stage.');
+  if (!isSuiteId(stage) || !Object.hasOwn(settings.execution.suites, stage)) throw new Error('Invalid quality gate stage.');
   const path = gatePath(run, stage);
   assertArtifactPath(path);
   return { run, stage, path };
@@ -350,7 +412,19 @@ function gateStage(env = process.env) {
 
 function executionArtifactPath(...parts) {
   const gate = gateStage();
-  return gate ? gatePath(gate.run, gate.stage, ...parts) : artifactPath(...parts);
+  if (gate) return gatePath(gate.run, gate.stage, ...parts);
+  const runId = process.env.QA_CORTEX_RUN_ID;
+  return runId ? runPath(runId, ...parts) : artifactPath(...parts);
+}
+
+function runPath(runId, ...parts) {
+  const { isRunId } = require('../utilities/data-export.mts');
+  if (!isRunId(runId)) throw new Error('Invalid independent run ID.');
+  const run = artifactPath('runs', runId);
+  assertArtifactPath(run);
+  const path = resolve(run, ...parts);
+  if (path !== run && !path.startsWith(run + sep)) throw new Error('Artifact path escapes its run.');
+  return path;
 }
 
 function loadLocalEnvironment() {
@@ -381,7 +455,8 @@ function cleanExecution() {
 module.exports = {
   settings, defaults, root, repositoryUrl, frameworkVersion, configurationSchemaVersion, artifactPath, assertArtifactPath, resolveEnvironment,
   isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
-  resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution,
-  gatePath, gateStage, executionArtifactPath, loadLocalEnvironment,
+  resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution, runPath,
+  gatePath, gateStage, executionArtifactPath, loadLocalEnvironment, defaultSuite, resolveSuite, qualityGates, resolveGate,
+  isSuiteId, allowedEnvironmentName,
 };
 

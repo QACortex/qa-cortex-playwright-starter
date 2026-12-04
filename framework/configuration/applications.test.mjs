@@ -91,12 +91,12 @@ test('${id} case', { tag: ['${tag}', '@regression'] }, ({ baseURL }) => {
   }
   assert.match(suite(['all', '--app=unknown', '--list']).output, /Unknown application selection/);
   assert.match(suite(['all', '--app=records', '--pass-with-no-tests']).output, /requires matching tests/);
-  const unrestricted = suite(['regression', '--app=records', '--project=chromium', '--workers=1', '--reporter=list']);
+  const unrestricted = suite(['regression', '--app=records', '--project=chromium', '--workers=1']);
   assert.equal(unrestricted.code, 0, unrestricted.output);
-  const blocked = suite(['sanity', '--app=notes', '--reporter=list']);
+  const blocked = suite(['sanity', '--app=notes']);
   assert.equal(blocked.code, 1, blocked.output);
   assert.match(blocked.output, /Credential validation failed for sanity/);
-  const notes = suite(['sanity', '--app=notes', '--reporter=list'], { NOTES_TOKEN: 'synthetic' });
+  const notes = suite(['sanity', '--app=notes'], { NOTES_TOKEN: 'synthetic' });
   assert.equal(notes.code, 0, notes.output);
   const gate = run(fixture, 'framework/configuration/quality-gate.mjs', ['release'], { SELECTED_APPLICATION: 'records' });
   assert.equal(gate.code, 1, gate.output);

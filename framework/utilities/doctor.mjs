@@ -7,7 +7,6 @@ import { checkNodeVersion, safeProjectName } from './setup.mjs';
 import { loadFrameworkVersion } from './version.mjs';
 
 const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
-const suites = ['smoke', 'sanity', 'regression', 'all'];
 const browsers = ['chromium', 'firefox', 'webkit'];
 
 const configurationProbePath = fileURLToPath(new URL('./doctor-configuration-probe.cjs', import.meta.url));
@@ -125,8 +124,9 @@ export function diagnose({
   } catch {
     add('FAIL', 'Framework version', 'Restore framework/version.json from the installed framework.');
   }
-  const probe = nodeCompatible && installed && framework ? readProbe([configurationProbePath, ...suites]) : null;
+  const probe = nodeCompatible && installed && framework ? readProbe([configurationProbePath]) : null;
   const config = probe?.unsupportedSchema ? null : probe;
+  const suites = config?.suites ?? [];
   if (!nodeCompatible || !installed || !framework) add('SKIP', 'Configuration', 'Requires compatible Node.js, installed dependencies and framework metadata.');
   else if (probe?.unsupportedSchema) add('FAIL', 'Configuration schema', `Use schema ${framework.configurationSchemaVersion}. See docs/version-management.md.`);
   else if (!config) add('FAIL', 'Configuration', 'Check config/project.config.ts and its referenced directories.');
@@ -159,6 +159,7 @@ export function diagnose({
   }
 
   group = 'Test Discovery';
+  if (!suites.length) add('SKIP', 'Suite discovery', 'Requires valid project configuration.');
   for (const suite of suites) {
     if (!available || !config?.environment || config.invalidPreflight) {
       add('SKIP', suite, 'Requires Playwright, valid configuration and a valid environment.');

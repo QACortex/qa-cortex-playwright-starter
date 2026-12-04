@@ -1,9 +1,11 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
+import runSelection from '../configuration/run-selection.cjs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { publicationPolicy } from '../security/publication-policy.mjs';
-import { isReportOutputFile, preparePublicReports, scanJson } from '../security/public-reports.mjs';
+import { isReportOutputFile, preparePublicReports } from '../security/public-reports.mjs';
+import { scanJson } from '../security/public-content-validation.mjs';
 import { recordedFrameworkVersion } from '../utilities/version.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
 
@@ -41,15 +43,18 @@ function dashboardVersion(metadata, mode) {
   return version;
 }
 
-export function createSummary(report, env = {}, now = new Date()) {
+export function createSummary(report, env = {}, now = new Date(), recordedBrowsers, applicationMappings = project.settings.applications) {
+  const browsers = recordedBrowsers && env.REPORT_MODE !== 'public'
+    ? Object.keys(project.defaults.browserDevices) : project.settings.execution.browsers;
   const browser = ['all', ...browsers].includes(env.SELECTED_BROWSER) ? env.SELECTED_BROWSER : null;
-  const selected = browser === 'all' ? browsers : browsers.filter(project => project === browser);
+  const selected = recordedBrowsers?.length ? browsers.filter(browser => recordedBrowsers.includes(browser))
+    : browser === 'all' ? browsers : browsers.filter(project => project === browser);
   const newProjects = () => Object.fromEntries(browsers.map(project => [
     project, { counts: emptyCounts(), duration: 0, hasDuration: false, invalidDuration: false },
   ]));
   const projects = newProjects();
   const counts = emptyCounts();
-  const applications = new Map(Object.entries(project.settings.applications ?? {}).map(([id, { name }]) =>
+  const applications = new Map(Object.entries(applicationMappings ?? {}).map(([id, { name }]) =>
     [id, { id, name, counts: emptyCounts(), projects: newProjects() }]));
   let incomplete = false;
 
@@ -85,7 +90,7 @@ export function createSummary(report, env = {}, now = new Date()) {
           incomplete = true;
           continue;
         }
-        const application = applications.get(project.applicationForTestFile(spec.file));
+        const application = applications.get(project.applicationForTestFile(spec.file, applicationMappings));
         for (const test of spec.tests) {
           const project = test?.projectName;
           const outcome = Object.hasOwn(resultKeys, test?.status) ? resultKeys[test.status] : null;
@@ -117,7 +122,7 @@ export function createSummary(report, env = {}, now = new Date()) {
   const dataStatus = complete ? 'complete' : reported > 0 ? 'partial' : 'unavailable';
   const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
   const runId = /^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '') ? env.GITHUB_RUN_ID : null;
-  const executionApplication = applications.get(report?.config?.metadata?.application);
+  const recordedApplication = report?.config?.metadata?.application;
   const browserResults = entries => browsers.map(project => {
     const entry = entries[project];
     return {
@@ -136,7 +141,7 @@ export function createSummary(report, env = {}, now = new Date()) {
     dataStatus,
     reportIntegrity: reported > 0 && !incomplete && reconciled && startedAt !== null && durationSeconds !== null,
     status,
-    environment: project.isSupportedEnvironment(env.ENV) ? env.ENV : null,
+    environment: (env.REPORT_MODE === 'public' ? project.isSupportedEnvironment(env.ENV) : project.allowedEnvironmentName(env.ENV)) ? env.ENV : null,
     browser,
     suite: /^[a-z][a-z0-9-]{0,39}$/.test(env.SELECTED_SUITE ?? '') ? env.SELECTED_SUITE : null,
     startedAt,
@@ -146,7 +151,9 @@ export function createSummary(report, env = {}, now = new Date()) {
     updatedAt: now.toISOString(),
     statistics: statistics(counts),
     browsers: browserResults(projects),
-    ...(executionApplication && { executionApplication: executionApplication.id }),
+    ...((applications.has(recordedApplication) || (env.REPORT_MODE !== 'public' &&
+      runSelection.isRecordedApplication(recordedApplication))) && { executionApplication: recordedApplication }),
+    ...(applicationMappings === null && { applicationOwnership: 'unavailable' }),
     ...(applications.size && { applications: [...applications.values()].map(({ id, name, counts, projects }) => ({
       id, name, statistics: statistics(counts) ?? { ...emptyCounts(), total: 0, passPercentage: null },
       browsers: browserResults(projects),
@@ -171,10 +178,15 @@ export function gateDashboardDestination(mode, runId) {
   return project.gatePath(runId, 'dashboard', mode);
 }
 
-function resetPrivateOutput(output) {
-  const reports = resolve(projectRoot, 'artifacts/dashboard');
+export function independentDashboardDestination(mode, run) {
+  validateDashboardMode(mode);
+  return runSelection.artifact(run, 'dashboard', mode);
+}
+
+function resetPrivateOutput(output, reports = resolve(projectRoot, 'artifacts/dashboard')) {
+  project.assertArtifactPath(reports);
   mkdirSync(reports, { recursive: true });
-  if (!lstatSync(reports).isDirectory() || realpathSync(reports) !== resolve(realpathSync(projectRoot), 'artifacts/dashboard')) {
+  if (!lstatSync(reports).isDirectory()) {
     throw new Error('Report output root must be a real project directory.');
   }
   if (!existsSync(output)) return;
@@ -184,13 +196,13 @@ function resetPrivateOutput(output) {
   rmSync(output, { recursive: true });
 }
 
-function selectBrowser(report, selection) {
+function selectBrowser(report, selection, supported = browsers) {
   if (selection) return selection;
   const names = new Set();
   function walk(suites) {
     for (const suite of suites ?? []) {
       for (const spec of suite.specs ?? []) {
-        for (const test of spec.tests ?? []) if (browsers.includes(test.projectName)) names.add(test.projectName);
+        for (const test of spec.tests ?? []) if (supported.includes(test.projectName)) names.add(test.projectName);
       }
       walk(suite.suites);
     }
@@ -199,6 +211,7 @@ function selectBrowser(report, selection) {
   return names.size === 1 ? [...names][0] : 'all';
 }
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js'];
+const historyFiles = ['history.html', 'assets/history.css', 'assets/history.js'];
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
@@ -214,6 +227,22 @@ function dashboardHtml(template) {
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
+function dashboardFiles(showHistory) {
+  const names = showHistory ? [...staticFiles, ...historyFiles] : staticFiles;
+  const files = new Map(names.map(name => [name, readFileSync(resolve(source, name))]));
+  let overview = dashboardHtml(files.get('index.html').toString('utf8'));
+  if (showHistory) {
+    overview = overview.replace('<main class="shell" id="main">', '<main class="shell" id="main">\n' +
+      '    <div class="history-tabs" role="navigation" aria-label="Execution views">' +
+      '<a aria-current="page" href="./index.html">Execution Overview</a>' +
+      '<a href="./history.html">Execution History</a></div>');
+    overview = overview.replace('</head>', '  <link rel="stylesheet" href="./assets/history.css">\n</head>');
+    files.set('history.html', dashboardHtml(files.get('history.html').toString('utf8')));
+  }
+  files.set('index.html', overview);
+  return files;
+}
+
 export function resolveDashboardReportInputs(jsonPath = project.artifactPath(project.defaults.reporting.paths.json)) {
   const reportPath = resolve(jsonPath);
   const jsonDirectory = dirname(reportPath);
@@ -223,33 +252,82 @@ export function resolveDashboardReportInputs(jsonPath = project.artifactPath(pro
   return { reportPath, reportRoot };
 }
 
-async function generate({ variables = process.env, jsonPath = process.argv[2], gate = null } = {}) {
+async function generate({ variables = process.env, jsonPath, gate = null, run = null } = {}) {
   const mode = variables.REPORT_MODE ?? 'local';
   validateDashboardMode(mode);
-  const output = gate ? project.gatePath(gate.run, gate.stage, 'dashboard', mode) : dashboardDestination(mode);
+  const output = gate ? project.gatePath(gate.run, gate.stage, 'dashboard', mode) : independentDashboardDestination(mode, run);
+  if (run && mode === 'public' && (!run.hosted || run.status !== 'completed' ||
+      !['passed', 'failed'].includes(run.outcome) || run.application || variables.PRIVATE_DIAGNOSTICS === 'true' ||
+      variables.TEST_OUTCOME !== (run.outcome === 'passed' ? 'success' : 'failure') ||
+      !project.isHostedPublication(variables))) {
+    throw new Error('Public publication requires a matching authorized hosted execution.');
+  }
   project.assertArtifactPath(output);
-  const { reportPath, reportRoot } = resolveDashboardReportInputs(jsonPath);
+  const paths = project.defaults.reporting.paths;
+  const { reportPath, reportRoot } = resolveDashboardReportInputs(run ? runSelection.artifact(run, paths.json) : jsonPath);
+  if (run) {
+    try {
+      runSelection.assertArtifactFile(reportPath);
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error('Playwright JSON report unavailable for the selected run.', { cause: error });
+      throw error;
+    }
+    for (const dir of [paths.reports, paths.testResults, paths.runtimeExports]) {
+      project.assertArtifactPath(runSelection.artifact(run, dir));
+    }
+  }
   let report;
-  try {
-    if (regularFile(reportPath)) report = JSON.parse(readFileSync(reportPath, 'utf8'));
-  } catch {
-    console.warn('Playwright results are missing or unreadable.');
+  if (run?.hosted) {
+    report = runSelection.readHostedReport(run);
+  } else {
+    try {
+      if (regularFile(reportPath)) report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    } catch {
+      console.warn('Playwright results are missing or unreadable.');
+    }
   }
 
   const reportedEnvironment = report?.config?.metadata?.environment;
+  const reportedRunId = report?.config?.metadata?.independentRunId;
+  const reportedStart = timestamp(report?.stats?.startTime);
+  if (run && (reportedEnvironment !== run.environment ||
+      (reportedRunId === undefined ? !reportedStart || reportedStart < run.startedAt || reportedStart > run.completedAt
+        : reportedRunId !== run.runId) ||
+      (report?.config?.metadata?.application ?? null) !== run.application)) {
+    throw new Error('Playwright JSON does not match the selected run metadata.');
+  }
   const filteredApplication = Object.hasOwn(report?.config?.metadata ?? {}, 'application');
-  const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: 'all', ...variables };
+  const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: project.defaultSuite, ...variables,
+    REPORT_MODE: mode };
+  if (run) {
+    env.ENV = run.environment;
+    env.SELECTED_SUITE = run.suite;
+    env.TEST_OUTCOME = { interrupted: 'interrupted', failed: 'failure', timedout: 'failure', passed: 'success' }[run.outcome];
+    if (mode === 'public') env.PUBLIC_DEMO_APPROVED = String(run.hosted.demoApproved && variables.PUBLIC_DEMO_APPROVED === 'true');
+  }
   const publicationEnvironmentMatches = env.ENV === project.settings.publication?.environment &&
     (reportedEnvironment === undefined || reportedEnvironment === env.ENV);
   if (mode === 'public' && (!publicationEnvironmentMatches || filteredApplication)) env.PUBLIC_DEMO_APPROVED = 'false';
-  env.SELECTED_BROWSER = selectBrowser(report, variables.SELECTED_BROWSER);
-  const summary = createSummary(report, env);
+  const recordedBrowsers = run && mode !== 'public' ? run.browsers ?? [] : run?.browsers;
+  const browserSelection = run && mode !== 'public' && recordedBrowsers.length
+    ? recordedBrowsers.length === 1 ? recordedBrowsers[0] : 'all'
+    : run ? undefined : variables.SELECTED_BROWSER;
+  env.SELECTED_BROWSER = selectBrowser(report, browserSelection,
+    recordedBrowsers ? Object.keys(project.defaults.browserDevices) : undefined);
+  const applicationMappings = run && mode !== 'public' ? run.applicationSnapshot ?? null : project.settings.applications;
+  const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings);
+  if (mode === 'public') scanJson(summary.suite);
+  if (run) Object.assign(summary, dashboardVersion(run, mode));
   if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (
     !['success', 'failure', 'cancelled', 'interrupted'].includes(env.TEST_OUTCOME) || summary.dataStatus === 'unavailable' || !publicationPolicy || !project.isHostedPublication(env)
     || !publicationEnvironmentMatches || filteredApplication
     || !summary.runUrl || !summary.commit || !summary.environment || !summary.browser || !summary.suite
   )) {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');
+  }
+  if (run && mode === 'public' && (summary.dataStatus !== 'complete' || !summary.reportIntegrity ||
+      project.settings.execution.suites[run.suite].browsers.some(browser => !run.browsers?.includes(browser)))) {
+    throw new Error('The hosted execution is incomplete. The existing Pages site is preserved.');
   }
 
   summary.mode = mode;
@@ -260,8 +338,7 @@ async function generate({ variables = process.env, jsonPath = process.argv[2], g
     name, { state: reportRoot ? 'not-generated' : 'not-applicable', reason: reportRoot
       ? 'No report index was found.' : 'A standalone JSON report supplies statistics only.' },
   ]));
-  const files = new Map(staticFiles.map(file => [file, readFileSync(resolve(source, file))]));
-  files.set('index.html', dashboardHtml(files.get('index.html').toString('utf8')));
+  const files = dashboardFiles(mode !== 'public' && !gate);
   if (mode === 'public') {
     const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env, report,
       (name, state, reason) => { summary.reportStatus[name] = { state, reason }; }) : new Map();
@@ -281,15 +358,18 @@ async function generate({ variables = process.env, jsonPath = process.argv[2], g
       if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title)));
     }
   } else {
-    collectPrivateReports(reportRoot, files, summary);
+    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run) });
   }
   const runtimePath = gate ? project.gatePath(gate.run, gate.stage, project.defaults.reporting.paths.runtimeExports)
-    : project.artifactPath(project.defaults.reporting.paths.runtimeExports);
+    : runSelection.artifact(run, paths.runtimeExports);
   await collectRuntimeData(runtimePath, report, mode,
     env.PUBLIC_DEMO_APPROVED === 'true' && project.isHostedPublication(env) &&
-      env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary);
+      env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary, run?.runId, applicationMappings);
   summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
-  if (mode !== 'public' && !gate) resetPrivateOutput(output);
+  if (mode !== 'public' && !gate) {
+    if (run) runSelection.assertArtifactTree(output);
+    resetPrivateOutput(output, run ? runSelection.artifact(run, 'dashboard') : undefined);
+  }
   files.set('data/execution-summary.json', JSON.stringify(summary, null, 2) + '\n');
 
   const reportDirectories = new Set([
@@ -342,6 +422,12 @@ export async function buildGateDashboard(gate, mode, decisions) {
     throw new Error('Public quality gate dashboard requires approved hosted publication.');
   }
   const output = gateDashboardDestination(mode, gate.runId);
+  if (!project.isSuiteId(gate.strategy) || !project.allowedEnvironmentName(gate.environment) ||
+      !gate.stages.every(stage => project.isSuiteId(stage.suite)) ||
+      new Set(gate.stages.map(stage => stage.suite)).size !== gate.stages.length) {
+    throw new Error('Invalid gate dashboard selection.');
+  }
+  if (mode === 'public') scanJson([gate.strategy, ...gate.stages.map(stage => stage.suite)]);
   project.assertArtifactPath(output);
   mkdirSync(dirname(output), { recursive: true });
   mkdirSync(output);
@@ -364,18 +450,21 @@ export async function buildGateDashboard(gate, mode, decisions) {
         gate: { run: gate.runId, stage: suite },
       });
       // Only a completed, validated stage tree enters the publishable dashboard.
-      renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), resolve(output, suite));
-      for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${suite}/${name}/`;
-      if (result.runtime.length || result.artifacts.length) view.downloads = `./${suite}/#runtime`;
+      const stagePath = ['assets', 'data', 'stages'].includes(suite) ? 'stages/' + suite : suite;
+      const destination = resolve(output, stagePath);
+      project.assertArtifactPath(destination);
+      mkdirSync(dirname(destination), { recursive: true });
+      renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
+      for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${stagePath}/${name}/`;
+      if (result.runtime.length || result.artifacts.length) view.downloads = `./${stagePath}/#runtime`;
     } catch {
       console.warn('Stage dashboard unavailable for ' + suite + '.');
     }
   }
-  for (const name of staticFiles) {
-    const from = resolve(source, name);
+  for (const [name, bytes] of dashboardFiles(mode !== 'public')) {
     const to = resolve(output, name);
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, name === 'index.html' ? dashboardHtml(readFileSync(from, 'utf8')) : readFileSync(from));
+    writeFileSync(to, bytes);
   }
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
@@ -386,4 +475,28 @@ export async function buildGateDashboard(gate, mode, decisions) {
   return output;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await generate();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const { id, remaining } = runSelection.runArguments(process.argv.slice(2), { allowPositionals: true });
+    if (remaining.length > 1 || (id !== undefined && remaining.length) || remaining[0]?.startsWith('--')) {
+      throw new Error('Specify either --run=<run-id> or a standalone JSON report path.');
+    }
+    const [jsonPath] = remaining;
+    if (jsonPath && resolve(jsonPath).startsWith(project.artifactPath('runs') + sep)) {
+      throw new Error('Use --run=<run-id> to build from an isolated execution.');
+    }
+    const hosted = process.env.QA_CORTEX_HOSTED_REPORT === '1' ||
+      (process.env.GITHUB_ACTIONS === 'true' && process.env.REPORT_MODE === 'public');
+    if (hosted && jsonPath) throw new Error('Hosted dashboards require an explicit run ID.');
+    const run = hosted ? runSelection.selectHostedRun(id) : jsonPath ? null : runSelection.selectRun(id);
+    const release = runSelection.lockArtifacts(run);
+    try {
+      await generate({ jsonPath, run });
+    } finally {
+      release();
+    }
+  } catch (error) {
+    console.error(error instanceof SyntaxError ? 'Invalid report metadata JSON.' : error.message);
+    process.exitCode = 1;
+  }
+}

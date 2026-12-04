@@ -46,12 +46,13 @@ function fixture(t, options = {}) {
       return { status: options.optionalMissing ? 1 : 0, stderr: secret };
     }
     if (args[0] === configurationProbePath) {
-      assert.deepEqual(args, [configurationProbePath, ...suits]);
+      assert.deepEqual(args, [configurationProbePath]);
       tools.push('configuration');
       return options.badConfig ? { status: 1, stderr: secret } : { status: 0, output: [null, null, null, JSON.stringify(
         options.unsupportedSchema ? { unsupportedSchema: true } : {
         name: 'Field Records', environment: !options.badEnvironment, applications: 0, schema: 1,
         browsers: options.browsers ?? ['chromium'], headless: true, credentials: options.credentials,
+        suites: options.suites ?? suits,
       })] };
     }
     if (args[0] === '-e') {
@@ -93,13 +94,14 @@ function fixture(t, options = {}) {
 
 const row = (result, name) => result.rows.find(item => item.check === name);
 
-test('configuration subprocess treats paths, environment values and suite arguments as data', t => {
+test('configuration subprocess treats paths and environment values as data and reads suites from config', t => {
   const root = mkdtempSync(join(tmpdir(), "doctor probe ' $ "));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const config = join(root, 'framework', 'configuration');
   mkdirSync(config, { recursive: true });
   writeFileSync(join(config, 'project.cjs'), `
-    exports.settings = { name: process.env.PROBE_NAME, execution: { browsers: ['chromium'] }, browser: { headless: true } };
+    exports.settings = { name: process.env.PROBE_NAME,
+      execution: { browsers: ['chromium'], suites: { critical: {}, functional: {} } }, browser: { headless: true } };
     exports.configurationSchemaVersion = 1;
     exports.loadLocalEnvironment = () => {};
     exports.resolveEnvironment = () => {};
@@ -107,15 +109,14 @@ test('configuration subprocess treats paths, environment values and suite argume
   writeFileSync(join(config, 'suite-preflight.cjs'), `
     exports.loadSuitePreflight = () => ({
       validate(suite) {
-        if (suite !== process.env.PROBE_SUITE) throw new Error(process.env.PROBE_SECRET);
+        if (suite !== 'critical') throw new Error(process.env.PROBE_SECRET);
       },
     });
   `);
   const name = 'Field notes \' "` ${value};';
-  const suite = '--custom \' "` ${value};';
-  const result = spawnSync(process.execPath, [configurationProbePath, suite, 'all'], {
+  const result = spawnSync(process.execPath, [configurationProbePath], {
     cwd: root, encoding: 'utf8', timeout: 10_000,
-    env: { ...process.env, PROBE_NAME: name, PROBE_SUITE: suite, PROBE_SECRET: secret },
+    env: { ...process.env, PROBE_NAME: name, PROBE_SECRET: secret },
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
   });
   assert.equal(result.status, 0);
@@ -123,7 +124,7 @@ test('configuration subprocess treats paths, environment values and suite argume
   assert.equal(result.stderr, '');
   assert.deepEqual(JSON.parse(result.output[3]), {
     name, browsers: ['chromium'], headless: true, schema: 1, applications: 0,
-    environment: true, credentials: [true, false],
+    environment: true, credentials: [true, false], suites: ['critical', 'functional'],
   });
 });
 
@@ -141,7 +142,7 @@ test('missing framework metadata and incompatible schema fail and skip discovery
   assert.equal(row(missing, 'Configuration').status, 'SKIP');
   const incompatible = fixture(t, { unsupportedSchema: true });
   assert.equal(row(incompatible, 'Configuration schema').status, 'FAIL');
-  assert.equal(row(incompatible, 'all').status, 'SKIP');
+  assert.equal(row(incompatible, 'Suite discovery').status, 'SKIP');
   assert.equal(incompatible.exitCode, 1);
 });
 
@@ -151,7 +152,7 @@ test('unsupported Node and missing dependencies skip dependent checks but retain
     assert.equal(result.exitCode, 1);
     assert.equal(row(result, 'Configuration').status, 'SKIP');
     assert.equal(row(result, 'Configured browsers').status, 'SKIP');
-    for (const suite of suits) assert.equal(row(result, suite).status, 'SKIP');
+    assert.equal(row(result, 'Suite discovery').status, 'SKIP');
     assert.ok(result.tools.includes('java'));
     assert.ok(!result.tools.includes('configuration'));
   }
@@ -162,7 +163,7 @@ test('invalid configuration or environment blocks discovery while other sections
     const result = fixture(t, options);
     assert.equal(result.exitCode, 1);
     assert.equal(row(result, options.badConfig ? 'Configuration' : 'Selected environment').status, 'FAIL');
-    assert.equal(row(result, 'smoke').status, 'SKIP');
+    assert.equal(row(result, options.badConfig ? 'Suite discovery' : 'smoke').status, 'SKIP');
     assert.equal(row(result, 'Artifacts').status, 'PASS');
   }
 });

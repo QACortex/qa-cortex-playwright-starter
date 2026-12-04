@@ -80,14 +80,14 @@ test('independent and gate dashboard versions come from historical records in ev
   for (const [index, mode] of ['local', 'internal', 'public'].entries()) {
     assert.equal(createSummary({ config: { metadata: historical } }, { REPORT_MODE: mode }).frameworkVersion, historical.frameworkVersion);
     assert.equal(createSummary({}, { REPORT_MODE: mode }).frameworkVersion, null);
-    const gate = { ...historical, runId: 'gate-' + String(index).repeat(32), environment: 'qa', stages: [] };
+    const gate = { ...historical, runId: 'gate-' + String(index).repeat(32), strategy: 'quick', environment: 'qa', stages: [] };
     const output = await buildGateDashboard(gate, mode, new Map());
     const summary = JSON.parse(readFileSync(join(output, 'data/execution-summary.json'), 'utf8'));
     assert.equal(summary.frameworkVersion, historical.frameworkVersion);
     assert.equal(summary.configurationSchemaVersion, historical.configurationSchemaVersion);
     assert.match(readFileSync(join(output, 'index.html'), 'utf8'), /id="framework-version">Unavailable/);
   }
-  const legacy = await buildGateDashboard({ runId: 'gate-' + 'a'.repeat(32), environment: 'qa', stages: [] }, 'local', new Map());
+  const legacy = await buildGateDashboard({ runId: 'gate-' + 'a'.repeat(32), strategy: 'quick', environment: 'qa', stages: [] }, 'local', new Map());
   assert.equal(JSON.parse(readFileSync(join(legacy, 'data/execution-summary.json'), 'utf8')).frameworkVersion, null);
 });
 

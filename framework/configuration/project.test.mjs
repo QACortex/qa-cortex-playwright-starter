@@ -4,8 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import project from './project.cjs';
-import { syntheticProject } from '../security/validation-fixture.mjs';
+import { syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
 
 const secret = 'synthetic-secret-that-must-not-be-printed';
 
@@ -19,7 +18,7 @@ test('aggregates invalid settings and omits secret values and unknown keys', asy
     defaultEnvironment: 'uat',
     publication: { repository: null, environment: 'uat', policy: 'automation/missing.mjs' },
     execution: {
-      ...project.settings.execution,
+      ...syntheticSettings.execution,
       browsers: ['chromium', secret],
       workers: 0,
       timeout: 1.5,
@@ -36,7 +35,7 @@ test('aggregates invalid settings and omits secret values and unknown keys', asy
       'defaultEnvironment:', 'publication.repository:', 'publication.environment:', 'publication.policy:',
       'execution.browsers[1]:', 'execution.workers:', 'execution.timeout:', 'execution.assertionTimeout:',
       'execution.ciRetries:', 'execution.suites.smoke.browsers:', 'execution.suites.smoke.workers:',
-      'execution.suites.sanity.browsers[0]:', 'execution.suites.regression:', 'execution.suites.all:',
+      'execution.suites.sanity.browsers[0]:', 'execution.defaultSuite:', 'qualityGates.gates.release:',
     ]) assert.ok(error.message.includes(path), path);
     assert.ok(!error.message.includes(secret));
     return true;
@@ -44,7 +43,7 @@ test('aggregates invalid settings and omits secret values and unknown keys', asy
 });
 
 test('rejects policy paths outside automation and leaves publication optional', async () => {
-  const invalid = syntheticProject({ publication: { ...project.settings.publication, policy: '../outside.mjs' } });
+  const invalid = syntheticProject({ publication: { ...syntheticSettings.publication, policy: '../outside.mjs' } });
   await assert.rejects(invalid.load('configuration/project.cjs'), /publication\.policy: expected an existing .mjs file under automation/);
   const local = syntheticProject({ publication: undefined });
   const { default: configured } = await local.load('configuration/project.cjs');
@@ -52,7 +51,7 @@ test('rejects policy paths outside automation and leaves publication optional', 
 });
 
 test('invalid configuration fails both test entry points before loading any spec', () => {
-  const fixture = syntheticProject({ execution: { ...project.settings.execution, workers: 0 } });
+  const fixture = syntheticProject({ execution: { ...syntheticSettings.execution, workers: 0 } });
   copyFileSync(new URL('../../playwright.config.ts', import.meta.url), join(fixture.root, 'playwright.config.ts'));
   const spec = join(fixture.root, 'automation', 'tests');
   // Use a sentinel to detect even discovery or evaluation of test files.
@@ -71,8 +70,9 @@ test('invalid configuration fails both test entry points before loading any spec
   }
 });
 
-test('invalid runtime selector errors do not include its value', () => {
-  assert.throws(() => project.resolveEnvironment({ ENV: secret }), error => {
+test('invalid runtime selector errors do not include its value', async () => {
+  const { default: configured } = await syntheticProject().load('configuration/project.cjs');
+  assert.throws(() => configured.resolveEnvironment({ ENV: secret }), error => {
     assert.match(error.message, /config\/project\.config\.ts: Unsupported ENV value/);
     assert.ok(!error.message.includes(secret));
     return true;
@@ -81,7 +81,7 @@ test('invalid runtime selector errors do not include its value', () => {
 
 test('rejects invalid Playwright option values at configuration load', async () => {
   const fixture = syntheticProject({
-    execution: { ...project.settings.execution, fullyParallel: 'true', timeout: 0, assertionTimeout: 0, localRetries: -1 },
+    execution: { ...syntheticSettings.execution, fullyParallel: 'true', timeout: 0, assertionTimeout: 0, localRetries: -1 },
     browser: { headless: 1, testIdAttribute: ' ', actionTimeout: -1, navigationTimeout: 0.5 },
     evidence: { screenshot: 'retain-on-failure', video: 'only-on-failure', trace: { mode: 'on' } },
   });
@@ -95,8 +95,9 @@ test('rejects invalid Playwright option values at configuration load', async () 
   });
 });
 
-test('ships the approved timeout budgets, retry counts and failure evidence modes', () => {
-  const { execution, browser, evidence } = project.settings;
+test('resolves the starter timeout budgets, retry counts and failure evidence modes from an explicit fixture', async () => {
+  const { default: configured } = await syntheticProject().load('configuration/project.cjs');
+  const { execution, browser, evidence } = configured.settings;
   assert.equal(execution.timeout, 30_000);
   assert.equal(execution.assertionTimeout, 5_000);
   assert.equal(browser.actionTimeout, 10_000);
@@ -110,7 +111,7 @@ test('passes consumer Playwright options through to a resolved browser project',
   const browser = { headless: false, testIdAttribute: 'data-qa', actionTimeout: 1_000, navigationTimeout: 2_000 };
   const evidence = { screenshot: 'on-first-failure', video: 'off', trace: 'on-first-retry' };
   const fixture = syntheticProject({
-    execution: { ...project.settings.execution, fullyParallel: false },
+    execution: { ...syntheticSettings.execution, fullyParallel: false },
     browser,
     evidence,
   });
