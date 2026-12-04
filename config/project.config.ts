@@ -94,8 +94,10 @@ const settings = {
     trace: 'retain-on-failure',
   },
   qualityGates: {
-    quick: ['smoke', 'sanity'],
-    release: ['smoke', 'sanity', 'regression'],
+    gates: {
+      quick: ['smoke', 'sanity'],
+      release: ['smoke', 'sanity', 'regression'],
+    },
     failOnFlaky: true,
     failOnSkipped: true,
   },
