@@ -5,8 +5,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import project from './project.cjs';
-import { syntheticProject } from '../security/validation-fixture.mjs';
+import { syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
+import { loadFrameworkVersion } from '../utilities/version.mjs';
 
 const checkout = new URL('../../', import.meta.url);
 const suites = {
@@ -15,7 +15,7 @@ const suites = {
   e2e: { tag: '@e2e', browsers: ['chromium', 'firefox', 'webkit'], workers: 2 },
   complete: { matchAll: true, browsers: ['chromium', 'firefox', 'webkit'], workers: 2 },
 };
-const execution = { ...project.settings.execution, suites, defaultSuite: 'complete' };
+const execution = { ...syntheticSettings.execution, suites, defaultSuite: 'complete' };
 const qualityGates = {
   gates: { deployment: ['critical', 'functional'], certification: ['critical', 'functional', 'e2e'] },
   failOnFlaky: true, failOnSkipped: true,
@@ -79,6 +79,17 @@ function coreHashes(root) {
   return hashes;
 }
 
+test('the shared validation fixture uses its own baseline inside a consumer without gates', async () => {
+  const outer = consumer({ qualityGates: undefined });
+  const { syntheticProject: createFixture } = await outer.load('security/validation-fixture.mjs');
+  const { default: config } = await createFixture().load('configuration/project.cjs');
+  assert.equal(config.resolveEnvironment({}).name, 'qa');
+  assert.equal(config.defaultSuite, 'all');
+  assert.deepEqual(config.resolveGate('release'), ['smoke', 'sanity', 'regression']);
+  assert.deepEqual(config.resolveSuite('regression').browsers, ['chromium', 'firefox', 'webkit']);
+  assert.equal(config.settings.applications, undefined);
+});
+
 test('independent consumer config discovers custom suites, defaults and overrides on unmodified framework core', async () => {
   const fixture = consumer();
   const { root } = fixture;
@@ -134,8 +145,8 @@ test('a custom suite preserves managed execution metadata and keeps raw filters 
   assert.equal(summary.environment, 'preprod');
   assert.equal(summary.application, 'banking');
   assert.deepEqual(summary.browsers, ['chromium']);
-  assert.equal(summary.frameworkVersion, project.frameworkVersion.version);
-  assert.equal(summary.configurationSchemaVersion, project.configurationSchemaVersion);
+  assert.equal(summary.frameworkVersion, loadFrameworkVersion().version);
+  assert.equal(summary.configurationSchemaVersion, syntheticSettings.configurationSchemaVersion);
   assert.equal(summary.outcome, 'passed');
   assert.ok(!JSON.stringify(summary).includes('critical.*case'));
 });
@@ -148,8 +159,8 @@ test('explicit selection controls a suite called all and earlier schema 1 config
   assert.ok(explicit.default.resolveSuite('all').grep.test('Spec @e2e @another'));
   assert.equal(explicit.default.resolveSuite('complete').grep, undefined);
   const previous = syntheticProject({ execution: {
-    ...project.settings.execution, defaultSuite: undefined,
-    suites: Object.fromEntries(Object.entries(project.settings.execution.suites)
+    ...syntheticSettings.execution, defaultSuite: undefined,
+    suites: Object.fromEntries(Object.entries(syntheticSettings.execution.suites)
       .map(([id, { browsers, workers }]) => [id, { browsers, workers }])),
   } });
   const legacy = (await previous.load('configuration/project.cjs')).default;

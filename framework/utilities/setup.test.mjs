@@ -49,7 +49,8 @@ function fixture(t, options = {}) {
     module.exports = { settings: {
       name: 'Field Records',
       environments: { preview: { baseURL: 'http://localhost:3010/' } },
-      execution: { browsers: ${JSON.stringify(options.browsers ?? ['chromium'])} },
+      execution: { browsers: ${JSON.stringify(options.browsers ?? ['chromium'])},
+        defaultSuite: 'critical', suites: { critical: { tag: '@critical' } } },
     } };
   `;
   writeFileSync(npm, `
@@ -87,6 +88,8 @@ test('installs dependencies before loading config and only installs configured b
   assert.match(result.output, /Project configuration · Field Records/);
   assert.match(result.output, /Framework version · \S+ · configuration schema \d+/);
   assert.match(result.output, /Setup complete · Field Records/);
+  assert.match(result.output, /Run npm test -- --list to see available tests\./);
+  assert.doesNotMatch(result.output, /test:all/);
   assert.equal(readFileSync(join(app.root, '.env'), 'utf8'), 'ENV=preview\n');
 });
 

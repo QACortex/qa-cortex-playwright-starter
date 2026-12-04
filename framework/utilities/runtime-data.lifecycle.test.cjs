@@ -5,7 +5,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { readRuntimeData } = require('./data-export.mts');
-const { settings } = require('../configuration/project.cjs');
+const { syntheticSettings } = require('../security/validation-fixture.mjs');
 
 const cli = require.resolve('@playwright/test/cli');
 const playwright = require.resolve('@playwright/test');
@@ -24,11 +24,7 @@ async function fixture(t) {
     await mkdir(join(root, require('node:path').dirname(file)), { recursive: true });
     await copyFile(join(__dirname, '../..', file), join(root, file));
   }
-  const localSettings = { ...settings };
-  delete localSettings.publication;
-  delete localSettings.suitePreflight;
-  delete localSettings.applications;
-  delete localSettings.reporting;
+  const localSettings = { ...syntheticSettings, publication: undefined };
   await mkdir(join(root, 'config'));
   await writeFile(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify(localSettings));
   await writeFile(join(root, 'playwright.config.cjs'), `

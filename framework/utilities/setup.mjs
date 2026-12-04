@@ -121,7 +121,7 @@ function setup() {
     console.log('Next steps');
     console.log('  Review .env and set any required environment values locally.');
     console.log('  Run npm run check to validate the framework.');
-    console.log('  Run npm run test:all -- --list to see available tests.');
+    console.log('  Run npm test -- --list to see available tests.');
     if (process.platform === 'linux') {
       console.log(`  If Linux system libraries are missing, ask your administrator or run npx playwright install-deps ${browsers.join(' ')}.`);
     }

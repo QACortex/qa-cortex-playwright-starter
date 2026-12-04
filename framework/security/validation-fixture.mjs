@@ -3,9 +3,47 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import project from '../configuration/project.cjs';
 
 export const repository = 'example/synthetic-project';
+
+const singleBrowser = { browsers: ['chromium'], workers: 1 };
+const browsers = ['chromium', 'firefox', 'webkit'];
+const allBrowsers = { browsers, workers: 2 };
+
+// Keep starter compatibility scenarios reproducible in a consumer checkout.
+// Override related settings together when a test needs a different topology.
+export const syntheticSettings = {
+  configurationSchemaVersion: 1,
+  name: 'Synthetic Project', brand: 'Synthetic', brandMark: 'SP',
+  description: 'Synthetic execution results', titleLines: ['Synthetic', 'Project'],
+  homeUrl: 'https://example.invalid/', repository, previewPath: '/synthetic-project/', links: [],
+  defaultEnvironment: 'qa',
+  environments: {
+    qa: { baseURL: 'https://qa.example.invalid/' },
+    uat: { baseURL: 'https://uat.example.invalid/' },
+  },
+  applications: undefined,
+  suitePreflight: undefined,
+  authentication: { enabled: false, reuse: 'worker', maxAgeMinutes: 60 },
+  reporting: undefined,
+  publication: { policy: 'automation/synthetic-policy.mjs', repository, environment: 'qa' },
+  execution: {
+    fullyParallel: true, ...allBrowsers, defaultSuite: 'all',
+    suites: {
+      smoke: { ...singleBrowser, tag: '@smoke' },
+      sanity: { ...singleBrowser, tag: '@sanity' },
+      regression: { ...allBrowsers, tag: '@regression' },
+      all: { ...allBrowsers, matchAll: true },
+    },
+    timeout: 30_000, assertionTimeout: 5_000, localRetries: 0, ciRetries: 2,
+  },
+  browser: { headless: true, testIdAttribute: 'data-test', actionTimeout: 10_000, navigationTimeout: 30_000 },
+  evidence: { screenshot: 'only-on-failure', video: 'retain-on-failure', trace: 'retain-on-failure' },
+  qualityGates: {
+    gates: { quick: ['smoke', 'sanity'], release: ['smoke', 'sanity', 'regression'] },
+    failOnFlaky: true, failOnSkipped: true,
+  },
+};
 
 export function syntheticProject(overrides = {}) {
   const checkout = fileURLToPath(new URL('../../', import.meta.url));
@@ -20,18 +58,7 @@ export function syntheticProject(overrides = {}) {
   // Resolve the installed reporter dependencies without copying application files.
   symlinkSync(resolve(checkout, 'node_modules'), join(root, 'node_modules'), 'junction');
   writeFileSync(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({
-    ...project.settings,
-    name: 'Synthetic Project', brand: 'Synthetic', brandMark: 'SP',
-    description: 'Synthetic execution results', titleLines: ['Synthetic', 'Project'],
-    homeUrl: 'https://example.invalid/', repository, previewPath: '/synthetic-project/', links: [],
-    environments: {
-      qa: { baseURL: 'https://qa.example.invalid/' },
-      uat: { baseURL: 'https://uat.example.invalid/' },
-    },
-    suitePreflight: undefined,
-    applications: undefined,
-    reporting: undefined,
-    publication: { policy: 'automation/synthetic-policy.mjs', repository, environment: 'qa' },
+    ...syntheticSettings,
     ...overrides,
   }));
   writeFileSync(join(root, 'automation/synthetic-policy.mjs'), `const policy = {

@@ -9,8 +9,7 @@ import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { repository, syntheticProject } from '../security/validation-fixture.mjs';
-import project from '../configuration/project.cjs';
+import { repository, syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
 
 const startedAt = '2026-01-01T00:00:00.000Z';
 const stamp = seconds => new Date(Date.parse(startedAt) + seconds * 1000).toISOString();
@@ -227,7 +226,7 @@ test('consumer dashboards and history survive changed and removed selectors with
   const policy = { failOnFlaky: true, failOnSkipped: true };
   const gates = { deployment: ['critical', 'functional'], certification: ['critical', 'functional', 'e2e', 'complete'] };
   const instance = fixture(t, { defaultEnvironment: 'sit', environments, applications,
-    execution: { ...project.settings.execution, suites, defaultSuite: 'complete' }, qualityGates: { gates, ...policy } });
+    execution: { ...syntheticSettings.execution, suites, defaultSuite: 'complete' }, qualityGates: { gates, ...policy } });
   const { root } = instance;
   for (const { testDir } of Object.values(applications)) mkdirSync(join(root, testDir), { recursive: true });
   const original = { suite: 'critical', environment: 'sit', application: 'payments', applicationSnapshot: applications };
