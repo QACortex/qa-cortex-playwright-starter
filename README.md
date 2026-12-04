@@ -1,268 +1,247 @@
-# QA Cortex Playwright Starter
+<div align="center">
+  <h1>QA Cortex Playwright Starter</h1>
+  <p>A reusable, configuration-driven test automation framework built on Playwright and TypeScript.</p>
+  <p><strong>Framework v1.0.0</strong></p>
+  <p>
+    <a href="package.json"><img src="https://img.shields.io/badge/Playwright-45ba4b" alt="Built with Playwright"></a>
+    <a href="tsconfig.json"><img src="https://img.shields.io/badge/TypeScript-3178c6" alt="Written in TypeScript"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT licence"></a>
+    <a href="https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/pr-validation.yml"><img src="https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/pr-validation.yml/badge.svg?branch=main" alt="PR Validation workflow status on main"></a>
+  </p>
+</div>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![QA Cortex Test Automation](https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/test-automation.yml/badge.svg?branch=main)](https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/test-automation.yml)
+## Overview
 
-A reusable Playwright and TypeScript starter for browser automation. Its working example exercises a complete purchase in [QA Cortex Shop](https://qacortex.com/shop/), a public automation practice application with demo accounts, sample orders, and simulated payments. The scenario runs from sign-in through invoice download, order history, and logout.
+Build, run, manage, and report automated browser tests without designing a framework from scratch. Use native Playwright for test authoring and execution, and configure the framework to manage suites, quality gates, isolated evidence, reporting dashboards, and developer tooling.
 
-## Live Automation Dashboard
+QA Cortex Shop and Automation Lab are replaceable reference implementations. Use them to learn the framework, then bring your own application. Your team owns its configuration and application automation. QA Cortex maintains the reusable framework core.
 
-[![View Live Dashboard](https://img.shields.io/badge/View_Live_Dashboard-QA_Cortex-2e651d?style=for-the-badge)](https://qacortex.github.io/qa-cortex-playwright-starter/)
+**Contents**
 
-[![Live QA Cortex dashboard showing the execution summary, cross-browser results, and interactive report links](docs/assets/live-automation-dashboard.png)](https://qacortex.github.io/qa-cortex-playwright-starter/)
+- [Why QA Cortex?](#why-qa-cortex)
+- [Quick start](#quick-start)
+- [Framework architecture](#framework-architecture)
+- [Project structure](#project-structure)
+- [Configuration](#configuration)
+- [Test execution](#test-execution)
+- [Quality gates](#quality-gates)
+- [Reporting and dashboards](#reporting-and-dashboards)
+- [CI/CD integration](#cicd-integration)
+- [Developer tools](#developer-tools)
+- [Bring your own application](#bring-your-own-application)
+- [Documentation](#documentation)
+- [Version, roadmap and licence](#version-roadmap-and-licence)
 
-- Review the latest automation execution summary and individual results for Chromium, Firefox, and WebKit.
-- Explore the interactive [Playwright HTML report](https://qacortex.github.io/qa-cortex-playwright-starter/playwright/) and [Allure report](https://qacortex.github.io/qa-cortex-playwright-starter/allure/) when available.
-- GitHub Actions publishes the dashboard to GitHub Pages after eligible runs. Reports are included only after [public report security validation](docs/github-pages.md#interactive-report-safety).
+## Why QA Cortex?
 
-## What is included
+- **Use your own applications.** Define environments, browser projects, suites, and gates in typed configuration.
+- **Keep native Playwright workflows.** Use its locators, assertions, browser isolation, retries, UI mode, and Inspector. Organize application code with specs, typed fixtures, page objects, components, and flows.
+- **Make quality decisions with evidence.** Run independent suites or ordered gates. Review the reports and failure evidence from the exact execution.
+- **Get started and iterate quickly.** Use one-command setup, readiness diagnostics, scaffolding, and upgrade previews. Run the same framework checks locally and in pull requests, and dispatch application runs through GitHub Actions.
 
-- Two TypeScript shopping scenarios for existing and newly registered users.
-- Page objects, shared UI components, and nine named Playwright steps.
-- QA and UAT targets, local credential loading, and shared JSON fixtures.
-- HTML, JUnit, JSON, and Allure reports, plus terminal output and conditional GitHub Actions annotations.
-- Per-test invoice PDFs and retained failure screenshots, videos, and traces.
+## Quick start
 
-## Framework feature catalogue
+Install Git and Node.js with npm. Use the Node.js version in [`.nvmrc`](.nvmrc). Java is required only for Allure operations. On Linux, install any required browser system libraries separately as described in the [setup guide](docs/setup.md).
 
-| Feature | Description | Guide |
-| --- | --- | --- |
-| Environment management | Select environment settings and supply credentials locally. | [Configuration](docs/playwright-configuration.md) |
-| Page Object Model | Reuse typed page objects and UI components with direct construction or Playwright fixtures. | [Page objects](docs/page-object-model.md) · [Custom fixtures](docs/fixtures.md) |
-| Test data management | Keep static JSON inputs and environment settings separate. | [Test data](docs/test-data-management.md) |
-| Runtime Data Export & Reuse | Save approved business data from passing tests and read it in a later execution. | [Runtime data guide](docs/runtime-data-export.md) · [Synthetic JSON](docs/examples/runtime-data.sample.json) |
-| Parallel execution | Run isolated scenarios with Playwright workers. | [Configuration](docs/playwright-configuration.md) |
-| Assertions | Use native hard and soft assertions for different checkpoints. | [Coding standards](docs/coding-standards.md) |
-| Reporting and artifacts | Review Playwright HTML, Allure, machine-readable reports, and per-test artifacts. | [Reporting](docs/reporting.md) |
-| CI and public dashboard | Run automation through GitHub Actions and view eligible reports on GitHub Pages. | [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md) |
-
-In a spec under `automation/tests/shop/`, stage a validated business reference using Playwright's `testInfo`. The runtime reporter saves eligible passing attempts under a separate local directory for each execution. The same utility works with other applications.
-
-```ts
-import { stageRuntimeData } from '../../../framework/utilities/data-export.mjs';
-
-await stageRuntimeData(testInfo, { reference: validatedReference });
-```
-
-## Prerequisites and verified versions
-
-| Tool | Verified version |
-| --- | --- |
-| Node.js | 26.13.1 |
-| npm | 11.20.0 |
-| Playwright Test | 1.65.1 |
-| TypeScript | 6.0.3 |
-| Node.js type definitions | 26.6.11 |
-| Allure Playwright | 3.15.0 |
-| Allure Commandline | 2.46.2 |
-| Java | Temurin OpenJDK 21.0.8 |
-
-Install Git and Node.js with npm. The supported Node.js range is `>=26.13.1 <27`. Use the version in [`.nvmrc`](.nvmrc) to match CI. With nvm on macOS or Linux, run `nvm install` and `nvm use` from the repository root. On Windows, select that version in your Node version manager or installer. Java is required when generating Allure reports.
-
-## Quick Start
-
-Open a terminal in the project root, where `package.json` and the lockfile are located.
-
-```sh
+```bash
+git clone https://github.com/QACortex/qa-cortex-playwright-starter.git
+cd qa-cortex-playwright-starter
 npm run setup
-```
-
-Setup installs locked dependencies and the configured browsers, validates the project config and creates `.env` from `.env.example` if needed. Review `.env` locally and run `npm run test:all -- --list` to see available tests. [Setup and troubleshooting](docs/setup.md)
-
-Run `npm run doctor` to diagnose Node.js, dependencies, configuration, browser installations, suite discovery and reporting prerequisites. Doctor leaves installations and settings alone. [Doctor guide](docs/doctor.md)
-
-Run `npm run framework:version` to see the installed framework version and check configuration schema compatibility. Your project's package version is independent. [Version management](docs/version-management.md)
-
-Run `npm run framework:upgrade:preview -- --source=<local-release-directory>` to compare a candidate release before making manual changes. [Upgrade preview](docs/upgrade-preview.md)
-
-Run `npm run generate -- --type=page --app=banking --name=login --dry-run` to preview an automation scaffold. [Code scaffolding](docs/code-generation.md)
-
-For the bundled examples, use `ENV=qa` and the `QA_` keys, or use `ENV=uat` and the `UAT_` keys. The shell takes precedence over the file. [Environment and credential setup](docs/test-data-management.md)
-
-## Test Execution
-
-| Command | Batch 3 cases | Browser | Workers |
-| --- | --- | --- | ---: |
-| `npm run test:smoke` | TC-01 | Chromium | 1 |
-| `npm run test:sanity` | TC-02 | Chromium | 1 |
-| `npm run test:regression` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
-| `npm test` (starter default) or `npm run test:all` | TC-01 through TC-09 | Chromium, Firefox, WebKit | 2 |
-
-Start with `npm run test:smoke` for a credential-free run. `npm test` runs `execution.defaultSuite`, which is All in the starter and requires the selected environment's Shop sign-in and registration credentials. Shop Sanity requires sign-in credentials. Combined and Shop-selected Regression and All runs require both accounts. Use `--app=lab` with a named suite to exclude Shop from its credential preflight. Discovery also runs without Shop credentials.
-
-Use `npm run test:suite -- <suite-id> --list` to discover a configured suite, or omit `--list` to execute it. See [custom suite configuration](docs/playwright-configuration.md#configure-execution-suites).
-
-```powershell
+npm test -- --list
 npm run test:smoke
-npm test
-npm run test:all -- --list
-```
-
-Each Lab test opens the configured Lab home page and uses the sidebar to select its scenario. TC-09 checks the shipment status in order from Pending through Delivered. TC-02 and TC-03 share the [shopping workflow](docs/e2e-scenario.md) and run in separate browser contexts.
-
-### Quality gates
-
-Use the independent commands above to run one suite. Gates run whole suites sequentially and stop when a stage is blocked.
-
-```powershell
-npm run gate:quick
-npm run gate:release
-```
-
-Quick runs Smoke → Sanity and plans two browser test instances. Release runs Smoke → Sanity → Regression and plans 29 instances across nine unique cases. Regression intentionally repeats the Smoke and Sanity scenarios. Quick needs the selected environment’s existing Shop account. Release also needs its registration account unless eligible hosted QA synthetic registration applies. Gate commands reserve their full coverage and accept no execution overrides.
-
-Every run writes a summary and stage reports under `artifacts/quality-gates/<run-id>/`. See the [quality gate guide](docs/quality-gates.md) for the policy, dashboard preview, and failure diagnosis.
-
-Define your own gate sequences in `qualityGates.gates` and run one with `npm run gate -- <gate-id>`.
-
-## Flexible Execution Overrides
-
-Put native Playwright arguments after `--`. Explicit browser and worker choices take precedence over suite settings. Project defaults supply settings the suite leaves unspecified. File selection, `--grep` and `--grep-invert` narrow the selected suite.
-
-```powershell
-npm test -- --project=chromium
-npm test -- --project=chromium --project=firefox
-npm test -- --grep TC-01
-npm run test:regression -- --project=chromium --headed --workers=2
-npm run test:smoke -- automation/tests/lab/user-information.spec.ts --retries=1 --timeout=45000 --repeat-each=2 --max-failures=1
-```
-
-Use `--list` to preview the result before running tests. Use `--project` for browser selection. Suite commands use the checked-in config. To select a different config, run Playwright directly with `npx playwright test --config <file>`.
-
-## Reporting
-
-```powershell
-npm run test:fresh
 npm run report:html
-npm run report:allure
 ```
 
-`report:allure` generates the report and opens it after generation succeeds. The separate generation and open commands remain available for CI and troubleshooting.
+1. Clone the repository and enter its root directory.
+2. Run setup to install locked dependencies and configured browsers, validate the project, and create `.env` if it is absent.
+3. List the configured default suite to check discovery without launching browsers.
+4. Run Smoke to exercise one Lab scenario in Chromium without Shop credentials. The Lab application must be reachable for the test to run.
+5. Open the Playwright HTML report for the latest completed managed run.
 
-Every npm suite execution writes to its own directory under `artifacts/runs/`. `test:fresh` runs All and preserves earlier runs. Report commands use the latest completed managed run by default. Pass `-- --run=<run-id>` to select an earlier run. `reports:clean` removes only that run's generated reports and evidence while retaining its summary and runtime exports. See [reporting and artifact handling](docs/reporting.md).
+[Setup](docs/setup.md) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
 
-Generate and preview the local dashboard after a fresh run.
+## Framework architecture
 
-```powershell
-npm run test:fresh
-npm run report:allure:generate
-node framework/dashboard/build-dashboard.mjs
-node framework/dashboard/preview-dashboard.mjs
-```
+![QA Cortex architecture diagram showing consumer configuration and automation, native Playwright execution, isolated evidence, and reporting](docs/assets/qa-cortex-architecture-v4.1.svg)
 
-The loopback preview opens the native reports and gives access to matching runtime JSON and execution artifacts. Generate Allure after a failing run if raw results exist. See the [reporting guide](docs/reporting.md#dashboard-modes) for mode selection and access requirements.
+[PNG alternative](docs/assets/qa-cortex-architecture-v4.1.png) · [Download the standalone Architecture Explorer V4.1 HTML and open it locally](docs/assets/qa-cortex-architecture-explorer-v4.1.html)
 
-## Developer Tools
+The explorer simulates execution paths and lets you inspect individual architecture components. Download the HTML file and open it in a browser. The counters and gate outcomes in the explorer are illustrative.
 
-Pass Playwright options and test filters after `--`.
-
-| Command | Example |
-| --- | --- |
-| Rerun failures from a selected isolated execution | `npm run test:failed -- --run=<run-id>` |
-| Open UI mode with the Chromium tests available to inspect and run | `npm run test:ui -- --project=chromium` |
-| Step through the Lab form test in Playwright Inspector | `npm run test:debug -- automation/tests/lab/user-information.spec.ts --project=chromium` |
-| Record interactions against a local app using this repo's test ID attribute | `npm run codegen -- --test-id-attribute=data-test http://localhost:3000` |
-
-For a managed rerun, report selection supplies the original suite, environment, application, and browser selection. The rerun creates a new execution and leaves the source intact. Run it before cleaning the source's evidence. For custom native output or failure-state paths, use native Playwright.
-
-Selecting a Lab test directly requires no Shop credentials. If you select a Shop scenario in UI or Inspector, supply the credentials for that scenario. Codegen runs independently of the test configuration.
-
-## Framework Validation
-
-Run the checks used by PR validation, then list the Playwright tests without running them.
-
-```powershell
-npm run check
-npm run test:all -- --list
-```
-
-Use `npm run lint`, `npm run typecheck`, or `npm run test:validation` to run one check. Use `npm run lint:fix` to apply available lint fixes.
-
-## Run in GitHub Actions
-
-Pull requests targeting `main` run ESLint, TypeScript checking, framework validation tests, and Playwright discovery. Run the same checks locally with `npm run check` and `npx --no-install playwright test --list --reporter=list`. These checks require no Shop credentials, browser binaries, or hosted application access. See the [PR validation workflow guide](docs/github-actions.md#pull-request-validation).
-
-The manual workflow runs on Ubuntu 24.04 and uses Node.js 26.13.1 and Temurin 21. It installs Chromium for Smoke and Sanity, and Chromium, Firefox, and WebKit for Regression and All. The workflow must be on the repository's default branch before normal manual dispatch is available.
-
-1. In **Settings → Secrets and variables → Actions**, configure the [secrets for the selected environment and suite](docs/github-actions.md#workflow-secrets).
-2. Open **Actions → QA Cortex Test Automation → Run workflow**, select the branch and inputs, then start the run.
-3. Open the run's **Summary** to see the outcome, counts, duration, and links to available artifacts. Raw diagnostic downloads are available for 14 days when a private repository explicitly enables them.
-
-Select `qa` or `uat` and one of the four suites. Regression and All include registration. Only eligible QA runs can publish to Pages. See the [CI workflow guide](docs/github-actions.md) for credential and publication rules.
-
-## Repository structure
+## Project structure
 
 ```text
-qa-cortex-playwright-starter/
-├── automation/
-│   ├── tests/                # Lab and Shop specs
-│   ├── pages/                # App page objects
-│   ├── components/           # Shared UI within each app
-│   ├── fixtures/             # Test-scoped Lab and Shop page objects
-│   ├── test-data/            # Static fixtures
-│   ├── business-flows/       # Shared Shop journey
-│   └── publication-policy.mjs
-├── config/                   # Environment and project settings
-├── framework/
-│   ├── configuration/
-│   ├── dashboard/
-│   ├── reporting/
-│   ├── security/
-│   └── utilities/
-├── artifacts/                # Generated reports, evidence, exports, and dashboards
-├── docs/
-└── .github/workflows/test-automation.yml
+config/              Consumer-owned project settings and environment profiles
+automation/          Consumer-owned application automation
+  tests/             Scenario specifications
+  fixtures/          Playwright fixtures
+  pages/             Page objects
+  components/        Reusable application UI sections
+  business-flows/    Multi-page workflows
+  test-data/         Scenario inputs
+  utilities/         Application helpers
+framework/           QA Cortex-maintained framework core
+  configuration/     Configuration, suite and gate orchestration
+  reporting/         Report, evidence and analytics processing
+  dashboard/         Dashboard build and preview
+  security/          Publication validation and content controls
+  utilities/         Framework utilities and developer commands
+artifacts/           Generated runs, gate stages, reports and evidence
+docs/                Guides and architecture assets
+.github/workflows/   Consumer-configurable CI/CD integration
 ```
 
-Develop tests in `automation/`, edit project identity and environment targets in [`config/project.config.ts`](config/project.config.ts), and open outputs from `artifacts/`. Keep secrets and runtime overrides in `.env` or the shell. The reusable implementation lives in `framework/`. Local dependencies, `.env`, and generated `artifacts/` are ignored. The npm manifest is named `qa-cortex-playwright-starter` and is marked private.
+## Configuration
 
-### Replace the bundled examples
+[**`config/project.config.ts`**](config/project.config.ts) is the consumer configuration entry point.
 
-1. In your copy, remove the Shop and Lab subfolders under `automation/` and remove the example publication policy and its test. Put your own specs under `automation/tests/`.
-2. Edit `config/project.config.ts`. Set your project identity and replace the environment profiles with your own. One application needs only `baseURL`, for example `environments: { qa: { baseURL: 'http://localhost:3000/' } }`. Remove the example `applications`, `suitePreflight`, `publication` and `reporting` settings.
-3. Update your copy of `.env.example` and replace the example secret mappings in the manual workflow with the credentials your application needs. Keep actual values in your local `.env`, shell, or GitHub secrets. Local and Internal reporting require no publication policy.
-4. Tag your Smoke tests with `@smoke`, your Sanity tests with `@sanity`, and every test intended for Regression with `@regression`. The All suite discovers every spec. Start your application, then run `npm run check`, `npm run test:all -- --list`, and `npm run test:smoke`.
+| Configure | Settings |
+| --- | --- |
+| Project and targets | Identity, branding, QA and UAT profiles, custom non-production environments, and one or more applications |
+| Execution | Browser selection, custom suites and gates, workers, retries, timeouts, and parallelism |
+| Evidence and integrations | Evidence retention, reporting labels, optional application preflight and publication policies, and optional authentication-state reuse |
 
-See the [configuration guide](docs/playwright-configuration.md) for optional preflight checks and publication approval.
+QA is the shipped default. Shell or CI environment variables take precedence over local `.env` values. Authentication-state reuse is disabled in the shipped starter. Production environments are intentionally unsupported.
 
+[Playwright configuration](docs/playwright-configuration.md) · [Multiple applications](docs/multi-application.md) · [Authentication state](docs/authentication.md)
+
+## Test execution
+
+The bundled starter includes **nine unique example scenarios** across Shop and Lab. These are the default suite selections.
+
+| Suite | Command | Browsers | Planned instances |
+| --- | --- | --- | ---: |
+| Smoke | `npm run test:smoke` | Chromium | 1 |
+| Sanity | `npm run test:sanity` | Chromium | 1 |
+| Regression | `npm run test:regression` | Chromium, Firefox, WebKit | 27 |
+| All | `npm run test:all` | Chromium, Firefox, WebKit | 27 |
+
+```bash
+npm test
+npm run test:suite -- regression
+npm run test:regression -- --project=firefox
+npm run test:all -- --app=lab
+npm run test:smoke -- --headed
+```
+
+`npm test` and `npm run test:fresh` use the configured default suite, which ships as All. Add `--list` after npm’s `--` to preview a selection. Managed executions each receive a new run directory.
+
+Shop Sanity needs an existing-user account for the selected environment. Starter Regression and All require existing-user and separate registration credentials when Shop is selected or included. Lab-only runs and discovery do not require Shop credentials. [Environment and credential setup](docs/test-data-management.md#environment-and-credentials)
+
+## Quality gates
+
+| Bundled gate | Ordered suites | Planned instances |
+| --- | --- | ---: |
+| Quick | Smoke → Sanity | 2 |
+| Release | Smoke → Sanity → Regression | 29 |
+
+```bash
+npm run gate:quick
+npm run gate:release
+npm run gate -- release
+```
+
+Each gate stage writes isolated evidence. When a stage is blocked, subsequent stages remain **not executed**. Consumers can configure custom ordered gates. [Quality gate configuration and reports](docs/quality-gates.md)
+
+## Reporting and dashboards
+
+Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw results, and configured failure screenshots, videos, and traces. A dashboard can include matching runtime JSON and eligible PDF evidence. Generate Allure HTML from the raw results when needed. Allure operations require Java.
+
+![Example QA Cortex execution dashboard showing results by browser and links to available reports](docs/assets/live-automation-dashboard.png)
+
+*Example execution dashboard.* [View the live dashboard](https://qacortex.github.io/qa-cortex-playwright-starter/)
+
+| Command | Purpose |
+| --- | --- |
+| `npm run report:html` | Open the selected Playwright HTML report |
+| `npm run report:allure` | Generate and open the selected Allure report |
+| `npm run report:allure:generate` | Generate Allure HTML for dashboard use |
+| `npm run report:allure:open` | Open existing Allure HTML |
+
+Replace every `<run-id>` with the **same managed execution ID** printed by the suite command. Use the loopback URL printed by the preview command.
+
+```bash
+npm run report:html -- --run=<run-id>
+npm run report:allure:generate -- --run=<run-id>
+node framework/dashboard/build-dashboard.mjs --run=<run-id>
+node framework/dashboard/preview-dashboard.mjs --run=<run-id>
+```
+
+| Execution path | Artifact location |
+| --- | --- |
+| Managed independent run | `artifacts/runs/<run-id>/` |
+| Quality Gate | `artifacts/quality-gates/<gate-id>/`, with a directory per reached stage |
+| Direct Playwright, UI, or Inspector | Shared output paths under `artifacts/` |
+
+- **Local:** Preview the selected run, its evidence, and available execution history and flaky analytics.
+- **Internal:** Preview private evidence. Historical access is limited to explicitly authorized executions.
+- **Public:** Publication requires authorized hosted execution, validated evidence, and applicable policy approval. Test outcome, native report approval, and deployment are separate decisions. Public output excludes execution history and flaky analytics.
+
+[Reporting, artifact retention, and analytics](docs/reporting.md)
+
+## CI/CD integration
+
+| Workflow | What it runs |
+| --- | --- |
+| [PR Validation](.github/workflows/pr-validation.yml) | On pull requests targeting `main`, installs locked dependencies and runs ESLint, TypeScript checking, framework tests, and Playwright discovery. Application browser tests do not run. |
+| [QA Cortex Test Automation](.github/workflows/test-automation.yml) | Manual hosted QA or UAT execution. Runs an independent suite, Quick Gate, or Release Gate. Installs browsers for the selected execution, retains run evidence, and supports conditional private Internal artifacts and eligible Public publication. |
+
+[GitHub Actions setup and secrets](docs/github-actions.md) · [GitHub Pages publication](docs/github-pages.md)
+
+## Developer tools
+
+| Command | Purpose |
+| --- | --- |
+| `npm run setup` | Install dependencies and browsers, validate configuration, and prepare a missing `.env` |
+| `npm run doctor` | Diagnose project readiness and common setup issues |
+| `npm run generate -- --help` | List application scaffolds and dry-run options |
+| `npm run framework:version` | Show the framework version and configuration schema compatibility |
+| `npm run framework:upgrade:preview -- --help` | Show how to compare local directories without applying changes |
+| `npm run test:failed` | Replay failures from a compatible completed execution with native failed-test state |
+| `npm run test:ui` | Open native Playwright UI mode |
+| `npm run test:debug` | Step through tests in Playwright Inspector |
+| `npm run codegen` | Record browser interactions and generate starter code |
+| `npm run check` | Run ESLint, TypeScript checking, and framework validation tests |
+
+[Code generation](docs/code-generation.md) · [Upgrade preview](docs/upgrade-preview.md) · [Run selection and report commands](docs/reporting.md#select-an-isolated-run)
+
+## Bring your own application
+
+1. Clone or download the starter.
+2. Complete setup from the project root.
+3. Set your project identity and environment URLs in `config/project.config.ts`. A single application can use a primary `baseURL` within its environment profile.
+4. Add your specs, fixtures, page objects, and data under `automation/`.
+5. Remove the bundled examples after migrating their configuration references. Update or remove their credential keys, preflight hook, reporting settings, and publication policy as appropriate.
+6. Discover a configured suite and run a representative test against your application.
+7. Review the selected execution’s reports and evidence.
+8. Update your workflow choices and environment secret mappings for hosted execution. Configure publication approval separately if needed.
+
+**Banking example** — one possible consumer folder layout:
+
+```text
+automation/
+  tests/banking/account-summary.spec.ts
+  fixtures/banking/banking.fixture.ts
+  pages/banking/account-summary.page.ts
+  test-data/banking/accounts.json
+```
+
+Keep your application changes in consumer-owned configuration, automation, and workflow integration. The reusable implementation stays in `framework/`. [Configure one or more applications](docs/multi-application.md) · [Workflow customization](docs/github-actions.md#consumer-workflow-inputs)
 
 ## Documentation
 
-| Guide | What it covers |
+| Topic | Guides |
 | --- | --- |
-| [Playwright configuration](docs/playwright-configuration.md) | Runner settings, browser projects, and optional reference configurations |
-| [Coding standards](docs/coding-standards.md) | Naming, locators, assertions, and test tags |
-| [Page Object Model](docs/page-object-model.md) | Page and component responsibilities with source examples |
-| [Custom fixtures](docs/fixtures.md) | Native fixtures and traditional versus fixture-based POM |
-| [Multiple applications](docs/multi-application.md) | Application targets, suite selection and dashboard filters |
-| [Test data management](docs/test-data-management.md) | Environment values, fixtures, and runtime data |
-| [End-to-end scenario](docs/e2e-scenario.md) | Nine stages and their assertions |
-| [Reporting](docs/reporting.md) | Commands, outputs, retention, and validation |
-| [Troubleshooting](docs/troubleshooting.md) | Common setup, test, and reporting failures |
-| [GitHub Actions](docs/github-actions.md) | PR validation, manual dispatch, secrets, and CI artifacts |
-| [GitHub Pages](docs/github-pages.md) | Public dashboard, local preview, and deployment safeguards |
-| [Development roadmap](docs/development-roadmap.md) | Implemented phases and future work |
+| Getting started | [Setup](docs/setup.md) · [Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Configuration | [Playwright configuration](docs/playwright-configuration.md) · [Multiple applications](docs/multi-application.md) · [Authentication state](docs/authentication.md) |
+| Automation development | [Coding standards](docs/coding-standards.md) · [Page Object Model](docs/page-object-model.md) · [Fixtures](docs/fixtures.md) · [End-to-end example](docs/e2e-scenario.md) |
+| Test data | [Environment and test data](docs/test-data-management.md) · [Static and dynamic data](docs/test-data.md) · [Runtime exports](docs/runtime-data-export.md) |
+| Execution and reporting | [Quality gates](docs/quality-gates.md) · [Reporting and analytics](docs/reporting.md) |
+| CI/CD and publication | [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md) |
+| Developer tools and maintenance | [Code scaffolding](docs/code-generation.md) · [Version management](docs/version-management.md) · [Upgrade preview](docs/upgrade-preview.md) · [Development roadmap](docs/development-roadmap.md) |
 
-## Development status
+## Version, roadmap and licence
 
-Phases 1–7 are implemented. The checkout journey and report generation passed across all three browser projects. A separate intentional failure verified screenshot, video, and trace retention. Phase 7 completed hosted validation. The manual GitHub Actions workflow passed on Chromium, Firefox, and WebKit. A separate intentional hosted failure verified that the job stayed failed and retained diagnostic artifacts. The live dashboard and interactive reports are published through GitHub Actions and GitHub Pages. See the [development roadmap](docs/development-roadmap.md).
+**v1.0.0** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
 
-Stage 5 progress includes completed **IMP-10 – Reporting configuration and run isolation** and deferred **NEW-16 – Failure categorisation**. IMP-10 passed **129 framework tests** and **58 QA application test instances**, preserved **85 artifact files**, and passed manual dashboard verification. Live GitHub Actions and GitHub Pages validation for isolated reporting remains pending Stage 5 integration. See the [Stage 5 roadmap](docs/development-roadmap.md#stage-5-reporting-and-analytics).
-
-**IMP-09 – Runtime export simplification** is complete through verification of the existing two-argument API and updates to the [runtime export guide](docs/runtime-data-export.md).
-
-**IMP-11 – Public reporting security modularisation** is complete. Shared scanning moved into `public-content-validation.mjs`, with publication rules, eligibility and artifact contracts unchanged. Validation recorded **130 passing framework tests**, **35 passing targeted security and reporting tests**, and **38 matching Public bundle entries**. Live hosted validation remains pending Stage 5 integration.
-
-**IMP-17 – Generic Execution Configuration** is complete. Consumers can define suites, choose a default suite, and configure Quality Gates. Doctor discovers their suites, setup points to the configured default, and saved dashboards and history remain accessible after selectors change. Independent browser execution and configuration-independent validation fixtures were verified. The starter passed **150/150** tests, and the independent consumer passed **141/141** in both configurations. All **71/71 framework files** matched, and **700/700 retained historical artifact files** were unchanged.
-
-**NEW-14 – Historical Execution Analytics** is complete. The [Execution History tab](docs/reporting.md#execution-history) separates independent runs from Quality Gates, supports dynamic filters and history ranges, and charts pass rates and duration for comparable runs. Local and authorized Internal previews link to previous dashboards and their run-specific Playwright HTML and Allure reports. Public reports exclude history. Three comparable Smoke runs passed with **100% latest and average pass rates** and an **11.097-second average wall-clock duration**. Validation passed **150/150 framework tests** and **23/23 targeted analytics and security tests**. All **2,794 existing execution and gate artifact files** remained unchanged, all **six native report links** worked, and final manual dashboard verification passed.
-
-**NEW-15 – Flaky Test Analytics** is complete. The [Flaky Tests view](docs/reporting.md#flaky-tests) uses native Playwright outcomes to count unique logical tests, flaky occurrences, and eligible instances. It shows comparable trends, browser breakdowns, ranked tests, and previous dashboard links. It shares History filters, keeps independent and Quality Gate results separate, and shows missing or partial coverage. The generic consumer passed controlled Chromium and Firefox retry validation, and all **13 manual dashboard acceptance checks** passed. History is available in Local and explicitly authorized Internal previews. Public output excludes flaky analytics.
-
-Allure may count a recovered retry as passed. Native Playwright outcomes are authoritative for flaky analytics. The [known Public Allure identifier limitation](docs/reporting.md#public-allure-identifier-limitation) remains, with the deterministic fixture corrected and production scanning unchanged.
-
-The backlog contains **45 improvements**. **31 are completed**, **2 are deferred**, and **12 are pending**, for **68.9% completion**. Stage 5 functional implementation is complete. Final integration testing, PR validation, merge, and hosted verification remain pending.
-
-## License
-
-The source and documentation are available under the [MIT License](LICENSE).
+[Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)
