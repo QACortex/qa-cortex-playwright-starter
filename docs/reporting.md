@@ -34,7 +34,7 @@ A custom reporter can be supplied as a module name or a relative path in the rep
 
 Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.
 
-`npm run test:fresh` runs All in a new isolated directory and keeps earlier reports, evidence, and runtime exports. Other npm suite commands also isolate each execution by default. Direct Playwright, UI mode, and Inspector can update shared native reports and append raw Allure results.
+`npm run test:fresh` runs `execution.defaultSuite` in a new isolated directory and preserves earlier managed reports, evidence, and runtime exports. The bundled starter defaults to All. Consumers can configure a different default suite. Other npm suite commands also isolate each execution by default. Direct Playwright, UI mode, and Inspector can update shared native reports and append raw Allure results.
 
 ```powershell
 npm run test:fresh
@@ -91,13 +91,13 @@ Directories are created when their output is generated. Keep report destinations
 
 ## GitHub Actions artifacts
 
-The [manual CI workflow](github-actions.md) generates Playwright and Allure reports. It uploads raw HTML, Allure results, JUnit, JSON, and per-test artifacts for 14 days only when private diagnostics are enabled in a private repository. Public runs use the aggregate summary and the separate Pages validation policy. Both suites can qualify for interactive Pages reports with approved synthetic inputs and independent content validation. Raw artifacts remain restricted.
+The [manual CI workflow](github-actions.md) generates Playwright and Allure reports. It uploads raw HTML, Allure results, JUnit, JSON, and per-test artifacts for 14 days only when private diagnostics are enabled in a private repository. Public runs use the aggregate summary and the separate Pages validation policy. Eligible hosted executions can include interactive Pages reports when their inputs are approved and each report passes content validation. Raw artifacts remain restricted.
 
 ## Public report policy
 
 QA Cortex Shop is a public automation practice application that uses demo accounts, simulated payments, and sample order data. Publicly accessible reports must contain only approved demo information. The fact that the target application is public does not make captured login values, sessions, or order and network details suitable for publication.
 
-The [Pages dashboard](github-pages.md) publishes a separate summary containing approved fields such as browser, outcome, counts, and duration. Validated demo copies of the interactive Playwright and Allure reports can accompany the summary. The originals, raw JUnit and JSON, logs, traces, screenshots, videos, and unapproved attachments belong in restricted storage. Approved simulator invoices can appear inside the reviewed report copies. Review the complete publishable bundle, including embedded data and linked files. GitHub Actions log masking does not sanitize generated artifacts, and signed-in users with read access to a public repository can download its Actions artifacts.
+The [Pages dashboard](github-pages.md) publishes a separate summary containing approved fields such as browser, outcome, counts, and duration. Hosted authorization applies before approval of specific evidence. A local run, selection of QA, or a manually supplied `PUBLIC_DEMO_APPROVED` flag does not authorize Public publication. Validated demo copies of the interactive Playwright and Allure reports can accompany the summary. The originals, raw JUnit and JSON, logs, traces, screenshots, videos, and unapproved attachments belong in restricted storage. Approved simulator invoices can appear inside the reviewed report copies. Review the complete publishable bundle, including embedded data and linked files. GitHub Actions log masking does not sanitize generated artifacts, and signed-in users with read access to a public repository can download its Actions artifacts.
 
 ### Public Allure identifier limitation
 
@@ -152,7 +152,9 @@ Pass rate is `passed / (passed + failed + flaky) × 100`. Skipped instances are 
 
 Saved reports and same-mode dashboard links remain accessible after suites, environments, applications or gates are renamed or removed. Following a link opens the saved files. The preview does not regenerate them. When an older managed run has no recorded application mapping, the overview shows application ownership as **Unavailable**. A historical dashboard grants no rerun eligibility. Reruns still require the recorded selectors and compatible selection in current configuration.
 
-Local preview can navigate saved Local dashboards. Internal history requires an explicitly selected Internal execution and serves only that authorized context. Public dashboards exclude history. A static Local or Internal dashboard can display its saved overview, but its history tab needs the loopback preview to query retained artifacts. Hosted runners have separate workspaces, so cross-workflow trends require separately retaining and restoring the relevant private execution artifacts. A Pages deployment does not collect history. Historical gate records remain available even when the current project defines no gates.
+The Local loopback preview can query retained runs and gates and open saved Local dashboards. A static Local or downloaded Internal bundle can display its saved overview and included files. History and flaky analytics require the Node preview and the underlying private summaries and native results in their expected run or gate directories. The dashboard bundle alone does not provide those inputs.
+
+An Internal preview also requires explicit selection of the authorized execution. Set `REPORT_MODE=internal` and start `node framework/dashboard/preview-dashboard.mjs "--run=$run"` for an independent run, or `node framework/dashboard/preview-dashboard.mjs "$gate"` for a gate, using the saved IDs. Internal history and flaky analytics are scoped to that selection. An independent preview running in GitHub Actions must additionally match the hosted execution and attempt. Public dashboards and Public previews exclude both analytics views. Hosted runners have separate workspaces, so Local cross-workflow trends require separately retaining and restoring the relevant private artifacts. Historical gate records remain available even when the current project defines no gates.
 
 ### Flaky Tests
 
@@ -198,9 +200,9 @@ Build after a fresh execution and after generating Allure HTML. Managed dashboar
 
 | `REPORT_MODE` | Output | Access |
 | --- | --- | --- |
-| `local` (default) | `<execution-root>/dashboard/local/` | Node preview on loopback. Displays available native reports and diagnostic files. |
-| `internal` | `<execution-root>/dashboard/internal/` | Serve behind authenticated internal hosting or keep in trusted storage. |
-| `public` | `artifacts/runs/<run-id>/dashboard/public/` for independent hosted runs | Eligible QA main-branch dispatches. Publication verifies the explicit run ID, workflow run and attempt, authorization, complete results, and existing content safeguards. |
+| `local` (default) | `<execution-root>/dashboard/local/` | Shows available private reports and evidence. Use the loopback preview for history and flaky analytics from retained artifacts. |
+| `internal` | `<execution-root>/dashboard/internal/` | Keep the downloaded overview and evidence in trusted storage or serve behind authenticated hosting. Analytics require an explicitly selected Internal preview with the underlying artifacts. |
+| `public` | `<execution-root>/dashboard/public/` for eligible hosted runs or gates | Authorized QA dispatches on `main` can publish a validated summary and approved evidence. History and flaky analytics are excluded. |
 
 Build and preview with the same mode and run ID. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Managed dashboards use the recorded suite and environment. For a legacy individual suite build, set `SELECTED_SUITE`. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
 

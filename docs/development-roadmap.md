@@ -7,12 +7,14 @@
 | Phase | Delivered |
 | --- | --- |
 | 1 | Repository foundation, Node.js/TypeScript/Playwright tooling, tracked lockfile and environment template, ignored local files and generated artifacts. |
-| 2 | Hybrid environment selection using JSON mappings and local environment variables, validated HTTP(S) base URLs, QA default, and production opt-in. |
+| 2 | Historical implementation: hybrid environment selection using JSON mappings and local environment variables, validated HTTP(S) base URLs, a QA default, and a production opt-in. Environment configuration and production selection were superseded. |
 | 3 | Test discovery, execution, worker limits, retries, failure handling, timeouts, and filter reference options. |
 | 4 | Shared browser and context defaults, Chromium/Firefox/WebKit projects, and an annotated 22-section configuration with optional examples. |
 | 5 | Authentication, catalogue, cart, checkout, order confirmation, invoice download, order history, order details modal, and logout. Reusable components and external JSON fixtures support the single shopping spec. |
 | 6 | HTML, JUnit, JSON, Allure, List, conditional GitHub annotations, failure retention, report scripts, and invoice attachments. |
 | 7 | Manual [GitHub Actions workflow](github-actions.md) with browser selection, QA secrets, report artifacts, and a run summary. Hosted cross-browser and intentional failure validation are complete. |
+
+Current environment settings live in the typed [`config/project.config.ts`](../config/project.config.ts), which replaced the historical JSON mappings. QA remains the default, UAT is included, and consumers can define additional non-production environments. The loader rejects reserved production selectors. Production execution is intentionally unsupported.
 
 See [the scenario](e2e-scenario.md) and [reporting validation](reporting.md) for current coverage.
 
