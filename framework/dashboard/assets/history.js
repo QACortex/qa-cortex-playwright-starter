@@ -513,6 +513,55 @@ const comparableLabel = row => row.kind === 'gate'
   : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment),
     application(row.selection.application), browserSet(row.selection.browsers)].join(' · ');
 
+function coverageExecution(row) {
+  const execution = html('div');
+  const kindLabel = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType);
+  const details = html('details');
+  details.className = 'history-execution-details';
+  const shortId = row.id.length > 20 ? row.id.slice(0, row.id.indexOf('-') + 1) + '…' + row.id.slice(-12) : row.id;
+  const toggle = html('summary');
+  toggle.append(html('code', shortId), html('span', 'Details'));
+  const identifier = html('p');
+  identifier.className = 'history-full-id';
+  identifier.append(html('code', row.id));
+  const copy = html('button', 'Copy full ID');
+  copy.type = 'button';
+  const feedback = html('p');
+  feedback.className = 'hint';
+  feedback.setAttribute('role', 'status');
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(row.id);
+      feedback.textContent = 'Execution ID copied.';
+    } catch {
+      feedback.textContent = 'Clipboard unavailable. Select and copy the full ID above.';
+    }
+  });
+  details.append(toggle, identifier, copy, feedback);
+  const metadata = html('dl');
+  for (const [name, value] of [
+    ['Source run ID', row.sourceRunId],
+    ['Suite', row.selection.suite && recordedLabel(row.selection.suite)],
+    ['Environment', row.selection.environment && recordedLabel(row.selection.environment)],
+    ['Application', application(row.selection.application)],
+    ['Browsers', browserSet(row.selection.browsers)],
+    ['Outcome', row.outcome && label(row.outcome)],
+    ['Scope', row.selection.scope && label(row.selection.scope)],
+  ]) {
+    if (value && value !== missing) metadata.append(html('dt', name), html('dd', value));
+  }
+  if (metadata.children.length) details.append(metadata);
+  if (row.stages?.length) {
+    const list = html('ol');
+    for (const stage of row.stages) list.append(html('li', recordedLabel(stage.suite) + ' · ' +
+      label(stage.status) + (stage.status === 'not-executed' ? '' :
+        ' · ' + (stage.counts ? number(stage.counts.flaky) + ' flaky' : missing))));
+    details.append(html('p', 'Stages'), list);
+  }
+  execution.append(details, html('small', date(row.completedAt) + ' · ' + kindLabel), comparisonNote(row));
+  return execution;
+}
+
 function renderFlakyTrend() {
   const group = flakyHistory.trend.find(item => item.groupId === element('flaky-group').value);
   const selected = new Map(group?.series.flatMap(series => series.points.map(point => [point.id, point])));
@@ -572,20 +621,9 @@ function renderFlaky(data) {
     metrics.eligibleInstances === 0 ? 'No eligible test instances.' : 'Flaky test rankings are unavailable.',
   confirmedZero ? 'flaky-empty-confirmed' : undefined);
   rows(element('flaky-executions'), data.records.map(row => {
-    const execution = html('div');
-    execution.append(html('code', row.id), html('small', date(row.completedAt) + ' · ' +
-      (row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType))));
-    execution.append(comparisonNote(row));
-    if (row.stages?.length) {
-      const stages = html('details');
-      const list = html('ol');
-      for (const stage of row.stages) list.append(html('li', recordedLabel(stage.suite) + ' · ' +
-        label(stage.status) + (stage.status === 'not-executed' ? '' :
-          ' · ' + (stage.counts ? number(stage.counts.flaky) + ' flaky' : missing))));
-      stages.append(html('summary', 'Stages'), list);
-      execution.append(stages);
-    }
-    return [execution, label(row.coverage), number(row.counts?.flaky), number(row.eligibleInstances), dashboardLink(row)];
+    const coverage = html('span', label(row.coverage));
+    coverage.className = 'history-coverage-value';
+    return [coverageExecution(row), coverage, number(row.counts?.flaky), number(row.eligibleInstances), dashboardLink(row)];
   }), 5, 'No matching executions.');
   const reruns = data.metrics.failedTestRerun;
   const showReruns = reruns.coverage.complete + reruns.coverage.partial + reruns.coverage.unavailable > 0;

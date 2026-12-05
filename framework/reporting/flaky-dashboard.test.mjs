@@ -30,7 +30,7 @@ class Option {
   constructor(textContent, value) { Object.assign(this, { textContent, value }); }
 }
 
-function dashboard() {
+function dashboard(writeText = async () => {}) {
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -47,6 +47,7 @@ function dashboard() {
     document: { documentElement: { dataset: {} }, getElementById: element,
       createElement: () => new Element(), createElementNS: () => new Element() },
     localStorage: { getItem: () => null },
+    navigator: { clipboard: { writeText } },
     FormData: class { *[Symbol.iterator]() {
       for (const name of names) if (!field(name).disabled) yield [name, field(name).value];
     } },
@@ -233,4 +234,44 @@ test('history explains recorded eligibility and presents browser names without c
   const note = field('flaky-executions').children[0].children[0].children[0].children[2];
   assert.equal(note.children[1].textContent, 'Flaky evidence is incomplete for this selection.');
   assert.equal(field('flaky-ranking').children[0].children[2].children[0], 'WebKit (1)');
+});
+
+test('execution coverage abbreviates display IDs and copies the unchanged execution ID', async () => {
+  const copied = [];
+  let clipboardUnavailable = false;
+  const { field, respond } = dashboard(async value => {
+    if (clipboardUnavailable) throw new Error('Clipboard unavailable');
+    copied.push(value);
+  });
+  const id = 'run-20260101T100000000Z-' + 'a'.repeat(32);
+  const sourceRunId = 'run-20260101T090000000Z-' + 'b'.repeat(32);
+  const dashboardHref = '/synthetic-project/_executions/independent/' + id + '/';
+  await respond(options);
+  await respond(trends);
+  field('flaky-view').handlers.get('click')();
+  await respond(options);
+  await respond({ ...flaky(0), records: [{
+    id, sourceRunId, dashboardHref, completedAt: '2026-01-01T10:00:00Z', kind: 'independent',
+    executionType: 'failed-test-rerun', outcome: 'passed', coverage: 'complete', counts: { flaky: 0 }, eligibleInstances: 1,
+    selection: { suite: 'settlement', environment: 'preview', application: 'ledger', browsers: ['chromium'], scope: 'filtered' },
+    comparison: { eligibility: 'excluded' },
+  }] });
+  const [execution, coverage, occurrences, eligible, link] = field('flaky-executions').children[0].children;
+  const [details, , eligibility] = execution.children[0].children;
+  const [toggle, full, copy, feedback, metadata] = details.children;
+  assert.equal(toggle.children[0].textContent, 'run-…aaaaaaaaaaaa');
+  assert.equal(full.children[0].textContent, id);
+  assert.deepEqual(metadata.children.slice(0, 2).map(item => item.textContent), ['Source run ID', sourceRunId]);
+  assert.equal(coverage.children[0].textContent, 'Complete');
+  assert.equal(eligibility.children[0].textContent, 'Excluded from trends');
+  assert.equal(occurrences.children[0], '0');
+  assert.equal(eligible.children[0], '1');
+  assert.equal(link.children[0].href, dashboardHref);
+  await copy.handlers.get('click')();
+  assert.deepEqual(copied, [id]);
+  assert.equal(feedback.textContent, 'Execution ID copied.');
+  clipboardUnavailable = true;
+  await copy.handlers.get('click')();
+  assert.match(feedback.textContent, /Select and copy the full ID/);
+  assert.equal(full.children[0].textContent, id);
 });
