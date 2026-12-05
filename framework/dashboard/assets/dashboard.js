@@ -242,10 +242,46 @@ async function openJson(file) {
   }
 }
 
+const exportTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
+const formatExportTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
+  ? exportTime.format(new Date(value)) + ' UTC' : null;
+
+function exportAction(element, iconText, caption, description) {
+  const icon = document.createElement('span');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = iconText;
+  element.textContent = '';
+  const textLabel = document.createElement('span');
+  textLabel.textContent = caption;
+  element.append(icon, textLabel);
+  element.setAttribute('aria-label', description);
+  return element;
+}
+
+function exportDetails(file, attempt) {
+  const details = document.createElement('details');
+  const toggle = document.createElement('summary');
+  toggle.textContent = 'Details';
+  const metadata = document.createElement('dl');
+  for (const [key, value] of [
+    ['Full run ID', file.runId], ['Filename', file.name], ['File size', displayNumber(file.size) + ' bytes'],
+    ['Environment', selectorLabel(file.environment)], ['Execution timestamp', formatExportTime(file.executedAt) ? file.executedAt : '—'],
+    ['Attempt', attempt],
+  ]) {
+    const term = document.createElement('dt');
+    term.textContent = key;
+    const description = document.createElement('dd');
+    description.textContent = value ?? '—';
+    metadata.append(term, description);
+  }
+  details.append(toggle, metadata);
+  return details;
+}
+
 function renderDownloads(summary, application) {
   const status = summary.runtimeStatus;
-  const rows = (Array.isArray(summary.runtime) ? summary.runtime : [])
-    .filter(file => safeDownload(file?.path) && (!application || file.application === application));
+  const exports = (Array.isArray(summary.runtime) ? summary.runtime : []).filter(file => safeDownload(file?.path));
+  const rows = exports.filter(file => !application || file.application === application);
   text('runtime-status', application && !rows.length ? 'No runtime exports for this application.' :
     [label(status?.state), status?.reason, status?.blocked ? 'Some exports were withheld by policy.' : ''].filter(Boolean).join(' '));
   const zip = byId('runtime-zip');
@@ -262,30 +298,76 @@ function renderDownloads(summary, application) {
   };
   byId('runtime-controls').hidden = !rows.length;
   byId('runtime-table').hidden = !rows.length;
+  byId('runtime-count').hidden = !rows.length;
+  byId('runtime-context').hidden = true;
   const filters = ['browser', 'testId', 'attempt'];
   const value = (file, key) => key === 'attempt' ? 'Repeat ' + file.repeatIndex + ' / retry ' + file.retry : file[key];
   function renderRows() {
+    const shown = rows.filter(file => filters.every(key => !byId('filter-' + key).value ||
+      byId('filter-' + key).value === value(file, key)));
+    const common = key => shown.length && shown.every(file => file[key] === shown[0][key]) ? shown[0][key] : null;
+    const environment = common('environment');
+    const runId = common('runId');
+    const sameExecution = runId && environment && environment === summary.environment &&
+      (summary.executionIdentity?.runId === runId || exports.every(file => file.runId === runId && file.environment === environment));
+    const timestamp = (sameExecution ? formatExportTime(summary.startedAt) : null) ?? formatExportTime(common('executedAt'));
+    const context = [
+      environment && selectorLabel(environment),
+      sameExecution && summary.suite && selectorLabel(summary.suite) + ' suite',
+      timestamp,
+    ].filter(Boolean).join(' · ');
+    text('runtime-context', context);
+    byId('runtime-context').hidden = !context;
+    text('runtime-count', shown.length === rows.length
+      ? displayNumber(rows.length) + (rows.length === 1 ? ' export' : ' exports')
+      : 'Showing ' + displayNumber(shown.length) + ' of ' + displayNumber(rows.length) + ' exports');
     const tbody = byId('runtime-rows');
     tbody.replaceChildren();
-    for (const file of rows) {
-      if (filters.some(key => byId('filter-' + key).value && byId('filter-' + key).value !== value(file, key))) continue;
+    for (const file of shown) {
       const row = tbody.insertRow();
-      const when = new Date(file.executedAt);
-      for (const cell of [file.title, label(file.browser) + ' / ' + selectorLabel(file.environment),
-        file.runId + ' · ' + (Number.isFinite(when.getTime()) ? date.format(when) + ' UTC' : '—') + ' · ' + value(file, 'attempt'),
-        file.name + ' · ' + file.type + ' · ' + displayNumber(file.size) + ' bytes']) {
-        row.insertCell().textContent = cell;
+      const testCase = row.insertCell();
+      const id = document.createElement('code');
+      id.textContent = file.testId;
+      testCase.append(id);
+      const title = typeof file.title === 'string' ? file.title.trim() : '';
+      const suffix = title.slice(file.testId.length);
+      const concise = title.startsWith(file.testId) && /^(?:[\s:–—-]|$)/.test(suffix)
+        ? suffix.replace(/^\s*[:–—-]?\s*/, '') : title;
+      if (concise) {
+        const name = document.createElement('div');
+        name.textContent = concise;
+        testCase.append(name);
       }
-      const actions = row.insertCell();
+
+      const browser = row.insertCell();
+      browser.textContent = label(file.browser);
+      const rowContext = [
+        !environment && selectorLabel(file.environment),
+        !runId && typeof file.runId === 'string' && 'run-…' + file.runId.slice(-12),
+        !timestamp && formatExportTime(file.executedAt),
+      ].filter(Boolean).join(' · ');
+      if (rowContext) {
+        const detail = document.createElement('div');
+        detail.className = 'hint';
+        detail.textContent = rowContext;
+        browser.append(detail);
+      }
+      row.insertCell().textContent = file.type;
+
+      const actionCell = row.insertCell();
+      const actions = document.createElement('div');
+      actions.className = 'runtime-actions';
+      const description = file.testId + ' on ' + label(file.browser) + ', ' + value(file, 'attempt');
       const view = document.createElement('button');
       view.type = 'button';
-      view.textContent = 'View JSON';
       view.onclick = () => openJson(file);
-      actions.append(view, download(file, 'Download JSON'));
+      actions.append(exportAction(view, '↗', 'View', 'View JSON for ' + description),
+        exportAction(download(file, ''), '↓', 'Download', 'Download JSON for ' + description));
+      actionCell.append(actions, exportDetails(file, value(file, 'attempt')));
     }
-    if (!tbody.rows.length) {
+    if (!shown.length) {
       const empty = tbody.insertRow().insertCell();
-      empty.colSpan = 5;
+      empty.colSpan = 4;
       empty.textContent = 'No exports match the selected filters.';
     }
   }
