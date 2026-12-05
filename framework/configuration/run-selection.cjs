@@ -1,5 +1,6 @@
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmdirSync } = require('node:fs');
+const { hostname } = require('node:os');
 const { dirname, join } = require('node:path');
 const { isRunId } = require('../utilities/data-export.mts');
 const { isFrameworkVersion, isSchemaVersion } = require('../utilities/version-metadata.cjs');
@@ -189,6 +190,42 @@ function artifact(run, ...parts) {
   return run ? project.runPath(run.runId, ...parts) : project.artifactPath(...parts);
 }
 
+const lockHost = createHash('sha256').update(hostname()).digest('hex');
+const lockOwnerPattern = /^owner-([a-f0-9]{64})-([1-9]\d{0,9})-([a-f0-9-]{36})$/;
+
+function recoverReportLock(lock) {
+  const unsafe = 'Report artifacts are locked and ownership cannot be verified. See docs/reporting.md for safe manual recovery.';
+  let entries;
+  try {
+    entries = readdirSync(lock, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  const owner = entries.length === 1 && entries[0].isDirectory() && lockOwnerPattern.exec(entries[0].name);
+  const pid = owner && Number(owner[2]);
+  if (!owner || owner[1] !== lockHost || pid > 0x7fffffff) throw new Error(unsafe);
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if (error.code === 'ESRCH') {
+      // Only the process that removes this unique marker may remove its parent.
+      // Other contenders may have observed the same stale owner.
+      try {
+        rmdirSync(join(lock, entries[0].name));
+      } catch (removeError) {
+        if (removeError.code === 'ENOENT') return;
+        if (removeError.code === 'ENOTEMPTY' || removeError.code === 'EEXIST') throw new Error(unsafe, { cause: removeError });
+        throw removeError;
+      }
+      rmdirSync(lock);
+      return;
+    }
+    throw new Error(unsafe, { cause: error });
+  }
+  throw new Error(`Report artifacts are locked by active process ${pid}. Stop the owning report command or wait for it to finish.`);
+}
+
 function lockArtifacts(run) {
   if (run?.status === 'running') throw new Error('The selected run is still running or did not finalize.');
   const lock = artifact(run, '.report-lock');
@@ -198,9 +235,25 @@ function lockArtifacts(run) {
     mkdirSync(lock);
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    throw new Error('Report artifacts are locked. Stop the owning command before using the recovery steps in docs/reporting.md.', { cause: error });
+    recoverReportLock(lock);
+    try {
+      mkdirSync(lock);
+    } catch (retryError) {
+      if (retryError.code !== 'EEXIST') throw retryError;
+      throw new Error('Report artifacts are locked by another command. Wait for it to finish and retry.', { cause: retryError });
+    }
   }
-  return () => rmdirSync(lock);
+  const owner = join(lock, `owner-${lockHost}-${process.pid}-${randomUUID()}`);
+  try {
+    mkdirSync(owner);
+  } catch (error) {
+    rmdirSync(lock);
+    throw error;
+  }
+  return () => {
+    rmdirSync(owner);
+    rmdirSync(lock);
+  };
 }
 
 function assertArtifactTree(root) {

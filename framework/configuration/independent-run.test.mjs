@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
@@ -232,10 +232,11 @@ test('report commands resolve exactly one run and legacy reports remain availabl
       }
       return 0;
     }), 0);
-    assert.deepEqual(calls, [
-      ['generate', join(runs, second.runId, 'allure-results'), '--clean', '--output', join(runs, second.runId, 'reports/allure')],
-      ['open', join(runs, second.runId, 'reports/allure')],
-    ]);
+    assert.deepEqual(calls[0].slice(0, -1),
+      ['generate', join(runs, second.runId, 'allure-results'), '--clean', '--output']);
+    assert.equal(dirname(calls[0].at(-1)), join(runs, second.runId));
+    assert.match(basename(calls[0].at(-1)), /^\.allure-staging-/);
+    assert.deepEqual(calls[1], ['open', join(runs, second.runId, 'reports/allure')]);
     assert.equal(existsSync(join(runs, first.runId, 'reports/allure')), false);
     assert.match((await report('clean', second.runId)).stderr, /artifacts are locked/);
   } finally {
