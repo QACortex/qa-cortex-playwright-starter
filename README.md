@@ -88,7 +88,7 @@ npm run report:html
 4. Run Smoke to exercise one Lab scenario in Chromium without Shop credentials. The Lab application must be reachable for the test to run.
 5. Open the Playwright HTML report for the latest completed managed run.
 
-[Setup](docs/setup.md) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
+[Setup](docs/setup.md) · [Configure credentials for Shop](docs/test-data-management.md#environment-and-credentials) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ## Framework architecture
 
@@ -156,7 +156,7 @@ npm run test:smoke -- --headed
 
 `npm test` and `npm run test:fresh` use the configured default suite, which ships as All. Add `--list` after npm’s `--` to preview a selection. Managed executions each receive a new run directory.
 
-Shop Sanity needs an existing-user account for the selected environment. Starter Regression and All require existing-user and separate registration credentials when Shop is selected or included. Lab-only runs and discovery do not require Shop credentials. [Environment and credential setup](docs/test-data-management.md#environment-and-credentials)
+Check the credential requirements for your application and suite before running tests. [Environment and credential setup](docs/test-data-management.md#environment-and-credentials)
 
 ## Quality gates
 

@@ -33,7 +33,7 @@ npx --no-install playwright test --list --reporter=list
 | Application | Text input. Enter `all` or a configured ID such as `shop` or `lab` | `all` |
 | Private diagnostics | Boolean opt-in for raw logs and diagnostic uploads in a private repository | `false` |
 
-Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Smoke has no Shop credential dependency. Sanity requires existing-user credentials. Regression and All require existing-user and separate registration credentials. For eligible QA runs on main with the approved public demo sign-in, the workflow generates the synthetic registration credentials in the test step. Other runs use the configured registration secrets. The Playwright suite preflight checks them before running tests. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
+Smoke and Sanity use Chromium with one worker. Regression and All use Chromium, Firefox, and WebKit with two workers. Each scenario uses an independent browser context. Production execution is disabled in this workflow.
 
 The suite picker applies to Independent. A gate uses the configured stage sequence, installs the union of its browser projects, and calls the same runner as the local npm command. Stage policy controls the job result. After a blocked stage, the job can still upload a validated QA Pages bundle or an opt-in private diagnostic bundle. UAT cannot publish to Pages. See the [quality gate guide](quality-gates.md).
 
@@ -43,12 +43,12 @@ Edit the manual workflow's static environment, suite and strategy choices to mat
 
 ### Workflow secrets
 
-| Environment | Sanity, Regression and All | Additional for Regression and All |
-| --- | --- | --- |
-| QA | `QA_USERNAME`, `QA_PASSWORD` | `QA_REGISTRATION_EMAIL`, `QA_REGISTRATION_PASSWORD` unless eligible synthetic registration applies |
-| UAT | `UAT_USERNAME`, `UAT_PASSWORD` | `UAT_REGISTRATION_EMAIL`, `UAT_REGISTRATION_PASSWORD` |
+1. In the repository, open **Settings → Secrets and variables → Actions → Secrets → New repository secret**.
+2. Create a secret for each key required by the selected environment, application, and suite or gate. Use the exact names in the [credential tables](test-data-management.md#required-credentials-by-run).
+3. Select the matching **Environment** when dispatching the workflow. The workflow passes that input as `ENV` and maps the matching Actions secrets into the test step. A local `.env` stays on your machine.
 
-Smoke needs no secrets. The example workflow supplies credential variables for the selected environment and suite. The configured preflight blocks execution with a safe suite-level message if validation fails. UAT cannot publish under the QA public-report policy.
+Independent Smoke and Lab-only runs need no Shop secrets. Quick Gate needs the existing-user pair for Sanity. Release Gate also reaches Regression if earlier stages pass. The bundled publication policy generates synthetic registration credentials for Regression or All on manual QA runs from `main` in the configured publication repository when **Application** is `all`, the approved public demo sign-in is supplied, and private diagnostics are disabled. Supply the registration secrets for other runs that execute those suites with Shop included. See the [public report policy](reporting.md#public-report-policy).
+
 ## Execution and failure handling
 
 The workflow checks out the selected ref, sets up Node.js and Java, runs `npm ci` and TypeScript validation, then installs the browsers required for the selected suite or gate. Independent execution uses the same suite launcher as the npm commands. Credentials are scoped to the test step, and the selected environment is passed through `ENV`. Eligible runs share the same optional synthetic input hook as the Quality Gate. Synthetic values pass directly to the runner without shell output or GitHub step outputs. A fork needs its own explicitly approved publication configuration.
@@ -77,7 +77,7 @@ Raw reports can contain credentials, signed-in screenshots, DOM or network detai
 ## Troubleshooting
 
 - **Run workflow is missing.** Check that the workflow exists on the default branch, Actions is enabled, and your account has write access.
-- **Credential validation fails.** Check the existing-user secrets and, for Regression and All, both registration secrets in GitHub settings. The workflow prints the required names without displaying values.
+- **Credential validation fails or the run shows a generic failure.** Verify the selected environment, application, suite or gate, and exact repository secret names. Public runs suppress raw test output. Use the [credential troubleshooting guide](troubleshooting.md#sign-in-or-configuration-errors) to reproduce the selection locally and inspect the preflight message.
 - **Browser installation or tests fail.** Start with the corresponding step log. If private diagnostics are unavailable, reproduce the selected suite locally to inspect the first failed step and trace.
 - **Allure or summary data is missing.** Check whether the test step ran and produced raw results and Playwright JSON. Failed setup can leave no reports to upload. Allure generation also requires a working Java installation.
 

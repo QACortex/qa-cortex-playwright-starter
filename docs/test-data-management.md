@@ -14,19 +14,55 @@ The project separates browser configuration, credentials, and scenario inputs. Q
 
 ## Environment and credentials
 
-[The Playwright configuration](../playwright.config.ts) loads a single local `.env`. Shell and CI values take precedence, including explicitly empty values. An unset selector uses the configured default, which is QA in the bundled starter. The resolver trims and lowercases explicit selectors and rejects unconfigured profiles before browser execution. Credentials come only from the selected profile.
+### Local setup
 
-```properties
-ENV=qa
-QA_USERNAME=
-QA_PASSWORD=
+1. From the repository root, run [`npm run setup`](setup.md) to install dependencies and browsers and create `.env` if it is missing. If you installed dependencies and browsers separately, copy [`.env.example`](../.env.example) to `.env` in the same directory as `package.json`. Preserve any existing `.env`.
+2. Open `.env` locally and set `ENV=qa` or `ENV=uat`. Fill in the credential pairs needed for your selection using one `KEY=value` entry per line. Use quotes around values containing `#` so the parser treats it as part of the value. Leave unused keys blank.
+3. Choose a command for your application and suite. For example, these commands list the Shop scenarios, run Lab without Shop credentials, and run Shop Sanity with the selected profile's existing account.
+
+```sh
+npm run test:all -- --app=shop --list
+npm run test:all -- --app=lab
+npm run test:sanity -- --app=shop
 ```
 
-Set `ENV=uat` to switch to `UAT_USERNAME` and `UAT_PASSWORD`. Smoke, Lab tests, and discovery require no Shop credentials. Sanity and the existing-user Shop scenario require the sign-in pair. Regression and All also require the selected prefix's `REGISTRATION_EMAIL` and `REGISTRATION_PASSWORD` keys. The directly selected registration scenario requires its registration pair. If an existing username is supplied, the registration email must differ. Keep the Shop URL's trailing slash because `AuthPage.open()` navigates to `./`. The scenario verifies the approved demo origin before entering credentials or sample payment data.
+The [configuration loader](../framework/configuration/project.cjs) reads the repository-root `.env`. You can also inject values into the shell that launches the command. Shell and CI values take precedence, including explicitly empty values. An unset `ENV` uses `defaultEnvironment` (QA in the starter). Explicit selectors are trimmed and lowercased. A blank or unknown selector fails configuration validation. Both bundled profiles point to the same demo URLs and each reads only its own credential keys.
+
+### Required credentials by run
+
+| Account | QA keys | UAT keys |
+| --- | --- | --- |
+| Existing Shop user | `QA_USERNAME`, `QA_PASSWORD` | `UAT_USERNAME`, `UAT_PASSWORD` |
+| New Shop registration | `QA_REGISTRATION_EMAIL`, `QA_REGISTRATION_PASSWORD` | `UAT_REGISTRATION_EMAIL`, `UAT_REGISTRATION_PASSWORD` |
+
+Use the email address and password of an existing demo account for the sign-in pair. TC-03 creates a browser-local account using the registration pair. Choose a synthetic email distinct from the existing username. The [Shop credential check](../automation/fixtures/shop/shop-credentials.cjs) compares them after trimming and ignoring case.
+
+| Selection | Required Shop credentials |
+| --- | --- |
+| Smoke, any Lab-only run, or test discovery with `--list` | None |
+| Sanity with Shop included, or direct Playwright execution of TC-02 (existing user) | Existing-user pair |
+| Regression or All with Shop included | Both pairs |
+| Direct Playwright execution of TC-03 (new registration) | Registration pair. If an existing username is supplied, it must differ from the registration email. |
+| Quick Gate | Existing-user pair for Sanity |
+| Release Gate | Both pairs across Sanity and Regression, subject to the hosted exception below |
+
+Plain `npm test` runs All in the bundled starter. Managed suite preflight follows the suite and application selection even when you narrow scenarios with `--grep`. Direct Playwright execution checks credentials in the selected scenario's fixture.
+
+### GitHub Actions
+
+Add the required keys from the table as repository Actions secrets and select the matching **Environment** in the manual workflow. Eligible hosted QA runs can generate the registration pair. See [workflow secrets](github-actions.md#workflow-secrets) for the setup steps and eligibility details.
+
+### Secure handling
+
+Use dedicated demo accounts and synthetic data for the examples. Keep the tracked template's credential values blank, the ignored `.env` local, and CI values in Actions secrets. Keep credentials out of source, test data, URLs, shell history, logs, and shared reports. Treat signed-in traces, screenshots, and saved browser state as sensitive. Restrict access to local secret files and rotate any exposed credentials. See [credential troubleshooting](troubleshooting.md#sign-in-or-configuration-errors) for common failures.
+
+### Consumer profiles
+
+Keep the Shop URL's trailing slash because `AuthPage.open()` navigates to `./`. The bundled Shop scenarios check the approved demo origin before entering credentials or sample payment data.
 
 Each non-production profile in [`config/project.config.ts`](../config/project.config.ts) requires a primary `baseURL`. A single-application project can omit both `targets` and `applications`. For [multiple applications](multi-application.md), define each selectable application with a name and an existing, non-overlapping test directory under `automation/tests/`. An application uses the profile's `baseURL` unless it specifies a named `target`. Each referenced target must be present in every environment profile's `targets` map. URLs must be absolute HTTP or HTTPS URLs without embedded credentials.
 
-Credential prefixes use uppercase letters and digits, with `-` encoded as `_H` and `_` as `_U` to keep names distinct. For example, `preview` uses `PREVIEW_USERNAME`, `team-preview` uses `TEAM_HPREVIEW_USERNAME`, and `team_preview` uses `TEAM_UPREVIEW_USERNAME`. Keep credentials in the shell, ignored `.env`, or CI secrets. Leave the tracked template blank.
+Applications define their own credential requirements in their fixtures and can opt into [suite preflight](playwright-configuration.md#optional-suite-preflight). When using the framework's environment-based credential resolver, prefixes use uppercase letters and digits, with `-` encoded as `_H` and `_` as `_U` to keep names distinct. For example, the suffix `USERNAME` gives `PREVIEW_USERNAME` for `preview`, `TEAM_HPREVIEW_USERNAME` for `team-preview`, and `TEAM_UPREVIEW_USERNAME` for `team_preview`.
 
 ## Static input data
 

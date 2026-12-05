@@ -20,7 +20,7 @@ Java is only needed when you use the Allure CLI.
 
 ## Environment files and repeated setup
 
-Review `.env` locally and fill in values required by your project. Setup copies `.env.example` only when `.env` is absent. Repeating setup runs `npm ci` again, reuses installed browser binaries where available, and preserves your existing `.env`. Keep app-specific values in the consumer template and credentials in the shell or secret store.
+Setup copies `.env.example` only when `.env` is absent. Repeating setup runs `npm ci` again, reuses installed browser binaries where available, and preserves your existing `.env`. Follow [local credential setup](test-data-management.md#local-setup) to fill in the keys required by your selection.
 
 ## Troubleshooting
 
