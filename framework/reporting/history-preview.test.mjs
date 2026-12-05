@@ -328,8 +328,13 @@ test('consumer dashboards and history survive changed and removed selectors with
   const dom = new Map();
   const node = () => ({ children: [], dataset: {}, childrenOptions: [],
     add(option) { this.childrenOptions.push(option); },
+    setAttribute(name, value) { this[name] = String(value); },
     append(...children) { this.children.push(...children); },
     replaceChildren() { this.children.length = 0; },
+    createTHead() { return this.insertRow(); },
+    createTBody() { return this.insertRow(); },
+    insertRow() { const child = node(); this.append(child); return child; },
+    insertCell() { return this.insertRow(); },
     set innerHTML(_) { throw new Error('Dashboard content must use text nodes.'); },
   });
   let initializing = true;

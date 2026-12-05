@@ -143,6 +143,14 @@ try {
   starter.set('history.html', starter.get('history.html').replace('      <a href="./index.html">Execution Overview</a>', ''));
 }
 const physicalRoot = starter ? null : await realpath(root);
+function onListenError(error) {
+  const address = '127.0.0.1:' + port;
+  const action = error.code === 'EADDRINUSE' ? ' Stop the existing server or choose another DASHBOARD_PORT.' : '';
+  console.error('Dashboard preview could not listen on ' + address + ': ' + error.message + '.' + action);
+  process.exitCode = 1;
+}
+server.once('error', onListenError);
 server.listen(port, '127.0.0.1', () => {
+  server.off('error', onListenError);
   console.log('Dashboard preview: http://127.0.0.1:' + port + prefix);
 });
