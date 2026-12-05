@@ -105,6 +105,30 @@ function dashboardLink(record) {
   return link;
 }
 
+function applicationCell(record) {
+  const selected = record.selection.application;
+  const cell = html('div', application(selected));
+  if (selected !== null) return cell;
+  if (!record.applicationResults) {
+    const note = html('p', 'Application breakdown unavailable');
+    note.className = 'hint';
+    cell.append(note);
+    return cell;
+  }
+  const entries = record.applicationResults.map(item => [item.name ?? application(item.application), item.counts]);
+  if (outcomes.some(key => record.unassignedApplicationCounts?.[key] > 0)) {
+    entries.push(['Unassigned', record.unassignedApplicationCounts]);
+  }
+  if (entries.length) {
+    const details = html('details');
+    const list = html('ul');
+    for (const [name, counts] of entries) list.append(html('li', name + ' · ' + countText(counts)));
+    details.append(html('summary', 'Application breakdown'), list);
+    cell.append(details);
+  }
+  return cell;
+}
+
 function table(records) {
   const gate = kind === 'gate';
   const headers = gate ? ['Completed (UTC)', 'Execution ID', 'Strategy', 'Environment', 'Outcome', 'Final counts', 'Duration', 'Stages', 'Dashboard']
@@ -139,13 +163,7 @@ function table(records) {
       const execution = [label(record.executionType), label(selection.scope)];
       if (selection.scope === 'suite' && !record.comparison.coverageVerified) execution.push('Coverage unverified');
       execution.push(record.comparison.seriesId ? 'Group/series ' + record.comparison.seriesId : 'Outside comparable series');
-      const app = html('div', application(selection.application));
-      if (!record.applicationResults && selection.application === null) {
-        const note = html('p', 'Application breakdown unavailable');
-        note.className = 'hint';
-        app.append(note);
-      }
-      cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), app,
+      cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), applicationCell(record),
         browserSet(selection.browsers), execution.join(' · '),
         label(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
         countText(record.counts), percent(record.passRate), duration(record.durationMs), record.frameworkVersion ?? missing);

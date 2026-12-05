@@ -318,9 +318,10 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
     : run ? undefined : variables.SELECTED_BROWSER;
   env.SELECTED_BROWSER = selectBrowser(report, browserSelection,
     recordedBrowsers ? Object.keys(project.defaults.browserDevices) : undefined);
-  const applicationMappings = run && mode !== 'public' ? run.applicationSnapshot ?? null : project.settings.applications;
+  const execution = run ?? gate?.execution;
+  const applicationMappings = execution && mode !== 'public' ? execution.applicationSnapshot ?? null : project.settings.applications;
   const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings);
-  const git = executionGit.recordedExecutionGit(run ?? gate?.execution);
+  const git = executionGit.recordedExecutionGit(execution);
   Object.assign(summary, dashboardGit(git));
   if (run && (mode === 'local' || mode === 'internal')) {
     const rerun = run.executionType === 'failed-test-rerun';
@@ -436,6 +437,7 @@ export async function buildGateDashboard(gate, mode, decisions) {
   }
   const output = gateDashboardDestination(mode, gate.runId);
   if (!project.isSuiteId(gate.strategy) || !project.allowedEnvironmentName(gate.environment) ||
+      (gate.applicationSnapshot !== undefined && !runSelection.validApplicationSnapshot(gate.applicationSnapshot)) ||
       !gate.stages.every(stage => project.isSuiteId(stage.suite)) ||
       new Set(gate.stages.map(stage => stage.suite)).size !== gate.stages.length) {
     throw new Error('Invalid gate dashboard selection.');

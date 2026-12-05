@@ -118,7 +118,9 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
 });
 
 test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
-  const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs' }, { linkDependencies: false });
+  const applications = { notes: { name: 'Notes', testDir: 'automation/tests/notes' } };
+  const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs', applications }, { linkDependencies: false });
+  mkdirSync(join(fixture.root, applications.notes.testDir), { recursive: true });
   const credentialModule = join(fixture.root, 'automation', 'preflight.cjs');
   writeFileSync(credentialModule, `
 exports.validate = (suite, env) => {
@@ -161,6 +163,7 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   assert.equal(quick.code, 0, quick.output);
   const quickSummary = readRun(quick).summary;
   assert.equal(quickSummary.planned, 2);
+  assert.deepEqual(quickSummary.applicationSnapshot, applications);
   for (const stage of quickSummary.stages) {
     const report = JSON.parse(readFileSync(join(quick.root, stage.artifacts.json), 'utf8'));
     assert.equal(stage.plannedPopulationFingerprint, fingerprintTestPopulation(readTestInstances(report)));
@@ -211,6 +214,8 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
     assert.doesNotMatch(readFileSync(join(site, 'playwright', 'index.html'), 'utf8'), /UNAPPROVED_RAW_REPORT/);
     const stage = JSON.parse(readFileSync(join(site, 'data', 'execution-summary.json'), 'utf8'));
     assert.equal(stage.reportStatus.playwright.state, 'failed-validation');
+    assert.doesNotMatch(JSON.stringify(stage), /applicationSnapshot|testDir/);
+    assert.equal(existsSync(join(site, 'history.html')), false);
   }
 
   writeFileSync(credentialModule, readFileSync(credentialModule, 'utf8') + `

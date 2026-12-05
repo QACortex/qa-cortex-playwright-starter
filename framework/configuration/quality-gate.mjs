@@ -44,6 +44,7 @@ const summaryPath = resolve(root, 'summary.json');
 const summary = {
   schemaVersion: 1, runId, strategy, environment, startedAt: new Date().toISOString(), endedAt: null,
   git: executionGit.captureExecutionGit(project.root),
+  applicationSnapshot: runSelection.captureApplicationSnapshot(),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
   policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },

@@ -3,7 +3,7 @@ const { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, rmS
 const { dirname } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const project = require('./project.cjs');
-const { reportBytes, reportDigest } = require('./run-selection.cjs');
+const { captureApplicationSnapshot, reportBytes, reportDigest } = require('./run-selection.cjs');
 const { captureExecutionGit } = require('./execution-git.cjs');
 const { createRuntimeRunId, isRunId } = require('../utilities/data-export.mts');
 
@@ -45,8 +45,7 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     ...(repeatEach !== undefined && { repeatEach }),
     ...(selectionScope !== undefined && { selectionScope }),
     ...(selectionFingerprint !== undefined && { selectionFingerprint }),
-    applicationSnapshot: Object.fromEntries(Object.entries(project.settings.applications ?? {})
-      .map(([id, { name, testDir }]) => [id, { name, testDir }])),
+    applicationSnapshot: captureApplicationSnapshot(),
     ...(sourceRunId !== undefined && { sourceRunId }),
     ...(hosted && { hosted }),
   };

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { syntheticProject } from '../security/validation-fixture.mjs';
+import { fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
 
 const start = '2026-01-01T00:00:00.000Z';
 const stamp = offset => new Date(Date.parse(start) + offset * 1000).toISOString();
@@ -75,10 +76,12 @@ async function fixture() {
       endedAt: stamp(number + 10), durationMs: 8000, status: 'blocked',
       frameworkVersion: '1.0.0', configurationSchemaVersion: 1, policy: { failOnFlaky: true, failOnSkipped: true },
       sequence: stages.map(stage => stage.suite),
-      stages: stages.map(({ suite, specs, resultCounts, status = 'passed' }) => {
+      stages: stages.map(({ suite, specs, plannedSpecs, resultCounts, status = 'passed' }) => {
+        const plannedPopulationFingerprint = plannedSpecs && fingerprintTestPopulation(readTestInstances(report(plannedSpecs)));
         if (specs) write(join(directory, suite, 'reports/json/results.json'), report(specs));
         return { suite, status, startedAt: start, endedAt: stamp(3), durationMs: 3000, counts: resultCounts,
-          planned: 1, executed: 1 };
+          planned: plannedSpecs ? plannedSpecs.length : 1, executed: plannedSpecs ? plannedSpecs.length : 1,
+          plannedPopulationFingerprint };
       }), ...overrides,
     });
     return id;
@@ -215,6 +218,35 @@ test('gates count intentional repeated stages once each and keep partial stage c
   assert.deepEqual(metrics.ranking[0].executions[0].stages, ['critical', 'functional']);
   assert.equal(metrics.ranking[0].application, null);
   assert.equal(collect({ filters: { kind: 'gate', application: 'banking' } }).metrics.qualityGate.flakyRate, null);
+});
+
+test('verified gate stages attribute flaky tests from the saved mapping and reject substituted evidence', async () => {
+  const { gate, collect } = await fixture();
+  const planned = [
+    { ...spec('banking/balance.spec.ts', 'Balance', instance('flaky')), id: 'a', line: 1, column: 1 },
+    { ...spec('payments/transfer.spec.ts', 'Transfer', instance('flaky')), id: 'b', line: 2, column: 1 },
+    { ...spec('shared/status.spec.ts', 'Status', instance('flaky')), id: 'c', line: 3, column: 1 },
+  ];
+  const applicationSnapshot = {
+    original: { name: 'Original banking', testDir: 'automation/tests/banking' },
+    payments: snapshot.payments,
+  };
+  const stage = { suite: 'critical', specs: planned, plannedSpecs: planned, resultCounts: counts(0, 0, 3) };
+  const verified = gate(1, [stage], { applicationSnapshot });
+  const mismatch = gate(2, [{ ...stage, specs: [{ ...planned[0], title: 'Substitute' }, ...planned.slice(1)] }], { applicationSnapshot });
+  const legacy = gate(3, [{ ...stage, plannedSpecs: undefined, specs: planned.slice(0, 1), resultCounts: counts(0, 0, 1) }]);
+  const forGate = id => collect({ mode: 'internal', authorizedExecutions: [{ kind: 'gate', id }] });
+  const verifiedAnalytics = forGate(verified);
+  assert.equal(verifiedAnalytics.records[0].comparison.coverageVerified, true);
+  assert.deepEqual(verifiedAnalytics.metrics.qualityGate.ranking.map(row => [row.titlePath.at(-1), row.application]),
+    [['Balance', 'original'], ['Transfer', 'payments'], ['Status', null]]);
+  const rejected = forGate(mismatch);
+  assert.equal(rejected.records[0].comparison.eligibility, 'unavailable');
+  assert.equal(rejected.metrics.qualityGate.counts, null);
+  assert.deepEqual(rejected.metrics.qualityGate.ranking, []);
+  const older = forGate(legacy);
+  assert.equal(older.metrics.qualityGate.flakyOccurrences, 1);
+  assert.equal(older.metrics.qualityGate.ranking[0].application, null);
 });
 
 test('filters apply before limits with more than 30 matches, and ranking ties are deterministic', async () => {

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
 import { fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
 
@@ -39,8 +40,9 @@ function report({ id, environment = 'qa', application = null, startTime = stamp(
   } };
 }
 
-async function fixture(linkDependencies = false) {
-  const { root, load } = syntheticProject({ publication: undefined }, { linkDependencies });
+async function fixture(linkDependencies = false, applications) {
+  const { root, load } = syntheticProject({ publication: undefined, applications }, { linkDependencies });
+  for (const { testDir } of Object.values(applications ?? {})) mkdirSync(join(root, testDir), { recursive: true });
   const { collectExecutionHistory } = await load('reporting/execution-history.mjs');
   const { collectFlakyAnalytics } = await load('reporting/flaky-analytics.mjs');
   const collect = options => collectExecutionHistory({ mode: 'local', ...options });
@@ -84,7 +86,7 @@ async function fixture(linkDependencies = false) {
       frameworkVersion: '1.0.0', configurationSchemaVersion: 1 });
     return id;
   }
-  return { root, collect, collectFlakyAnalytics, run, gate };
+  return { root, load, collect, collectFlakyAnalytics, run, gate };
 }
 
 function hashTree(root) {
@@ -332,6 +334,100 @@ test('recorded per-project timeout changes split comparison series, including un
     ['execution-settings-changed', [idFor(5)]],
   ]);
   assert.equal(result.records.at(-1).runner.projects[0].timeout, null);
+});
+
+test('combined history reconciles saved application counts and keeps exact execution filters', async () => {
+  const applicationSnapshot = {
+    accounts: { name: 'Original Accounts', testDir: 'automation/tests/accounts' },
+    ledger: { name: 'Ledger', testDir: 'automation/tests/ledger' },
+  };
+  const renamed = { renamed: { name: 'Current Accounts', testDir: 'automation/tests/accounts' } };
+  const { collect, collectFlakyAnalytics, run } = await fixture(false, renamed);
+  const combined = run(1, { applicationSnapshot });
+  const single = run(2, { application: 'accounts' });
+  const legacy = run(3);
+  const invalid = run(4, { applicationSnapshot, outcome: 'passed' });
+  const missing = run(5, { applicationSnapshot }, false);
+  for (const { id, resultPath } of [combined, legacy, invalid]) {
+    const native = report({ id, cases: [['Account', 'flaky', 'chromium'], ['Entry', 'unexpected', 'chromium'],
+      ['Shared pass', 'expected', 'chromium'], ['Shared skip', 'skipped', 'chromium']] });
+    const files = ['accounts/account.spec.ts', 'ledger/entry.spec.ts', 'shared/check.spec.ts', 'shared/skip.spec.ts'];
+    native.suites[0].specs.forEach((spec, index) => { spec.file = files[index]; });
+    json(resultPath, native);
+  }
+  const history = collect();
+  const rows = new Map(history.records.map(row => [row.id, row]));
+  const row = rows.get(combined.id);
+  assert.deepEqual(row.applicationResults, [
+    { application: 'accounts', name: 'Original Accounts', counts: counts(0, 0, 1) },
+    { application: 'ledger', name: 'Ledger', counts: counts(0, 1) },
+  ]);
+  assert.deepEqual(row.unassignedApplicationCounts, counts(1, 0, 0, 1));
+  for (const [outcome, total] of Object.entries(row.counts)) {
+    assert.equal(row.applicationResults.reduce((sum, app) => sum + app.counts[outcome], row.unassignedApplicationCounts[outcome]), total);
+  }
+  assert.deepEqual(rows.get(single.id).applicationResults, [{ application: 'accounts', counts: counts(1, 1) }]);
+  for (const entry of [legacy, missing, invalid]) {
+    assert.equal(rows.get(entry.id).applicationResults, null);
+    assert.equal(rows.get(entry.id).unassignedApplicationCounts, undefined);
+  }
+  assert.equal(rows.get(invalid.id).metricsStatus, 'invalid');
+  const filter = { kind: 'independent', application: 'accounts' };
+  assert.deepEqual(collect({ filters: filter }).records.map(record => record.id), [single.id]);
+  const flaky = collectFlakyAnalytics({ mode: 'local', filters: filter });
+  assert.equal(flaky.records.find(record => record.id === combined.id).coverage, 'partial');
+  assert.equal(flaky.records.find(record => record.id === legacy.id).counts, null);
+  assert.equal(flaky.metrics.independent.ranking[0].application, 'accounts');
+  assert.doesNotMatch(JSON.stringify(history), /Current Accounts|testDir|applicationSnapshot/);
+
+  const element = tag => ({ tag, children: [], addEventListener() {}, append(...children) { this.children.push(...children); } });
+  const [combinedCell, singleCell, legacyCell] = runInNewContext(
+    readFileSync(new URL('../dashboard/assets/history.js', import.meta.url), 'utf8') + '\napplicationRows.map(applicationCell);', {
+      applicationRows: [row, rows.get(single.id), rows.get(legacy.id)],
+      document: { getElementById: element, createElement: element },
+      fetch: () => new Promise(() => {}), AbortController, URLSearchParams,
+    });
+  const [details] = combinedCell.children;
+  assert.equal(details.tag, 'details');
+  assert.equal(details.children[0].textContent, 'Application breakdown');
+  assert.deepEqual(details.children[1].children.map(item => item.textContent), [
+    'Original Accounts · Passed 0 · Failed 0 · Flaky 1 · Skipped 0',
+    'Ledger · Passed 0 · Failed 1 · Flaky 0 · Skipped 0',
+    'Unassigned · Passed 1 · Failed 0 · Flaky 0 · Skipped 1',
+  ]);
+  assert.equal(singleCell.children.length, 0);
+  assert.equal(legacyCell.children[0].textContent, 'Application breakdown unavailable');
+});
+
+test('private gate stage dashboard uses saved ownership after configuration changes', async () => {
+  const { root, gate, load } = await fixture(false, {
+    renamed: { name: 'Current Accounts', testDir: 'automation/tests/nested' },
+  });
+  const { buildGateDashboard } = await load('dashboard/build-dashboard.mjs');
+  const savedId = gate(1, { strategy: 'quick' });
+  const legacyId = gate(2, { strategy: 'quick', legacy: true });
+  const saved = JSON.parse(readFileSync(join(root, 'artifacts/quality-gates', savedId, 'summary.json'), 'utf8'));
+  const legacy = JSON.parse(readFileSync(join(root, 'artifacts/quality-gates', legacyId, 'summary.json'), 'utf8'));
+  saved.applicationSnapshot = { accounts: { name: 'Original Accounts', testDir: 'automation/tests/nested' } };
+  for (const execution of [saved, legacy]) {
+    for (const stage of execution.stages) stage.exitCode = 0;
+  }
+  // The Playwright JSON normally uses report-relative forward slashes.
+  const reportPath = join(root, 'artifacts/quality-gates', savedId, 'smoke/reports/json/results.json');
+  const native = JSON.parse(readFileSync(reportPath, 'utf8'));
+  native.suites[0].specs[0].file = 'nested/synthetic.spec.ts';
+  json(reportPath, native);
+  for (const mode of ['local', 'internal']) {
+    const folder = await buildGateDashboard(saved, mode, new Map());
+    const view = JSON.parse(readFileSync(join(folder, 'smoke/data/execution-summary.json'), 'utf8'));
+    assert.deepEqual(view.applications.map(app => [app.id, app.name, app.statistics.total]),
+      [['accounts', 'Original Accounts', 1]]);
+    assert.doesNotMatch(JSON.stringify(view), /Current Accounts|testDir|applicationSnapshot/);
+  }
+  const legacyFolder = await buildGateDashboard(legacy, 'local', new Map());
+  const legacyView = JSON.parse(readFileSync(join(legacyFolder, 'smoke/data/execution-summary.json'), 'utf8'));
+  assert.equal(legacyView.applicationOwnership, 'unavailable');
+  assert.equal(legacyView.applications, undefined);
 });
 
 test('Internal uses only authorized IDs, deduplicates them and rejects Public and cross-attempt hosted contexts', async t => {

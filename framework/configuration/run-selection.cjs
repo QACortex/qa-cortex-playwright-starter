@@ -79,6 +79,13 @@ function validApplicationSnapshot(snapshot) {
       typeof entry.testDir === 'string' && /^automation\/tests(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]*)+$/.test(entry.testDir));
 }
 
+function captureApplicationSnapshot() {
+  const snapshot = Object.fromEntries(Object.entries(project.settings.applications ?? {})
+    .map(([id, { name, testDir }]) => [id, { name, testDir }]));
+  if (!validApplicationSnapshot(snapshot)) throw new Error('Invalid execution application mapping.');
+  return snapshot;
+}
+
 function readRun(id, options) {
   const path = project.runPath(id, 'summary.json');
   let run;
@@ -271,4 +278,5 @@ module.exports = {
   artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, readArtifactJson,
   readHostedReport, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
   isRecordedApplication, isSelectionFingerprint, fingerprintSelection,
+  captureApplicationSnapshot, validApplicationSnapshot,
 };
