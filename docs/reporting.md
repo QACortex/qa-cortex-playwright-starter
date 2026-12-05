@@ -30,6 +30,8 @@ npx playwright merge-reports --config=playwright.config.ts artifacts/reports/blo
 
 A custom reporter can be supplied as a module name or a relative path in the reporter tuple, with an optional options object. Top-level `metadata` records the framework name and selected environment. Keep credentials and tokens out of metadata. `captureGitInfo.commit` and `captureGitInfo.diff` control commit and diff capture independently and are both disabled here. Only enable capture if the report audience may see that repository information.
 
+Managed runs and quality gates separately save the execution's commit and whether the working tree had uncommitted changes. The dashboard shows the abbreviated commit from that saved metadata, including in a gate's stage dashboards. A local checkout needs Git, a valid `HEAD`, and a repository root matching the project folder. Hosted runs use the validated GitHub Actions SHA. ZIP downloads, repositories without commits, and older local executions without saved commit data show **Unavailable**. Rebuilding a dashboard preserves the original metadata.
+
 ## Allure Reporting Setup
 
 Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.

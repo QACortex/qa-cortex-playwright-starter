@@ -194,6 +194,7 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   writeFileSync(policy, readFileSync(policy, 'utf8').replace('demoCredentialsApproved: () => false', 'demoCredentialsApproved: () => true'));
   const publicQa = execute(fixture.root, 'quick', { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
     GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40),
+    GITHUB_RUN_ATTEMPT: '1',
     EXPECT_PUBLIC_INPUT: 'true', QA_PUBLIC_TOKEN: '' });
   assert.equal(publicQa.code, 0, publicQa.output);
   const { dashboard } = readRun(publicQa, 'public');

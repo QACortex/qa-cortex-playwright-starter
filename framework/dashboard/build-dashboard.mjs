@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, rea
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
+import executionGit from '../configuration/execution-git.cjs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import { isReportOutputFile, preparePublicReports } from '../security/public-reports.mjs';
@@ -41,6 +42,10 @@ function dashboardVersion(metadata, mode) {
     try { scanJson(version); } catch { return recordedFrameworkVersion(); }
   }
   return version;
+}
+
+function dashboardGit(git) {
+  return { commit: git?.commit.slice(0, 7) ?? null, workingTreeDirty: git?.dirty ?? null };
 }
 
 export function createSummary(report, env = {}, now = new Date(), recordedBrowsers, applicationMappings = project.settings.applications) {
@@ -147,7 +152,6 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
     startedAt,
     durationSeconds,
     runUrl: runId ? `${project.repositoryUrl}/actions/runs/${runId}` : null,
-    commit: /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '') ? env.GITHUB_SHA.slice(0, 7) : null,
     updatedAt: now.toISOString(),
     statistics: statistics(counts),
     browsers: browserResults(projects),
@@ -316,12 +320,14 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
     recordedBrowsers ? Object.keys(project.defaults.browserDevices) : undefined);
   const applicationMappings = run && mode !== 'public' ? run.applicationSnapshot ?? null : project.settings.applications;
   const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings);
+  const git = executionGit.recordedExecutionGit(run ?? gate?.execution);
+  Object.assign(summary, dashboardGit(git));
   if (mode === 'public') scanJson(summary.suite);
   if (run) Object.assign(summary, dashboardVersion(run, mode));
   if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (
     !['success', 'failure', 'cancelled', 'interrupted'].includes(env.TEST_OUTCOME) || summary.dataStatus === 'unavailable' || !publicationPolicy || !project.isHostedPublication(env)
     || !publicationEnvironmentMatches || filteredApplication
-    || !summary.runUrl || !summary.commit || !summary.environment || !summary.browser || !summary.suite
+    || !summary.runUrl || !git || git.commit !== variables.GITHUB_SHA || !summary.environment || !summary.browser || !summary.suite
   )) {
     throw new Error('No publishable dashboard summary. The existing Pages site is preserved.');
   }
@@ -447,7 +453,7 @@ export async function buildGateDashboard(gate, mode, decisions) {
           PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
         },
         jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
-        gate: { run: gate.runId, stage: suite },
+        gate: { run: gate.runId, stage: suite, execution: gate },
       });
       // Only a completed, validated stage tree enters the publishable dashboard.
       const stagePath = ['assets', 'data', 'stages'].includes(suite) ? 'stages/' + suite : suite;
@@ -469,7 +475,8 @@ export async function buildGateDashboard(gate, mode, decisions) {
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
   writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
-    schemaVersion: 1, mode, ...dashboardVersion(gate, mode), qualityGate: { strategy, environment, status, startedAt, endedAt, durationMs,
+    schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate)),
+    qualityGate: { strategy, environment, status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
   }, null, 2) + '\n');
   return output;

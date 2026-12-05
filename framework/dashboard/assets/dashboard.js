@@ -61,6 +61,8 @@ function setStatus(id, value) {
 function render(summary) {
   if (!summary || summary.schemaVersion !== 1) throw new Error('Unexpected dashboard format.');
   text('framework-version', summary.frameworkVersion ?? 'Unavailable');
+  const commit = /^[a-f0-9]{7}$/.test(summary.commit ?? '') ? summary.commit : null;
+  text('commit', commit ? commit + (summary.workingTreeDirty === true ? ' (uncommitted changes)' : '') : 'Unavailable');
   if (summary.qualityGate) {
     renderGate(summary.qualityGate, summary.mode);
     return;
@@ -71,7 +73,6 @@ function render(summary) {
   text('browser', label(summary.browser));
   text('suite', selectorLabel(summary.suite));
   text('duration', displayDuration(summary.durationSeconds));
-  if (/^[a-f0-9]{7}$/.test(summary.commit ?? '')) text('commit', summary.commit);
   displayDate('started-at', summary.startedAt);
   displayDate('updated-at', summary.updatedAt, ' UTC');
 

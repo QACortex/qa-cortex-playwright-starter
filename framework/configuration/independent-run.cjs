@@ -4,6 +4,7 @@ const { dirname } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const project = require('./project.cjs');
 const { reportBytes, reportDigest } = require('./run-selection.cjs');
+const { captureExecutionGit } = require('./execution-git.cjs');
 const { createRuntimeRunId, isRunId } = require('../utilities/data-export.mts');
 
 function readJson(path) {
@@ -39,6 +40,7 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     frameworkVersion: project.frameworkVersion.version,
     configurationSchemaVersion: project.configurationSchemaVersion,
     startedAt: new Date().toISOString(), completedAt: null,
+    git: captureExecutionGit(project.root, env),
     status: 'running', outcome: null, executionType: rerun || sourceRunId ? 'failed-test-rerun' : 'independent',
     ...(repeatEach !== undefined && { repeatEach }),
     ...(selectionScope !== undefined && { selectionScope }),

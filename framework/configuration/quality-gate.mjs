@@ -6,6 +6,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
 import runSelection from './run-selection.cjs';
+import executionGit from './execution-git.cjs';
 import { emptyCounts, evaluateStage, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
@@ -42,6 +43,7 @@ mkdirSync(root);
 const summaryPath = resolve(root, 'summary.json');
 const summary = {
   schemaVersion: 1, runId, strategy, environment, startedAt: new Date().toISOString(), endedAt: null,
+  git: executionGit.captureExecutionGit(project.root),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
   policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
