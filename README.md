@@ -88,7 +88,7 @@ npm run report:html
 4. Run Smoke to exercise one Lab scenario in Chromium without Shop credentials. The Lab application must be reachable for the test to run.
 5. Open the Playwright HTML report for the latest completed managed run.
 
-[Setup](docs/setup.md) · [Configure credentials for Shop](docs/test-data-management.md#environment-and-credentials) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
+[Execution-to-dashboard walkthrough](docs/execution-walkthrough.md) · [Setup](docs/setup.md) · [Configure credentials for Shop](docs/test-data-management.md#environment-and-credentials) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ## Framework architecture
 
@@ -188,14 +188,7 @@ Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw result
 | `npm run report:allure:generate` | Generate Allure HTML for dashboard use |
 | `npm run report:allure:open` | Open existing Allure HTML |
 
-Replace every `<run-id>` with the **same managed execution ID** printed by the suite command. Use the loopback URL printed by the preview command.
-
-```bash
-npm run report:html -- --run=<run-id>
-npm run report:allure:generate -- --run=<run-id>
-node framework/dashboard/build-dashboard.mjs --run=<run-id>
-node framework/dashboard/preview-dashboard.mjs --run=<run-id>
-```
+Follow the [report and dashboard walkthrough](docs/execution-walkthrough.md#3-open-the-reports-and-dashboard) to build and open the dashboard for a specific execution.
 
 | Execution path | Artifact location |
 | --- | --- |
