@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
-import { collectExecutionHistory, collectHistoryOptions, readGate } from '../reporting/execution-history.mjs';
+import { collectExecutionHistory, collectHistoryOptions, hasRecordedExecutions, readGate } from '../reporting/execution-history.mjs';
 import { collectFlakyAnalytics } from '../reporting/flaky-analytics.mjs';
 import { scanText } from '../security/public-content-validation.mjs';
 
@@ -122,6 +122,9 @@ export function createHistoryPreview({ mode, prefix, context }) {
         }
         const collect = options.view === 'flaky' ? collectFlakyAnalytics : collectExecutionHistory;
         const history = collect({ ...scope, filters: options.filters, limit: options.limit });
+        if (mode === 'local') {
+          try { history.firstExecution = !hasRecordedExecutions(); } catch { /* Missing access is not first-time usage. */ }
+        }
         for (const record of history.records) {
           record.dashboardHref = record.dashboardAvailable && allowed(record.kind, record.id)
             ? prefix + '_executions/' + record.kind + '/' + record.id + '/' : null;

@@ -8,6 +8,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
   children = [];
+  dataset = {};
   handlers = new Map();
   attributes = new Map();
   value = '';
@@ -29,7 +30,7 @@ class Option {
   constructor(textContent, value) { Object.assign(this, { textContent, value }); }
 }
 
-function dashboard() {
+function dashboard(writeText = async () => {}) {
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -40,12 +41,16 @@ function dashboard() {
   field('limit').value = '10';
   element('history-filters').elements = { namedItem: field };
   const pending = [];
+  const scheduled = [];
   runInNewContext(script, {
     AbortController, Intl, Option, URL, URLSearchParams,
     location: { href: 'http://127.0.0.1/synthetic-project/history.html', origin: 'http://127.0.0.1' },
     document: { documentElement: { dataset: {} }, getElementById: element,
       createElement: () => new Element(), createElementNS: () => new Element() },
     localStorage: { getItem: () => null },
+    navigator: { clipboard: { writeText } },
+    setTimeout(callback) { scheduled.push(callback); return callback; },
+    clearTimeout() {},
     FormData: class { *[Symbol.iterator]() {
       for (const name of names) if (!field(name).disabled) yield [name, field(name).value];
     } },
@@ -53,7 +58,7 @@ function dashboard() {
       query: new URLSearchParams(url.split('?')[1]), signal, resolve,
     })),
   });
-  return { field, pending, async respond(payload, ok = true) {
+  return { field, pending, scheduled, async respond(payload, ok = true) {
     pending.shift().resolve({ ok, json: async () => ({ schemaVersion: 1, ...payload }) });
     await tick();
   } };
@@ -64,6 +69,31 @@ const options = { options: { suites: ['settlement'], strategies: [], environment
 const totals = matchingExecutions => ({ independent: { matchingExecutions, returnedExecutions: matchingExecutions } });
 const trends = { records: [], groups: [], totals: totals(0) };
 const criteria = { complete: 1, partial: 0, unavailable: 0, unknownApplicationInstances: 0 };
+
+test('first-run guidance appears only when confirmed and clears when saved history arrives', async () => {
+  const copied = [];
+  const { field, respond, scheduled } = dashboard(async command => copied.push(command));
+  await respond(options);
+  await respond({ ...trends, firstExecution: true });
+  assert.equal(field('onboarding').hidden, false);
+  assert.equal(field('content').hidden, true);
+  field('report-command').textContent = 'npm run report:html';
+  await field('copy-report').handlers.get('click')();
+  assert.deepEqual(copied, ['npm run report:html']);
+  scheduled.shift()();
+  await respond(options);
+  await respond({ ...trends, totals: totals(1), firstExecution: false });
+  assert.equal(field('onboarding').hidden, true);
+  assert.match(field('pass-rate').children[0].textContent, /No eligible executions/);
+  field('filters').handlers.get('change')();
+  await respond({ ...trends, firstExecution: false });
+  assert.equal(field('onboarding').hidden, true);
+  assert.match(field('outcomes').children[0].textContent, /No executions match/);
+  field('filters').handlers.get('change')();
+  await respond(null, false);
+  assert.equal(field('onboarding').hidden, true);
+  assert.match(field('message').textContent, /History unavailable/);
+});
 
 function flaky(occurrences, coverage = criteria, ranking = []) {
   return { records: [], trend: [], totals: totals(1), metrics: {
@@ -79,6 +109,8 @@ test('views retain shared selections and stale analytics cannot replace the acti
   assert.equal(pending[0].query.get('view'), 'trends');
   await respond(options);
   await respond(trends);
+  assert.equal(field('rows').children[0].className, 'history-empty-row');
+  assert.equal(field('rows').children[0].children[0].textContent, 'No matching executions.');
   for (const [name, value] of [['suite', 'settlement'], ['environment', 'preview'], ['application', 'ledger'],
     ['browsers', 'chromium'], ['limit', '30']]) field(name).value = value;
   field('flaky-view').handlers.get('click')();
@@ -95,6 +127,10 @@ test('views retain shared selections and stale analytics cannot replace the acti
   await tick();
   assert.match(field('flaky-coverage').textContent, /No confirmed flaky tests/);
   assert.equal(field('flaky-stats').children[3].children[1].textContent, '0%');
+  const empty = field('flaky-ranking').children[0].children[0];
+  assert.equal(empty.textContent, 'No confirmed flaky tests.');
+  assert.equal(empty.className, 'flaky-empty-confirmed');
+  assert.equal(field('flaky-ranking').children[0].className, 'history-empty-row');
   field('trends-view').handlers.get('click')();
   await respond({ options: { ...options.options, applications: [null] } });
   assert.equal(pending[0].query.get('application'), 'ledger');
@@ -117,14 +153,236 @@ test('history renders hostile titles as text and distinguishes partial and unava
   }]));
   assert.match(field('flaky-coverage').textContent, /Partial historical coverage/);
   const [testCell, applicationCell] = field('flaky-ranking').children[0].children;
+  assert.equal(field('flaky-ranking').children[0].className, undefined);
   assert.equal(testCell.children[0].textContent, hostile);
   assert.equal(applicationCell.children[0], 'Unavailable');
   field('filters').handlers.get('change')();
   await respond(flaky(null, { ...criteria, complete: 0, unavailable: 1 }));
   assert.match(field('flaky-coverage').textContent, /unavailable or have been cleaned/);
-  assert.equal(field('flaky-stats').children[3].children[1].textContent, 'Unavailable');
+  assert.equal(field('flaky-stats').hidden, true);
+  assert.match(field('flaky-stats-reasons').children[0].children[0].textContent, /Overall flaky rate/);
+  assert.equal(field('flaky-ranking').children[0].children[0].textContent, 'Flaky test rankings are unavailable.');
+  field('filters').handlers.get('change')();
+  const insufficient = flaky(0);
+  insufficient.metrics.independent.eligibleInstances = 0;
+  insufficient.metrics.independent.flakyRate = null;
+  await respond(insufficient);
+  assert.equal(field('flaky-ranking').children[0].children[0].textContent, 'No eligible test instances.');
+  assert.equal(field('flaky-ranking').children[0].children[0].className, undefined);
+  field('filters').handlers.get('change')();
+  await respond({ ...flaky(null, { ...criteria, complete: 0 }), totals: totals(0) });
+  for (const id of ['flaky-ranking', 'flaky-browsers', 'flaky-executions']) {
+    assert.equal(field(id).children[0].className, 'history-empty-row');
+    assert.equal(field(id).children[0].children[0].textContent, 'No matching executions.');
+  }
   field('filters').handlers.get('change')();
   await respond(null, false);
   assert.match(field('message').textContent, /Flaky analytics unavailable/);
   assert.equal(field('flaky-panel').hidden, true);
+});
+
+test('metric cards consolidate only unavailable values with genuinely shared reasons', async () => {
+  const { field, respond } = dashboard();
+  const content = id => field(id).children.map(item => item.children.map(child => child.textContent));
+  await respond(options);
+  await respond(trends);
+  assert.deepEqual(content('stats'), [['Matching executions', '0']]);
+  assert.deepEqual(content('stats-reasons'), [[
+    'Latest pass rate, Average pass rate, Comparable executions in series, Passed, Failed, Flaky, Skipped',
+    'No executions match the selected filters.',
+  ]]);
+
+  const row = {
+    id: 'run', kind: 'independent', executionType: 'independent', completedAt: '2026-01-01T00:00:00.000Z',
+    selection: { suite: 'settlement', environment: 'preview', application: null, browsers: ['chromium'], scope: 'suite' },
+    status: 'completed', outcome: 'failed', counts: { passed: 0, failed: 1, flaky: 0, skipped: 0 }, passRate: 0, durationMs: 1000,
+    comparison: { eligibility: 'comparable', groupId: '1', seriesId: '1/1', coverageVerified: true },
+  };
+  const series = { id: '1/1', runIds: [row.id], counts: row.counts, contributingExecutions: 1, averagePassRate: 0, latestPassRate: 0 };
+  const selection = { records: [row], totals: totals(1), groups: [{ id: '1', latestPassRate: 0, series: [series] }] };
+  field('filters').handlers.get('change')();
+  await respond(selection);
+  assert.equal(field('stats-unavailable').hidden, true);
+  assert.equal(content('stats').length, 8);
+  assert.deepEqual(content('stats').slice(1, 3), [['Latest pass rate', '0%'], ['Average pass rate', '0%']]);
+
+  field('filters').handlers.get('change')();
+  const newest = { ...row, id: 'missing', counts: null, metricsStatus: 'unavailable', passRate: null,
+    comparison: { eligibility: 'unavailable', groupId: '1', seriesId: null } };
+  await respond({ ...selection, records: [newest, row], totals: totals(2), groups: [{ ...selection.groups[0], latestPassRate: null }] });
+  assert.equal(content('stats').length, 7);
+  assert.deepEqual(content('stats-reasons'), [['Latest pass rate', 'The newest matching execution has unavailable metrics.']]);
+
+  field('flaky-view').handlers.get('click')();
+  await respond(options);
+  await respond(flaky(0));
+  assert.equal(field('flaky-stats-unavailable').hidden, true);
+  assert.deepEqual(content('flaky-stats'), [
+    ['Unique flaky tests', '0'], ['Flaky occurrences', '0'], ['Eligible test instances', '1'], ['Overall flaky rate', '0%'],
+  ]);
+  field('filters').handlers.get('change')();
+  const insufficient = flaky(0);
+  Object.assign(insufficient.metrics.independent, { eligibleInstances: 0, flakyRate: null });
+  await respond(insufficient);
+  assert.deepEqual(content('flaky-stats-reasons'), [['Overall flaky rate', 'No eligible test instances.']]);
+  assert.deepEqual(content('flaky-stats').map(([, value]) => value), ['0', '0', '0']);
+
+  field('filters').handlers.get('change')();
+  await respond(flaky(null, { ...criteria, complete: 0, unavailable: 1 }));
+  assert.equal(field('flaky-stats').hidden, true);
+  assert.deepEqual(content('flaky-stats-reasons'), [[
+    'Unique flaky tests, Flaky occurrences, Eligible test instances, Overall flaky rate',
+    'Native results are unavailable or have been cleaned.',
+  ]]);
+});
+
+test('charts render confirmed zero, missing evidence, and disconnected series separately', async () => {
+  const { field, respond } = dashboard();
+  const completedAt = '2026-01-01T00:00:00.000Z';
+  const row = (id, counts, passRate, seriesId) => ({
+    id, kind: 'independent', selection: { suite: 'settlement', environment: 'preview', application: null,
+      browsers: ['chromium'], scope: 'suite' },
+    completedAt, executionType: 'independent', counts, passRate, durationMs: 1000, status: 'completed',
+    comparison: { groupId: '1', seriesId, coverageVerified: true },
+  });
+  const outcome = (passed, failed = 0) => ({ passed, failed, flaky: 0, skipped: 0 });
+  const records = [
+    row('latest', outcome(1), 1, '1/2'),
+    row('missing', null, null, null),
+    row('failed', outcome(0, 1), 0, '1/1'),
+    row('zero', outcome(0), null, null),
+  ];
+  await respond(options);
+  await respond(trends);
+  assert.match(field('outcomes').children[0].textContent, /No executions match/);
+  assert.equal(field('pass-rate').children[0].className, 'history-chart-empty hint');
+  field('filters').handlers.get('change')();
+  await respond({ records: [records[1]], totals: totals(1), groups: [] });
+  assert.match(field('outcomes').children[0].textContent, /Outcome counts are unavailable/);
+  assert.equal(field('outcomes').children.length, 1);
+  field('filters').handlers.get('change')();
+  await respond({ records, totals: totals(4), groups: [{ id: '1', latestPassRate: 1, series: [
+    { id: '1/1', runIds: ['failed'], counts: outcome(0, 1), averagePassRate: 0, latestPassRate: 0, contributingExecutions: 1 },
+    { id: '1/2', runIds: ['latest'], counts: outcome(1), averagePassRate: 1, latestPassRate: 1, contributingExecutions: 1,
+      breakBefore: 'unavailable-results' },
+  ] }] });
+  const svg = id => field(id).children[1].children[0];
+  const has = (chart, key, value) => chart.children.filter(mark => mark.attributes.get(key) === value);
+  const results = svg('outcomes');
+  assert.equal(has(results, 'data-history-marker', 'gap').length, 1);
+  const zero = results.children.find(mark => mark.children.some(child => child.attributes.get('class') === 'zero'));
+  assert.match(zero.attributes.get('aria-label'), /zero.*Passed 0/);
+  const passRate = svg('pass-rate');
+  const points = has(passRate, 'class', 'point');
+  assert.equal(points.length, 2);
+  assert.match(points[0].attributes.get('aria-label'), /failed.*Pass rate: 0%/);
+  points[0].handlers.get('focus')();
+  assert.equal(field('pass-rate').children[3].textContent, points[0].attributes.get('aria-label'));
+  assert.equal(has(passRate, 'class', 'trend').length, 0);
+  assert.equal(has(passRate, 'data-history-marker', 'break').length, 1);
+  assert.match(field('pass-rate').children.at(-1).textContent, /No two eligible points/);
+
+  field('flaky-view').handlers.get('click')();
+  await respond(options);
+  await respond({ ...flaky(0), records, trend: [{ kind: 'independent', groupId: '1', series: [
+    { id: '1/2', breakBefore: null, points: [{ id: 'latest', flakyRate: 0 }] },
+  ] }] });
+  assert.match(has(svg('flaky-rate'), 'class', 'point')[0].attributes.get('aria-label'), /Flaky rate: 0%/);
+  assert.match(has(svg('flaky-occurrences'), 'class', 'point')[0].attributes.get('aria-label'), /Flaky test instances: 0$/);
+  assert.match(field('flaky-rate').children.at(-1).textContent, /A trend line needs two eligible points/);
+  field('filters').handlers.get('change')();
+  await respond(flaky(null));
+  assert.match(field('flaky-rate').children[0].textContent, /No eligible executions/);
+  assert.equal(field('flaky-rate').children[0].className, 'history-chart-empty hint');
+  field('filters').handlers.get('change')();
+  const recovered = records.filter(record => record.comparison.seriesId)
+    .map(record => ({ ...record, comparison: { ...record.comparison, seriesId: '1/1' } }));
+  await respond({ ...flaky(0), records: recovered, trend: [{ kind: 'independent', groupId: '1', series: [
+    { id: '1/1', points: [{ id: 'failed', flakyRate: 0 }, { id: 'latest', flakyRate: 0 }] },
+  ] }] });
+  assert.equal(has(svg('flaky-rate'), 'class', 'point').length, 2);
+  assert.equal(has(svg('flaky-rate'), 'class', 'trend').length, 1);
+});
+
+test('history explains recorded eligibility and presents browser names without changing selectors', async () => {
+  const { field, respond } = dashboard();
+  const browsers = ['chromium', 'firefox', 'webkit', 'Custom-Preview'];
+  const selection = { suite: 'settlement', environment: 'preview', application: null, browsers, scope: 'suite' };
+  const eligible = { id: 'eligible', kind: 'independent', selection, executionType: 'independent',
+    status: 'completed', outcome: 'passed', completedAt: '2026-01-01T00:00:00.000Z',
+    counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 }, passRate: 1, durationMs: 1000,
+    comparison: { eligibility: 'comparable', groupId: '1', seriesId: '1/1', coverageVerified: true, population: 'known' } };
+  const outside = (id, extra) => ({ ...eligible, id, ...extra, comparison: { eligibility: 'excluded' } });
+  const records = [eligible, outside('filtered', { selection: { ...selection, scope: 'filtered' } }),
+    outside('rerun', { executionType: 'failed-test-rerun' }),
+    outside('missing', { counts: null, metricsStatus: 'unavailable' }),
+    outside('partial', { metricsStatus: 'partial' })];
+  const namedOptions = { options: { ...options.options, browsers: [browsers.join(',')] } };
+  await respond(namedOptions);
+  await respond({ records, totals: totals(5), groups: [{ id: '1', latestPassRate: 1, series: [
+    { id: '1/1', runIds: ['eligible'], counts: eligible.counts, latestPassRate: 1, averagePassRate: 1, contributingExecutions: 1 },
+  ] }] });
+  const option = field('browsers').children.at(-1);
+  assert.equal(option.value, browsers.join(','));
+  assert.equal(option.textContent, 'Chromium + Firefox + WebKit + Custom-Preview');
+  assert.equal(field('rows').children[0].children[5].children[0], option.textContent);
+  const labels = field('rows').children.map(row => row.children[6].children[0].children[0].children.map(item => item.textContent));
+  assert.deepEqual(labels, [
+    ['Eligible · Series 1/1', 'Results and execution coverage were verified.'],
+    ['Excluded from trends', 'The execution used a restricted test scope.'],
+    ['Excluded from trends', 'Reruns cover recorded failures only.'],
+    ['Excluded from trends', 'Native result evidence is unavailable.'],
+    ['Excluded from trends', 'Result evidence is incomplete.'],
+  ]);
+  assert.match(field('pass-rate').children.at(-1).textContent, /One comparable execution/);
+
+  field('flaky-view').handlers.get('click')();
+  await respond(namedOptions);
+  await respond({ ...flaky(0, criteria, [{
+    titlePath: ['Case'], file: 'case.spec.ts', browsers: [{ browser: 'webkit', occurrences: 1 }],
+    executions: [], occurrences: 1,
+  }]), records: [{ ...eligible, coverage: 'partial' }] });
+  const note = field('flaky-executions').children[0].children[0].children[0].children[2];
+  assert.equal(note.children[1].textContent, 'Flaky evidence is incomplete for this selection.');
+  assert.equal(field('flaky-ranking').children[0].children[2].children[0], 'WebKit (1)');
+});
+
+test('execution coverage abbreviates display IDs and copies the unchanged execution ID', async () => {
+  const copied = [];
+  let clipboardUnavailable = false;
+  const { field, respond } = dashboard(async value => {
+    if (clipboardUnavailable) throw new Error('Clipboard unavailable');
+    copied.push(value);
+  });
+  const id = 'run-20260101T100000000Z-' + 'a'.repeat(32);
+  const sourceRunId = 'run-20260101T090000000Z-' + 'b'.repeat(32);
+  const dashboardHref = '/synthetic-project/_executions/independent/' + id + '/';
+  await respond(options);
+  await respond(trends);
+  field('flaky-view').handlers.get('click')();
+  await respond(options);
+  await respond({ ...flaky(0), records: [{
+    id, sourceRunId, dashboardHref, completedAt: '2026-01-01T10:00:00Z', kind: 'independent',
+    executionType: 'failed-test-rerun', outcome: 'passed', coverage: 'complete', counts: { flaky: 0 }, eligibleInstances: 1,
+    selection: { suite: 'settlement', environment: 'preview', application: 'ledger', browsers: ['chromium'], scope: 'filtered' },
+    comparison: { eligibility: 'excluded' },
+  }] });
+  const [execution, coverage, occurrences, eligible, link] = field('flaky-executions').children[0].children;
+  const [details, , eligibility] = execution.children[0].children;
+  const [toggle, full, copy, feedback, metadata] = details.children;
+  assert.equal(toggle.children[0].textContent, 'run-…aaaaaaaaaaaa');
+  assert.equal(full.children[0].textContent, id);
+  assert.deepEqual(metadata.children.slice(0, 2).map(item => item.textContent), ['Source run ID', sourceRunId]);
+  assert.equal(coverage.children[0].textContent, 'Complete');
+  assert.equal(eligibility.children[0].textContent, 'Excluded from trends');
+  assert.equal(occurrences.children[0], '0');
+  assert.equal(eligible.children[0], '1');
+  assert.equal(link.children[0].href, dashboardHref);
+  await copy.handlers.get('click')();
+  assert.deepEqual(copied, [id]);
+  assert.equal(feedback.textContent, 'Execution ID copied.');
+  clipboardUnavailable = true;
+  await copy.handlers.get('click')();
+  assert.match(feedback.textContent, /Select and copy the full ID/);
+  assert.equal(full.children[0].textContent, id);
 });

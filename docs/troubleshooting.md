@@ -21,7 +21,18 @@ For a Shop confirmation timeout, distinguish a click that never happened from a 
 
 ## Sign-in or configuration errors
 
-Use the credential keys for the selected profile. For example, `ENV=uat` uses the `UAT_` keys. Existing shell values override `.env`, including blank shell values. Clear stale overrides or run in a clean terminal. Keep the trailing slash in the base URL. A failing checkout origin or demo-payment check means the test reached an unexpected target or the simulator has changed. See [test data and environments](test-data-management.md).
+Compare the selected environment, application, and suite against the [credential requirements](test-data-management.md#required-credentials-by-run).
+
+| Symptom | What to check |
+| --- | --- |
+| `Missing Shop credentials` | Fill in each named key for the active profile. Empty and whitespace-only values fail validation. Check for stale shell values, including empty ones, which override `.env`. Remove those overrides or use a clean terminal. In Actions, check the [workflow secret setup](github-actions.md#workflow-secrets). |
+| `Use distinct Shop accounts` | Use a different registration email from the existing username. Changing only case or adding spaces still fails the check. |
+| Shop rejects sign-in or registration | Preflight checks presence and account distinctness. Verify that the sign-in email and password belong to an existing demo account and that the registration inputs meet the demo form's requirements. Review the failure evidence privately. |
+| Unsupported `ENV` value | Check the [environment selector](#unsupported-environment) and any shell override. |
+
+Run `npm run doctor` to check configuration, discovery, and suite preflight. Doctor reports credential issues as warnings without showing values. A successful listing confirms discovery only. See the [Doctor guide](doctor.md).
+
+Keep the trailing slash in the Shop base URL. A failing checkout origin or demo-payment check means the test reached an unexpected target or the simulator has changed.
 
 Inspect a failing run in headed mode, open the [report](reporting.md), or use `--debug` to step through the interaction. If a locator fails, inspect the current DOM and verify the URL before adjusting the selector. For invoices, use the attempt-specific path shown in the report; a subsequent test or cleanup can replace or remove local artifacts.
 

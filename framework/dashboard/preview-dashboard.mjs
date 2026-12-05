@@ -3,7 +3,7 @@ import runSelection from '../configuration/run-selection.cjs';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { gateDashboardDestination, independentDashboardDestination } from './build-dashboard.mjs';
+import { dashboardFiles, gateDashboardDestination, independentDashboardDestination } from './build-dashboard.mjs';
 
 const mode = process.env.REPORT_MODE ?? 'local';
 const { id, remaining } = runSelection.runArguments(process.argv.slice(2), { allowPositionals: true });
@@ -99,6 +99,17 @@ const server = createServer(async (request, response) => {
       await history.serve(request, response, search);
       return;
     }
+    if (starter && !historical) {
+      if (!relative || relative === 'index.html') {
+        response.writeHead(302, { Location: prefix + 'history.html' }).end();
+        return;
+      }
+      const data = starter.get(relative);
+      if (!data) { response.writeHead(404).end(); return; }
+      response.writeHead(200, { 'Content-Type': contentTypes[extname(relative)], 'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff' }).end(request.method === 'HEAD' ? undefined : data);
+      return;
+    }
     const filename = resolve(servingRoot, relative + (pathname.endsWith('/') ? 'index.html' : ''));
     const type = contentTypes[extname(filename)];
     if (!filename.startsWith(servingRoot + sep) || !type) {
@@ -118,13 +129,28 @@ const server = createServer(async (request, response) => {
   }
 });
 
+let starter;
 try {
   runSelection.assertArtifactFile(resolve(root, 'index.html'));
 } catch (error) {
-  if (error.code === 'ENOENT') throw new Error('Dashboard unavailable. Build it for the selected execution first.', { cause: error });
-  throw error;
+  if (error.code !== 'ENOENT') throw error;
+  if (mode !== 'local' || run || id !== undefined || remaining.length || process.env.GITHUB_ACTIONS === 'true') {
+    throw new Error('Dashboard unavailable. Build it for the selected execution first.', { cause: error });
+  }
+  starter = dashboardFiles(true);
+  starter.delete('index.html');
+  starter.delete('assets/dashboard.js');
+  starter.set('history.html', starter.get('history.html').replace('      <a href="./index.html">Execution Overview</a>', ''));
 }
-const physicalRoot = await realpath(root);
+const physicalRoot = starter ? null : await realpath(root);
+function onListenError(error) {
+  const address = '127.0.0.1:' + port;
+  const action = error.code === 'EADDRINUSE' ? ' Stop the existing server or choose another DASHBOARD_PORT.' : '';
+  console.error('Dashboard preview could not listen on ' + address + ': ' + error.message + '.' + action);
+  process.exitCode = 1;
+}
+server.once('error', onListenError);
 server.listen(port, '127.0.0.1', () => {
+  server.off('error', onListenError);
   console.log('Dashboard preview: http://127.0.0.1:' + port + prefix);
 });

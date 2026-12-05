@@ -17,6 +17,7 @@ async function fixture(t) {
   const files = [
     'framework/configuration/project.cjs', 'framework/configuration/defaults.ts',
     'framework/configuration/independent-run.cjs', 'framework/configuration/run-selection.cjs',
+    'framework/configuration/execution-git.cjs',
     'framework/reporting/runtime-data.setup.ts', 'framework/reporting/runtime-data.reporter.ts',
     'framework/utilities/data-export.mts', 'framework/utilities/version-metadata.cjs', 'framework/version.json',
   ];
@@ -50,10 +51,10 @@ ${body}
 `);
 }
 
-function run(root, ...args) {
+function run(root, args = [], env = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, 'test', '--project=chromium', '--workers=2', ...args], {
-      cwd: root, env: { ...process.env, FORCE_COLOR: '0', QA_CI_RUNTIME_DIAGNOSTICS: '1' }, timeout: 60000,
+      cwd: root, env: { ...process.env, FORCE_COLOR: '0', QA_CI_RUNTIME_DIAGNOSTICS: '1', ...env }, timeout: 60000,
     });
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });
@@ -98,7 +99,7 @@ test.describe('retry', () => {
   test('retry success', async ({}, info) => { await stage(info); expect(info.retry).toBe(1); });
 });
 `);
-  const result = await run(root, '--repeat-each=2');
+  const result = await run(root, ['--repeat-each=2']);
   assert.equal(result.code, 1, result.output);
   assert.match(result.output, /12 failed/);
   assert.match(result.output, /2 flaky/);
@@ -128,17 +129,26 @@ test('persist', async ({}, info) => {
   assert.equal(diagnostic.status, 'failed');
   assert.deepEqual(Object.values(diagnostic.attempts), ['failed']);
   assert.doesNotMatch(JSON.stringify(diagnostic), /ENOENT|payload|synthetic/);
-  const override = await run(root, '--reporter=list');
+  const override = await run(root, ['--reporter=list']);
   assert.equal(override.code, 1, override.output);
   assert.match(override.output, /requires the configured runtime reporter/);
   assert.equal((await readExports(root)).runs.length, 1);
+
+  const { allocateRun, finishRun } = require(join(root, 'framework/configuration/independent-run.cjs'));
+  const { runId } = allocateRun({ suite: 'smoke', browsers: ['chromium'], env: { ENV: 'qa' } });
+  const managed = await run(root, [], { QA_CORTEX_RUN_ID: runId });
+  assert.equal(managed.code, 1, managed.output);
+  const summary = await finishRun(runId, { code: managed.code });
+  assert.equal(summary.status, 'completed');
+  assert.equal(summary.outcome, 'failed');
+  assert.equal(summary.postTestFailure, 'runtime-export');
 });
 
 test('simultaneous CLI invocations produce independent runs without any shop files', async t => {
   const root = await fixture(t);
   await writeSpec(root, `test('same case', async ({}, info) => { await stage(info); });`);
   const results = await Promise.all([
-    run(root, '--output=first-results'), run(root, '--output=second-results'),
+    run(root, ['--output=first-results']), run(root, ['--output=second-results']),
   ]);
   for (const result of results) assert.equal(result.code, 0, result.output);
   const { runs, files } = await readExports(root);

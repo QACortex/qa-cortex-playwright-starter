@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { evaluateStage, readTestInstances } from './gate-results.mjs';
+import { evaluateStage, fingerprintTestPopulation, readTestInstances } from './gate-results.mjs';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
 import { loadFrameworkVersion } from '../utilities/version.mjs';
 
@@ -104,9 +104,11 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
   assert.deepEqual(summary.stages.map(stage => stage.status), ['passed', 'passed', 'passed']);
   for (const stage of summary.stages) {
     for (const kind of ['playwright', 'json', 'junit', 'allureResults']) assert.ok(existsSync(join(run.root, stage.artifacts[kind])), kind);
-    const { config: { metadata } } = JSON.parse(readFileSync(join(run.root, stage.artifacts.json), 'utf8'));
+    const report = JSON.parse(readFileSync(join(run.root, stage.artifacts.json), 'utf8'));
+    const { config: { metadata } } = report;
     assert.equal(metadata.frameworkVersion, version.version);
     assert.equal(metadata.configurationSchemaVersion, version.configurationSchemaVersion);
+    assert.equal(stage.plannedPopulationFingerprint, fingerprintTestPopulation(readTestInstances(report)));
   }
   assert.ok(existsSync(join(run.root, summary.stages[0].artifacts.runtime)));
   assert.ok(existsSync(join(run.root, summary.stages[2].artifacts.runtime)));
@@ -116,7 +118,9 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
 });
 
 test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
-  const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs' });
+  const applications = { notes: { name: 'Notes', testDir: 'automation/tests/notes' } };
+  const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs', applications }, { linkDependencies: false });
+  mkdirSync(join(fixture.root, applications.notes.testDir), { recursive: true });
   const credentialModule = join(fixture.root, 'automation', 'preflight.cjs');
   writeFileSync(credentialModule, `
 exports.validate = (suite, env) => {
@@ -157,7 +161,13 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
 `);
   const quick = execute(fixture.root, 'quick');
   assert.equal(quick.code, 0, quick.output);
-  assert.equal(readRun(quick).summary.planned, 2);
+  const quickSummary = readRun(quick).summary;
+  assert.equal(quickSummary.planned, 2);
+  assert.deepEqual(quickSummary.applicationSnapshot, applications);
+  for (const stage of quickSummary.stages) {
+    const report = JSON.parse(readFileSync(join(quick.root, stage.artifacts.json), 'utf8'));
+    assert.equal(stage.plannedPopulationFingerprint, fingerprintTestPopulation(readTestInstances(report)));
+  }
   for (const [index, suite] of ['smoke', 'sanity', 'regression'].entries()) {
     const run = execute(fixture.root, 'release', { PROBE_FAIL: suite });
     assert.equal(run.code, 1, run.output);
@@ -194,6 +204,7 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   writeFileSync(policy, readFileSync(policy, 'utf8').replace('demoCredentialsApproved: () => false', 'demoCredentialsApproved: () => true'));
   const publicQa = execute(fixture.root, 'quick', { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
     GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40),
+    GITHUB_RUN_ATTEMPT: '1',
     EXPECT_PUBLIC_INPUT: 'true', QA_PUBLIC_TOKEN: '' });
   assert.equal(publicQa.code, 0, publicQa.output);
   const { dashboard } = readRun(publicQa, 'public');
@@ -203,6 +214,8 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
     assert.doesNotMatch(readFileSync(join(site, 'playwright', 'index.html'), 'utf8'), /UNAPPROVED_RAW_REPORT/);
     const stage = JSON.parse(readFileSync(join(site, 'data', 'execution-summary.json'), 'utf8'));
     assert.equal(stage.reportStatus.playwright.state, 'failed-validation');
+    assert.doesNotMatch(JSON.stringify(stage), /applicationSnapshot|testDir/);
+    assert.equal(existsSync(join(site, 'history.html')), false);
   }
 
   writeFileSync(credentialModule, readFileSync(credentialModule, 'utf8') + `

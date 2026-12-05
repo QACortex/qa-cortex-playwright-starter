@@ -3,7 +3,8 @@ const { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, rmS
 const { dirname } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const project = require('./project.cjs');
-const { reportBytes, reportDigest } = require('./run-selection.cjs');
+const { captureApplicationSnapshot, reportBytes, reportDigest } = require('./run-selection.cjs');
+const { captureExecutionGit } = require('./execution-git.cjs');
 const { createRuntimeRunId, isRunId } = require('../utilities/data-export.mts');
 
 function readJson(path) {
@@ -39,12 +40,12 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     frameworkVersion: project.frameworkVersion.version,
     configurationSchemaVersion: project.configurationSchemaVersion,
     startedAt: new Date().toISOString(), completedAt: null,
+    git: captureExecutionGit(project.root, env),
     status: 'running', outcome: null, executionType: rerun || sourceRunId ? 'failed-test-rerun' : 'independent',
     ...(repeatEach !== undefined && { repeatEach }),
     ...(selectionScope !== undefined && { selectionScope }),
     ...(selectionFingerprint !== undefined && { selectionFingerprint }),
-    applicationSnapshot: Object.fromEntries(Object.entries(project.settings.applications ?? {})
-      .map(([id, { name, testDir }]) => [id, { name, testDir }])),
+    applicationSnapshot: captureApplicationSnapshot(),
     ...(sourceRunId !== undefined && { sourceRunId }),
     ...(hosted && { hosted }),
   };
@@ -52,10 +53,10 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
   return summary;
 }
 
-function recordRunOutcome(runId, outcome, browsers) {
+function recordRunOutcome(runId, outcome, browsers, postTestFailure) {
   const path = project.runPath(runId, 'summary.json');
   const summary = readJson(path);
-  writeJson(path, { ...summary, browsers, outcome });
+  writeJson(path, { ...summary, browsers, outcome, postTestFailure });
 }
 
 async function updateLatest(summary, completionTick) {
@@ -112,7 +113,10 @@ async function finishRun(runId, { code, signal, completedAt = new Date().toISOSt
     Object.assign(summary, { status: 'aborted', outcome: 'failed' });
   } else {
     summary.status = 'completed';
-    if (code !== 0 && summary.outcome === 'passed') summary.outcome = 'failed';
+    if (code !== 0 && summary.outcome === 'passed') {
+      summary.outcome = 'failed';
+      summary.postTestFailure = 'runner-exit';
+    }
   }
   summary.completedAt = completedAt;
   if (summary.hosted) {

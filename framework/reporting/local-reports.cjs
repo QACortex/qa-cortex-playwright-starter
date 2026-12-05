@@ -1,5 +1,5 @@
 const { spawnSync } = require('node:child_process');
-const { readdirSync, rmSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
 const project = require('../configuration/project.cjs');
 const { artifact, assertArtifactFile, assertArtifactTree, lockArtifacts, runArguments, selectHostedRun, selectRun } =
@@ -48,7 +48,22 @@ function execute(operation, run, launchCli = launch) {
     if (!entries?.some(entry => entry.isFile() && entry.name.endsWith('-result.json'))) {
       throw new Error('Allure raw results unavailable for the selected execution.');
     }
-    const status = launchCli(cli, ['generate', raw, '--clean', '--output', output]);
+    // A generator can outlive this process. Give it a private destination so it
+    // cannot change the published report after a later command recovers the lock.
+    const staging = mkdtempSync(artifact(run, '.allure-staging-'));
+    let status;
+    try {
+      status = launchCli(cli, ['generate', raw, '--clean', '--output', staging]);
+      if (status === 0) {
+        reportIndex(staging, 'Allure');
+        assertArtifactTree(staging);
+        mkdirSync(dirname(output), { recursive: true });
+        rmSync(output, { recursive: true, force: true });
+        renameSync(staging, output);
+      }
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
     if (status !== 0 || operation === 'allure-generate') return status;
   }
   reportIndex(output, 'Allure');

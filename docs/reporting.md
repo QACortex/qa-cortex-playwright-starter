@@ -30,6 +30,8 @@ npx playwright merge-reports --config=playwright.config.ts artifacts/reports/blo
 
 A custom reporter can be supplied as a module name or a relative path in the reporter tuple, with an optional options object. Top-level `metadata` records the framework name and selected environment. Keep credentials and tokens out of metadata. `captureGitInfo.commit` and `captureGitInfo.diff` control commit and diff capture independently and are both disabled here. Only enable capture if the report audience may see that repository information.
 
+Managed runs and quality gates separately save the execution's commit and whether the working tree had uncommitted changes. The dashboard shows the abbreviated commit from that saved metadata, including in a gate's stage dashboards. A local checkout needs Git, a valid `HEAD`, and a repository root matching the project folder. Hosted runs use the validated GitHub Actions SHA. ZIP downloads, repositories without commits, and older local executions without saved commit data show **Unavailable**. Rebuilding a dashboard preserves the original metadata.
+
 ## Allure Reporting Setup
 
 Allure is enabled with `allure-playwright` 3.15.0. The `allure-commandline` 2.46.2 CLI requires Java 8 or later for generating and opening reports. Set `JAVA_HOME` to the Java installation or make `java` available on `PATH`. Verify with `java -version` and `npx allure --version`.
@@ -129,7 +131,11 @@ When no managed run is selected and only the legacy shared failure state is avai
 
 Cleanup removes the selected completed run's reports, raw Allure results, evidence, and dashboards. Its summary, runtime exports, and other runs remain available. The latest pointer still identifies the cleaned run, so select another run explicitly to open older reports. Active and interrupted runs are excluded from cleanup.
 
-Pointer lock waits are bounded to approximately five seconds. Report commands fail immediately if another command holds their lock. After an abrupt shutdown, stop the relevant suite and reporting processes, including their Playwright or Allure children, before removing an empty stale lock directory. Use `artifacts/runs/.latest-lock` for pointer recovery, `artifacts/runs/<run-id>/.report-lock` for a managed report command, or `artifacts/.report-lock` for a legacy report command. An explicitly selected completed run remains readable while the latest pointer is blocked. Keep partial run evidence for diagnosis.
+Report commands wait for no lock. If an active PID is reported, let the command finish or stop it, then retry. A report lock with a recognized owner on the same host is recovered automatically when the OS confirms that PID no longer exists. Use the same local workspace and process environment for concurrent commands.
+
+If ownership cannot be verified, confirm that every report process using the workspace has exited, including any Playwright and Allure children. Then remove only the affected `.report-lock` directory under `artifacts/runs/<run-id>/` for a managed run or under `artifacts/` for legacy reports. This also covers older, empty locks. An interrupted Allure generator can leave a sibling `.allure-staging-*` directory. Remove that staging directory only after the generator has stopped. Keep partial run evidence for diagnosis.
+
+Dashboard preview holds no report lock. For `EADDRINUSE`, stop the other server or set `DASHBOARD_PORT` to a free port. For filesystem permission errors, check access to the selected artifact path. The separate `artifacts/runs/.latest-lock` pointer lock waits for approximately five seconds. If it is stale, confirm all suite processes have stopped before removing the empty directory. An explicitly selected completed run remains readable while pointer updates are blocked.
 
 Direct Playwright, `npm run test:ui`, and `npm run test:debug` retain native behavior and legacy artifact paths. Native `--output` and reporter overrides are available on those paths. Managed runs use the framework's output paths and reporters and reject conflicting overrides. Direct and managed `--list` use the list reporter by default. Explicit native reporter overrides can write their own output. Stop direct native executions before cleaning legacy artifacts because they run outside the framework's lock.
 
@@ -144,11 +150,52 @@ node framework/dashboard/preview-dashboard.mjs "--run=$run"
 node framework/dashboard/preview-dashboard.mjs "$gate"
 ```
 
-**Independent Runs** can be filtered by suite, environment, application selection, and exact browser set. **Quality Gates** can be filtered by strategy and environment. Options come from retained records that the preview can access. Last 5, Last 10, Last 30, and All apply after filtering, using newest completion first. Trend charts show time progressing from left to right.
+### How execution comparisons work
 
-Independent comparisons require completed, full-suite runs with matching selectors, verified coverage, reconciled results, and known runner settings and test population. Keep settings identical across runs. For local comparable samples, pass the native `--forbid-only` guard so Playwright refuses focused tests and the report records that coverage check. Filtered runs, executions with unknown scope, and **Failed-test rerun** rows remain visible without contributing to full-suite trends. Gates are grouped separately by strategy, environment, ordered suite sequence, and gate policy. Changes to the recorded test population, selection fingerprint, or runner settings break a comparison series.
+Open **Execution Trends**. One eligible execution can supply a single chart point and series totals. A connected trend needs at least two eligible executions in the same uninterrupted series within the selected range. The execution table can show rows even when no execution qualifies for a series.
 
-Pass rate is `passed / (passed + failed + flaky) × 100`. Skipped instances are excluded. The average pass rate is the arithmetic mean of the included per-execution rates in the selected series. The latest rate reflects the latest matching result for that series or group. If that result has unavailable metrics, the dashboard keeps the latest metric unavailable. Independent duration is recorded wall-clock time from managed run start to completion. Gates use the recorded gate wall-clock duration, with separate durations for executed stages. Missing results, zero pass-rate denominators, and comparisons without sufficient evidence stay unavailable. Charts show gaps rather than substituting values.
+- **Independent Runs** group by suite, environment, application selection, and exact browser set. QA and UAT form separate groups, even when their URLs match. A Shop-only run and a combined run form separate groups. Chromium alone and Chromium plus Firefox form separate groups. Browser order is immaterial.
+- **Quality Gates** group by strategy, environment, ordered suite sequence, and the recorded flaky and skipped-test policy. Quick and Release are separate groups. Changing a gate's stages or their order makes a separate group even if the strategy name stays the same.
+- **Filters and ranges.** Independent filters match the recorded suite, environment, application, and exact browser set. **All applications** selects combined runs. Gate filters match strategy and environment. Options come from retained summaries visible to the preview. **Last 5**, **Last 10**, **Last 30**, and **All executions** apply to matching records by newest completion before series are built, so recent rows with unavailable metrics or excluded scope can leave fewer comparable points in view. Charts display time from left to right.
+
+#### Eligibility and coverage
+
+An independent execution needs a retained summary that records a completed managed suite run with a passed or failed outcome. It also needs matching, reconciled Playwright JSON with verified suite coverage, a known browser set and test population, known worker, retry and repetition settings, and recorded framework and configuration schema versions. For local runs, pass Playwright's `--forbid-only` guard so the report can verify that focused tests could not narrow the suite. Coverage also depends on the reported project selection and consistency with recorded browsers and repeats. A normal successful run can show **Coverage unverified** and remain outside a comparable series if the report lacks that evidence.
+
+A narrowed execution, such as one run with `--grep`, can have valid counts and saved reports while remaining outside the full-suite comparison. The same applies to unknown execution scope and **Failed-test rerun** rows. Discovery creates no history row. A missing or invalid summary can keep an execution out of history entirely.
+
+The execution table shows each row's eligibility and the reason available in its recorded metadata. An eligible point can appear on its own when the selected range contains too little compatible history for a line. A gap indicates unavailable evidence or an ineligible execution in the selected group. Flaky Tests also reports when the current filter has incomplete or unavailable flaky evidence for an otherwise eligible execution.
+
+Gate coverage reconciles each stage's outcomes against both its planned count and its saved discovery fingerprint. A report with the same count and different test identities is rejected as comparison evidence. Saved counts remain visible in the stage details. Legacy stages without a discovery fingerprint can still show counts and other available metrics. They cannot verify population coverage or contribute to a gate comparison series. A blocked gate can retain metrics for stages it reached. It can qualify for comparison if all stages have complete, verified evidence and the other eligibility checks pass. Saved counts can still appear when native JSON is removed, while population verification and comparison remain unavailable.
+
+Within a group, a change in recorded test population, runner settings, repeat count, framework version, schema version, or selection fingerprint starts a new series. Runner settings include each selected project's timeout. Older reports without a recorded timeout can still compare with otherwise compatible reports that also lack it. A known timeout starts a separate series from missing timeout metadata. A grouped execution with unavailable comparison evidence creates a break. Rows excluded from the group, such as failed-test reruns, do not break the suite's series.
+
+Execution Trends and Flaky Tests apply the same check for contradictions between a saved independent outcome and native results. An execution can legitimately fail after its tests pass, for example during runtime export. When there is recorded evidence of that post-test failure, the native test outcomes remain usable and the overall execution still shows as failed.
+
+#### Try a comparison
+
+From the repository root, run the following command twice with the same `ENV`, project configuration, and test files. Build and open a Local preview using the [walkthrough](execution-walkthrough.md#3-open-the-reports-and-dashboard), then open **Execution History → Independent Runs** and select Smoke, the environment you used, Lab, and Chromium.
+
+```sh
+npm run test:smoke -- --app=lab --project=chromium --forbid-only
+```
+
+| Example | What appears in history |
+| --- | --- |
+| Two complete runs of the example with matching recorded settings and population | Two points in one series, connected in the trend chart. |
+| One QA run and one UAT run, or the same suite run with different browser sets | Separate comparison groups. |
+| The same suite and selection before and after a test is added or renamed | Separate series within the group. |
+| The same run narrowed with `--grep TC-01`, even if that matches every current Smoke test | A filtered row outside the comparable series. |
+| A run whose Playwright JSON was cleaned, followed by a compatible run | The retained row can show its execution metadata. Missing comparison evidence separates the series. |
+| A Release Gate blocked in Sanity before Regression runs | Available stage metrics remain visible. The gate does not contribute a complete comparison point. |
+
+#### Read unavailable metrics and application breakdowns
+
+Pass rate is `passed / (passed + failed + flaky) × 100`. Skipped instances are excluded. With no eligible instances, the rate is unavailable even if the report contains confirmed counts. The series average is the arithmetic mean of its per-execution pass rates. When the newest execution in the selected group has unavailable comparison metrics, the latest rate for the newest series stays unavailable. If the chart reports no eligible executions for the metric, widen the range or check the table for excluded scope, unverified coverage, missing results, or incomplete stages. Confirmed zero values have a mark at the baseline. Unavailable values appear as gaps.
+
+Independent duration is wall-clock time from managed run start to completion. Gates use their recorded wall-clock duration and show separate timings for executed stages. A row can retain its duration and outcome while test counts, pass rate, or a saved dashboard link are unavailable. The dashboard link requires the saved dashboard files. Test metrics require validated evidence and can be partial, unavailable, or invalid if reports are incomplete, cleaned, missing, or do not match the execution.
+
+In the **Execution Trends** table, expand **Application breakdown** on a combined independent run to see counts by application and any unassigned outcomes. The breakdown uses the saved mapping and reconciled outcomes for that execution. A named application filter in this table still matches runs recorded with that application selected. In **Flaky Tests**, a named application filter can also include matching tests within combined runs. Older runs without a saved mapping, or runs without complete result evidence, can retain overall results while their combined breakdown stays unavailable. Gate history continues to filter by strategy and environment.
 
 Saved reports and same-mode dashboard links remain accessible after suites, environments, applications or gates are renamed or removed. Following a link opens the saved files. The preview does not regenerate them. When an older managed run has no recorded application mapping, the overview shows application ownership as **Unavailable**. A historical dashboard grants no rerun eligibility. Reruns still require the recorded selectors and compatible selection in current configuration.
 
@@ -170,9 +217,11 @@ An expected nonzero exit from a completed managed run still leaves native Playwr
 
 Native Playwright outcomes are authoritative for QA Cortex flaky analytics. The same analytics apply to consumer-defined suites, environments, and applications. Comparison groups and saved dashboard navigation use recorded execution metadata.
 
-A logical test uses the normalized report-relative file path and full suite and test title hierarchy. The same test across projects contributes to one logical identity. Renaming or moving a test starts a different identity. Ambiguous duplicate identities are withheld. Application attribution uses the recorded selector or application snapshot. Older combined runs and gate stages without recorded ownership cannot provide named application totals. The last confirmed occurrence uses the recorded completion time of the run or stage.
+A logical test uses the normalized report-relative file path and full suite and test title hierarchy. The same test across projects contributes to one logical identity. Renaming or moving a test starts a different identity. Ambiguous duplicate identities are withheld. Independent application attribution uses the recorded selector or application snapshot. New gates save one execution-time mapping for their private stage overviews and flaky analytics. Older gates without that mapping can still show flaky results from usable stage reports, with application ownership unavailable. Renaming applications in the current configuration does not change historical ownership. The last confirmed occurrence uses the recorded completion time of the run or stage.
 
 Suite, environment, and strategy filters select executions. Browser and named application filters also scope the test instances contributing to rates and rankings. Where scope cannot be verified, coverage indicates the missing data. The same four history ranges apply after filtering. Existing comparison groups and breaks remain in force. Gate stages count once each, including a test intentionally repeated in separate stages. Failed-test reruns have their own totals and stay outside full-suite trends.
+
+Flaky counts and rankings can use available matching test-level results from a single execution, including a filtered independent run outside the full-suite trends. Complete coverage has usable outcomes for the selected scope. Partial coverage means some outcomes are usable while other evidence or ownership is missing. Unavailable coverage means no usable outcomes were verified. A partial measurement can contribute to the aggregate cards, while a flaky-rate trend point requires complete coverage and execution-series eligibility. **No confirmed flaky tests** describes the available evidence. Check the coverage counts before interpreting zero as a result for the entire history.
 
 ## Verified execution and failure artifacts
 
@@ -206,7 +255,7 @@ Build after a fresh execution and after generating Allure HTML. Managed dashboar
 
 Build and preview with the same mode and run ID. Open [the local preview](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Set a mode in PowerShell with `$env:REPORT_MODE = 'internal'`. Managed dashboards use the recorded suite and environment. For a legacy individual suite build, set `SELECTED_SUITE`. The server binds to loopback. Keep raw reports and dashboard copies in trusted storage. The mode selects a reporting policy and grants no access.
 
-Under **Dynamic Runtime Data**, filter by browser, test case, or repeat and retry. View and copy JSON or download one export or all permitted exports as a ZIP. Files match one Playwright execution by test, browser, start time and retry. The builder leaves historical exports untouched. Other automation can use the downloaded schema through the [runtime data guide](runtime-data-export.md). Order amounts remain integer pence.
+Under **Runtime Data Exports**, filter by browser, test case, or repeat and retry. The count reflects the visible rows. Shared execution information appears above the table, and **Details** shows each export's full run ID, filename, size, environment, timestamp, repeat, and retry. View and copy JSON or download one export or all permitted exports as a ZIP. Files match one Playwright execution by test, browser, start time and retry. The builder leaves historical exports untouched. Other automation can use the downloaded schema through the [runtime data guide](runtime-data-export.md). Order amounts remain integer pence.
 
 Public runtime downloads include validated synthetic Shop order exports for TC-02 and TC-03 and the reviewed QA Lab invoice from TC-05. The public copy replaces the Lab invoice customer with a fixed synthetic name after validating the exact source fixture. Local and internal copies preserve the original data. Public invoices must pass the native report's PDF and reference checks. Raw traces, screenshots, video, JUnit, Playwright JSON and staging files stay outside the Pages bundle.
 

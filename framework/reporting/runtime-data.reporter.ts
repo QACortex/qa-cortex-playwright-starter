@@ -85,7 +85,8 @@ export default class RuntimeDataReporter implements Reporter {
     }
     await this.writeDiagnostics(failed ? 'failed' : finalized ? 'completed' : 'not-finalized', attempts);
     if (this.browsers.length && !project.gateStage() && process.env.QA_CORTEX_RUN_ID === runId) {
-      recordRunOutcome(runId, failed && result.status === 'passed' ? 'failed' : result.status, this.browsers);
+      const postTestFailure = failed && result.status === 'passed' ? 'runtime-export' : undefined;
+      recordRunOutcome(runId, postTestFailure ? 'failed' : result.status, this.browsers, postTestFailure);
     }
     if (failed) return { status: 'failed' };
   }

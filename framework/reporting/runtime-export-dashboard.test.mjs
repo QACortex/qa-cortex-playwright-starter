@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const dashboard = new URL('../dashboard/', import.meta.url);
+const script = readFileSync(new URL('assets/dashboard.js', dashboard), 'utf8');
+const markup = readFileSync(new URL('index.html', dashboard), 'utf8');
+const ids = [...markup.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id);
+const runId = 'run-20260101T100000000Z-' + 'a'.repeat(32);
+const differentRun = 'run-20260101T120000000Z-' + 'b'.repeat(32);
+const startedAt = '2026-01-01T10:00:00.000Z';
+const first = {
+  runId, browser: 'chromium', testId: 'CASE-1', title: 'CASE-1 – Record processing', type: 'Record JSON',
+  path: 'runtime/first.json', name: 'original-first.json', size: 120, environment: 'qa',
+  executedAt: '2026-01-01T10:00:01.000Z', repeatIndex: 0, retry: 0, application: 'records',
+};
+const second = {
+  ...first, browser: 'firefox', testId: 'CASE-2', title: 'Review entry', type: 'Review JSON', path: 'runtime/second.json',
+  name: 'original-second.json', executedAt: '2026-01-01T10:00:02.000Z', repeatIndex: 1, retry: 1, application: 'reviews',
+};
+const summaryFor = (runtime, mode = 'local') => ({
+  mode, runtime, suite: 'regression', environment: 'qa', startedAt,
+  runtimeZip: 'runtime/exports.zip', runtimeStatus: { state: 'available' },
+});
+
+function fixture() {
+  function element(tag) {
+    return {
+      tag, children: [], attributes: {}, options: [], value: '', textContent: '',
+      set selectedIndex(value) { if (value === 0) this.value = ''; },
+      set length(value) { this.options.length = value; },
+      append(...children) { this.children.push(...children); },
+      replaceChildren() { this.children.length = 0; },
+      add(option) { this.options.push(option); },
+      setAttribute(key, value) { this.attributes[key] = value; },
+      insertRow() { const row = element('tr'); this.append(row); return row; },
+      insertCell() { const cell = element('td'); this.append(cell); return cell; },
+      createTHead() { const head = element('thead'); this.append(head); return head; },
+      createTBody() { const body = element('tbody'); this.append(body); return body; },
+      showModal() { this.open = true; },
+    };
+  }
+  const elements = new Map(ids.map(id => [id, element(id)]));
+  const node = id => elements.get(id);
+  const requests = [];
+  const clipboard = [];
+  const context = {
+    document: {
+      getElementById: id => ['theme', 'execution-status'].includes(id) ? null : node(id),
+      createElement: element,
+    },
+    Option: function (text, value) { this.textContent = text; this.value = value; },
+    fetch: async url => { requests.push(url); return { ok: true, text: async () => '{"example":true}' }; },
+    navigator: { clipboard: { writeText: async value => clipboard.push(value) } },
+  };
+  const render = (summary, application) => runInNewContext(script + '\nrenderDownloads(summary, application);',
+    { ...context, summary, application });
+  function filter(key, value) {
+    node('filter-' + key).value = value;
+    node('filter-' + key).onchange();
+  }
+  return { node, render, filter, requests, clipboard };
+}
+
+test('runtime exports show four columns, shared execution context and accessible actions in every mode', async () => {
+  assert.deepEqual([...markup.matchAll(/<th scope="col">(.*?)<\/th>/g)].slice(-4).map(([, label]) => label),
+    ['Test case', 'Browser', 'Export', 'Actions']);
+  for (const mode of ['local', 'internal', 'public']) {
+    const { node, render, requests, clipboard } = fixture();
+    render(summaryFor([first, second], mode));
+    assert.equal(node('runtime-context').textContent, 'QA · Regression suite · 1 Jan 2026, 10:00:00 UTC');
+    assert.equal(node('runtime-count').textContent, '2 exports');
+    assert.equal(node('runtime-zip').href, './runtime/exports.zip');
+    const [testCase, browser, type, actions] = node('runtime-rows').children[0].children;
+    assert.deepEqual(testCase.children.map(child => child.textContent), ['CASE-1', 'Record processing']);
+    assert.equal(browser.textContent, 'Chromium');
+    assert.equal(browser.children.length, 0);
+    assert.equal(type.textContent, 'Record JSON');
+    const [view, download] = actions.children[0].children;
+    assert.equal(view.attributes['aria-label'], 'View JSON for CASE-1 on Chromium, Repeat 0 / retry 0');
+    assert.equal(view.children[0].attributes['aria-hidden'], 'true');
+    assert.match(download.attributes['aria-label'], /^Download JSON for CASE-1/);
+    assert.equal(download.href, './runtime/first.json');
+    assert.equal(download.download, first.name);
+    const [toggle, metadata] = actions.children[1].children;
+    assert.equal(toggle.textContent, 'Details');
+    assert.deepEqual(metadata.children.map(child => child.textContent), [
+      'Full run ID', runId, 'Filename', first.name, 'File size', '120 bytes', 'Environment', 'QA',
+      'Execution timestamp', first.executedAt, 'Attempt', 'Repeat 0 / retry 0',
+    ]);
+    await view.onclick();
+    assert.equal(node('json-dialog').open, true);
+    assert.equal(node('json-content').textContent, '{"example":true}');
+    await node('json-copy').onclick();
+    assert.deepEqual(requests, ['./runtime/first.json']);
+    assert.deepEqual(clipboard, ['{"example":true}']);
+  }
+});
+
+test('filters update counts and shared context while preserving mixed rows, ZIP scope and safe paths', () => {
+  const { node, render, filter } = fixture();
+  const mixed = { ...second, runId: differentRun, environment: 'uat', executedAt: '2026-01-01T12:00:01.000Z' };
+  const unsafe = { ...first, path: 'runtime/../private.json' };
+  render(summaryFor([first, mixed, unsafe]));
+  assert.equal(node('runtime-context').hidden, true);
+  const [, browser] = node('runtime-rows').children[1].children;
+  assert.equal(browser.children[0].textContent, 'UAT · run-…bbbbbbbbbbbb · 1 Jan 2026, 12:00:01 UTC');
+  assert.equal(node('runtime-count').textContent, '2 exports');
+
+  filter('browser', 'firefox');
+  filter('testId', 'CASE-2');
+  filter('attempt', 'Repeat 1 / retry 1');
+  assert.equal(node('runtime-context').textContent, 'UAT · 1 Jan 2026, 12:00:01 UTC');
+  assert.equal(node('runtime-count').textContent, 'Showing 1 of 2 exports');
+  assert.equal(node('runtime-zip').hidden, false);
+  filter('testId', 'CASE-1');
+  assert.equal(node('runtime-context').hidden, true);
+  assert.equal(node('runtime-count').textContent, 'Showing 0 of 2 exports');
+  assert.equal(node('runtime-rows').children[0].children[0].colSpan, 4);
+
+  render(summaryFor([first, mixed]), 'records');
+  assert.equal(node('runtime-count').textContent, '1 export');
+  assert.equal(node('runtime-zip').hidden, true);
+  assert.equal(node('runtime-rows').children.length, 1);
+});
+
+test('execution artifacts group the permitted manifest, expose details, and preview supported formats', async () => {
+  const { node, render, requests } = fixture();
+  const files = [
+    { path: first.path, name: first.name, type: first.type, size: first.size },
+    { path: 'artifacts/proof.pdf', name: 'proof.pdf', type: 'Approved document', size: 2048 },
+    { path: 'artifacts/results.xml', name: 'results.xml', type: 'JUnit XML', size: 1024 ** 2 },
+    { path: 'artifacts/trace.zip', name: 'trace.zip', type: 'Trace ZIP', size: 0 },
+    { path: 'artifacts/page.html', name: 'page.html', type: 'HTML file', size: 2048 },
+    { path: 'artifacts/../unsafe.pdf', name: 'unsafe.pdf', type: 'Unsafe', size: 1 },
+  ];
+  const summary = { ...summaryFor([first]), artifacts: files, artifactStatus: 'available' };
+  render(summary);
+  assert.equal(node('artifact-count').textContent, '5 artifacts');
+  const groups = node('artifact-groups');
+  assert.deepEqual(groups.children.map(group => group.children[0].textContent), [
+    'Runtime exports (1)', 'Documents (1)', 'Reports and diagnostics (1)', 'Archives (1)', 'Other files (1)',
+  ]);
+  assert.deepEqual(groups.children.map(group => group.open), [true, false, false, false, false]);
+  const table = index => groups.children[index].children[1].children[0];
+  const cells = index => table(index).children[1].children[0].children;
+  assert.deepEqual(table(0).children[0].children[0].children.map(cell => cell.textContent), ['Artifact', 'Format', 'Size', 'Actions']);
+  assert.deepEqual(cells(0).slice(0, 3).map(cell => cell.textContent), ['Record JSON', 'JSON', '<1 KB']);
+  assert.deepEqual(cells(1).slice(0, 3).map(cell => cell.textContent), ['Approved document', 'PDF', '2 KB']);
+  assert.equal(cells(2)[2].textContent, '1 MB');
+  const buttons = index => cells(index)[3].children[0].children;
+  await buttons(0)[0].onclick();
+  assert.deepEqual(requests, ['./runtime/first.json']);
+  assert.equal(buttons(1)[0].href, './artifacts/proof.pdf');
+  assert.equal(buttons(1)[0].rel, 'noopener noreferrer');
+  for (const index of [2, 3, 4]) {
+    assert.equal(buttons(index).length, 1);
+    assert.match(buttons(index)[0].attributes['aria-label'], /^Download /);
+  }
+  const details = index => cells(index)[3].children[1].children[1].children.map(item => item.textContent);
+  assert.deepEqual(details(0), ['Original filename', first.name, 'Relative path', first.path, 'Exact file size',
+    '120 bytes', 'Run ID', first.runId, 'Environment', 'QA', 'Browser', 'Chromium', 'Execution timestamp',
+    first.executedAt, 'Attempt', 'Repeat 0 / retry 0']);
+  assert.deepEqual(details(1), ['Original filename', 'proof.pdf', 'Relative path', 'artifacts/proof.pdf', 'Exact file size', '2,048 bytes']);
+
+  const select = node('artifact-category');
+  select.value = 'Archives';
+  select.onchange();
+  assert.equal(node('artifact-count').textContent, 'Showing 1 of 5 artifacts');
+  assert.equal(groups.children.length, 1);
+  assert.equal(groups.children[0].open, true);
+  select.value = '';
+  render(summary, 'reviews');
+  assert.equal(node('artifact-count').textContent, '4 artifacts');
+  assert.equal(groups.children[0].children[0].textContent, 'Documents (1)');
+
+  render({ ...summary, mode: 'public', artifacts: [files[1]] });
+  assert.deepEqual(details(0), ['Original filename', 'proof.pdf', 'Exact file size', '2,048 bytes']);
+  assert.equal(buttons(0)[1].download, 'proof.pdf');
+  render({ ...summary, mode: 'public', artifacts: [], artifactStatus: 'blocked-policy' });
+  assert.equal(groups.hidden, true);
+  assert.match(node('artifact-status').textContent, /reporting policy/);
+});

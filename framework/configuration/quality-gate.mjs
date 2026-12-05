@@ -6,7 +6,8 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
 import runSelection from './run-selection.cjs';
-import { emptyCounts, evaluateStage, readTestInstances } from './gate-results.mjs';
+import executionGit from './execution-git.cjs';
+import { emptyCounts, evaluateStage, fingerprintTestPopulation, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
@@ -42,6 +43,8 @@ mkdirSync(root);
 const summaryPath = resolve(root, 'summary.json');
 const summary = {
   schemaVersion: 1, runId, strategy, environment, startedAt: new Date().toISOString(), endedAt: null,
+  git: executionGit.captureExecutionGit(project.root),
+  applicationSnapshot: runSelection.captureApplicationSnapshot(),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
   policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
@@ -134,6 +137,7 @@ try {
       const ids = new Set([...instances.values()].map(test => test.caseId));
       for (const id of ids) cases.add(id);
       stage.planned = instances.size;
+      stage.plannedPopulationFingerprint = fingerprintTestPopulation(instances);
       stage.uniqueCases = ids.size;
       plans.set(stage.suite, instances);
     } catch {

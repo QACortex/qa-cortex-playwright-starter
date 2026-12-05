@@ -25,7 +25,7 @@
   <main class="shell" id="main">
     <section class="hero" aria-labelledby="title">
       <p class="subtitle">Automation Execution Dashboard</p>
-      <h1 id="title">{{TITLE_FIRST}}<br class="title-break"> {{TITLE_SECOND}}</h1>
+      <h1 id="title">{{TITLE_FIRST}} {{TITLE_SECOND}}</h1>
       <p class="hero-copy">{{DESCRIPTION}}</p>
     </section>
 
@@ -42,6 +42,17 @@
         <div><dt>Execution time (UTC)</dt><dd id="started-at">—</dd></div>
         <div><dt>Duration</dt><dd id="duration">—</dd></div>
         <div><dt>Commit</dt><dd><code id="commit">—</code></dd></div>
+        <div id="execution-run" hidden>
+          <dt>Run ID</dt>
+          <dd>
+            <details><summary><code id="execution-run-short"></code></summary><code id="execution-run-full"></code></details>
+            <span id="execution-rerun" class="hint" hidden>Failed-test rerun</span>
+          </dd>
+        </div>
+        <div id="execution-source" hidden>
+          <dt>Source run ID</dt>
+          <dd><details><summary><code id="execution-source-short"></code></summary><code id="execution-source-full"></code></details></dd>
+        </div>
       </dl>
       <div class="overview-foot">
         <p id="data-note">Execution details are unavailable.</p>
@@ -108,7 +119,7 @@
       </section>
     </div>
     <section class="section" id="runtime" aria-labelledby="runtime-title">
-      <h2 id="runtime-title">Dynamic Runtime Data</h2>
+      <h2 id="runtime-title">Runtime Data Exports</h2>
       <div class="panel exports">
         <p id="runtime-status" role="status">Not generated</p>
         <div id="runtime-controls" hidden>
@@ -117,9 +128,13 @@
           <label>Attempt <select id="filter-attempt"><option value="">All</option></select></label>
           <a id="runtime-zip" download hidden>Download all exports (ZIP)</a>
         </div>
-        <div class="export-table" id="runtime-table" hidden>
+        <div class="runtime-table-caption">
+          <p id="runtime-context" class="hint" hidden></p>
+          <p id="runtime-count" class="hint" role="status" hidden></p>
+        </div>
+        <div class="export-table" id="runtime-table" role="region" aria-label="Runtime data exports" tabindex="0" hidden>
           <table>
-            <thead><tr><th scope="col">Test case</th><th scope="col">Browser and environment</th><th scope="col">Execution and attempt</th><th scope="col">Export</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Test case</th><th scope="col">Browser</th><th scope="col">Export</th><th scope="col">Actions</th></tr></thead>
             <tbody id="runtime-rows"></tbody>
           </table>
         </div>
@@ -136,7 +151,11 @@
       <h2 id="artifacts-title">Execution artifacts</h2>
       <div class="panel exports">
         <p id="artifact-status" role="status">Not generated</p>
-        <ul id="artifact-list" hidden></ul>
+        <div id="artifact-controls" hidden>
+          <label>Category <select id="artifact-category"><option value="">All categories</option></select></label>
+          <p id="artifact-count" class="hint" role="status"></p>
+        </div>
+        <div id="artifact-groups" hidden></div>
       </div>
     </section>
     <section class="section quick-links" aria-labelledby="links-title">

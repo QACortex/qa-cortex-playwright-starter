@@ -4,6 +4,7 @@ import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
 import version from '../utilities/version-metadata.cjs';
+import { fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
 
 const { readArtifactJson, assertArtifactFile, readRun } = selection;
 const { paths } = project.defaults.reporting;
@@ -39,20 +40,22 @@ export function readGate(id) {
   if (gate?.runId !== id || gate.schemaVersion !== 1 ||
       !project.isSuiteId(gate.strategy) || !['passed', 'blocked', 'interrupted'].includes(gate.status) ||
       !project.allowedEnvironmentName(gate.environment) || !timestamp(gate.startedAt) || !timestamp(gate.endedAt) ||
+      (gate.applicationSnapshot !== undefined && !selection.validApplicationSnapshot(gate.applicationSnapshot)) ||
       gate.endedAt < gate.startedAt || !integer(gate.durationMs) ||
       typeof gate.policy?.failOnFlaky !== 'boolean' || typeof gate.policy?.failOnSkipped !== 'boolean' ||
       !Array.isArray(gate.sequence) || !gate.sequence.length || !gate.sequence.every(project.isSuiteId) ||
       new Set(gate.sequence).size !== gate.sequence.length || !Array.isArray(gate.stages) ||
       !same(gate.sequence, gate.stages.map(stage => stage?.suite)) ||
       gate.stages.some(stage => !['passed', 'blocked', 'interrupted', 'not-executed'].includes(stage.status) ||
-        (stage.selectionFingerprint !== undefined && !selection.isSelectionFingerprint(stage.selectionFingerprint))) ||
+        (stage.selectionFingerprint !== undefined && !selection.isSelectionFingerprint(stage.selectionFingerprint)) ||
+        (stage.plannedPopulationFingerprint !== undefined && !selection.isSelectionFingerprint(stage.plannedPopulationFingerprint))) ||
       (gate.blockingStage != null && !gate.sequence.includes(gate.blockingStage))) {
     throw new Error('Invalid historical gate summary.');
   }
   return gate;
 }
 
-function candidates(mode, authorizedExecutions) {
+function candidates(mode, authorizedExecutions, strict = false) {
   if (mode === 'internal') {
     if (!Array.isArray(authorizedExecutions) ||
         authorizedExecutions.some(entry => !validId(entry?.kind, entry?.id))) {
@@ -72,10 +75,15 @@ function candidates(mode, authorizedExecutions) {
       return (readdirSync(root, { withFileTypes: true, throwIfNoEntry: false }) ?? [])
         .filter(entry => entry.isDirectory() && validId(kind, entry.name))
         .map(entry => ({ kind, id: entry.name }));
-    } catch {
+    } catch (error) {
+      if (strict && error.code !== 'ENOENT') throw error;
       return [];
     }
   });
+}
+
+export function hasRecordedExecutions() {
+  return candidates('local', undefined, true).length > 0;
 }
 
 function dashboardAvailable(kind, id, mode) {
@@ -132,11 +140,16 @@ function testIdentity(file, titles) {
   return JSON.stringify([file, titles]);
 }
 
-function resultMetrics(report, testScope) {
+function resultMetrics(report, { testScope, application: recordedApplication, applicationSnapshot, includeApplicationResults }) {
   const projects = new Map();
   const cases = new Set();
   const instances = new Map();
   const counts = emptyCounts();
+  const applications = includeApplicationResults && applicationSnapshot
+    ? new Map(Object.entries(applicationSnapshot).map(([application, { name }]) => [
+      application, { application, name, counts: emptyCounts() },
+    ])) : null;
+  const unassignedApplicationCounts = applications && emptyCounts();
   const testLevel = testScope && { counts: emptyCounts(), browsers: new Map(), flaky: [],
     unassigned: 0, matchedBrowser: false };
   const logicalTests = testScope && new Set();
@@ -158,8 +171,8 @@ function resultMetrics(report, testScope) {
       const identity = testLevel && testIdentity(file, titlePath);
       if (testLevel && (!identity || logicalTests.has(identity))) throw new Error('Ambiguous test identity.');
       logicalTests?.add(identity);
-      const application = testLevel
-        ? testScope.recordedApplication ?? project.applicationForTestFile(file, testScope.applicationSnapshot) ?? null : null;
+      const application = testLevel || applications
+        ? recordedApplication ?? project.applicationForTestFile(file, applicationSnapshot ?? null) : null;
       for (const test of spec.tests) {
         if (!browsers.includes(test?.projectName) || typeof test.status !== 'string' || !Object.hasOwn(outcomeKeys, test.status) ||
             !attemptStatuses.includes(test.expectedStatus) || !Array.isArray(test.results) ||
@@ -167,6 +180,10 @@ function resultMetrics(report, testScope) {
           throw new Error('Invalid result instance.');
         }
         const outcome = outcomeKeys[test.status];
+        if (applications) {
+          const applicationCounts = applications.get(application)?.counts ?? unassignedApplicationCounts;
+          applicationCounts[outcome]++;
+        }
         if (testLevel && (!testScope.browsers || testScope.browsers.includes(test.projectName))) {
           testLevel.matchedBrowser = true;
           if (testScope.application && !application) testLevel.unassigned++;
@@ -174,7 +191,7 @@ function resultMetrics(report, testScope) {
             if (!testLevel.browsers.has(test.projectName)) testLevel.browsers.set(test.projectName, emptyCounts());
             testLevel.browsers.get(test.projectName)[outcome]++;
             testLevel.counts[outcome]++;
-            if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application, browser: test.projectName });
+            if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null, browser: test.projectName });
           }
         }
         if (!projects.has(test.projectName)) projects.set(test.projectName, emptyCounts());
@@ -202,7 +219,8 @@ function resultMetrics(report, testScope) {
     const matches = Array.isArray(report.config.projects) ? report.config.projects.filter(item => item?.name === browser) : [];
     const settings = matches.length === 1 ? matches[0] : null;
     return settings && integer(settings.retries) && integer(settings.repeatEach) && settings.repeatEach > 0
-      ? { browser, retries: settings.retries, repeatEach: settings.repeatEach } : null;
+      ? { browser, retries: settings.retries, repeatEach: settings.repeatEach,
+        timeout: integer(settings.timeout) ? settings.timeout : null } : null;
   });
   const runner = {
     workers: integer(workers) && workers > 0 ? workers : null,
@@ -220,10 +238,12 @@ function resultMetrics(report, testScope) {
     status: complete ? 'complete' : 'partial', counts, breakdown, runner,
     population: identifiable && cases.size ? fingerprint([...cases].sort()) : null,
     selectedProjects, coverageVerified: report.config.forbidOnly === true, testLevel,
+    ...(applications && { applicationResults: [...applications.values()], unassignedApplicationCounts }),
   };
 }
 
-function readResults(path, { id, hosted, requireRunId, startedAt, completedAt, environment, application, testScope }) {
+function readResults(path, { id, hosted, requireRunId, startedAt, completedAt, environment, application, testScope,
+  plannedPopulationFingerprint, applicationSnapshot, includeApplicationResults }) {
   try {
     if (hosted && !/^[a-f0-9]{64}$/.test(hosted.digests?.json ?? '')) {
       assertArtifactFile(path);
@@ -239,16 +259,34 @@ function readResults(path, { id, hosted, requireRunId, startedAt, completedAt, e
         ((requireRunId || metadata?.independentRunId !== undefined) && metadata?.independentRunId !== id)) {
       throw new Error('Result does not match the execution.');
     }
-    return resultMetrics(report, testScope);
+    if (plannedPopulationFingerprint && fingerprintTestPopulation(readTestInstances(report)) !== plannedPopulationFingerprint) {
+      return { status: 'invalid', counts: null, populationVerification: 'mismatch' };
+    }
+    const metrics = resultMetrics(report, { testScope, application, applicationSnapshot, includeApplicationResults });
+    return { ...metrics, ...(plannedPopulationFingerprint && { populationVerification: 'verified' }) };
   } catch (error) {
     return { status: error.code === 'ENOENT' ? 'unavailable' : 'invalid', counts: null };
+  }
+}
+
+function hasPostTestFailure(raw) {
+  if (raw.postTestFailure !== undefined) return true;
+  // Historical runs can have an isolated runtime diagnostic without the summary field.
+  const digest = raw.hosted?.digests?.runtimeDiagnostics;
+  if (raw.hosted && !selection.isSelectionFingerprint(digest)) return false;
+  try {
+    const diagnostic = readArtifactJson(project.runPath(raw.runId, paths.runtimeDiagnostics), { maxBytes: resultLimit, digest });
+    return diagnostic?.status === 'failed' && diagnostic.attempts && typeof diagnostic.attempts === 'object' &&
+      !Array.isArray(diagnostic.attempts);
+  } catch {
+    return false;
   }
 }
 
 function independentMetrics(record, raw, scope) {
   const report = readResults(project.runPath(record.id, paths.json), {
     ...record, ...record.selection, hosted: raw.hosted, requireRunId: !raw.hosted && raw.selectionScope !== undefined,
-    testScope: scope && { ...scope, recordedApplication: raw.application, applicationSnapshot: raw.applicationSnapshot ?? null },
+    testScope: scope, applicationSnapshot: raw.applicationSnapshot, includeApplicationResults: !scope && !raw.application,
   });
   if (!report.counts) return report;
   const observedBrowsers = report.breakdown.map(item => item.browser);
@@ -258,8 +296,12 @@ function independentMetrics(record, raw, scope) {
     report.runner.projects?.some(item => item.repeatEach !== raw.repeatEach);
   if (record.status !== 'completed' || !['passed', 'failed'].includes(record.outcome) ||
       mismatchedBrowsers || mismatchedRepeats) report.status = 'partial';
-  if (scope && ((record.outcome === 'passed' && report.counts.failed > 0) ||
-      (record.outcome === 'failed' && !report.counts.failed && !report.counts.flaky))) report.status = 'partial';
+  if (record.status === 'completed' && (
+    (record.outcome === 'passed' && report.counts.failed > 0) ||
+    (report.status === 'complete' && record.outcome === 'failed' && report.counts.passed > 0 &&
+      !report.counts.failed && !report.counts.flaky &&
+      !hasPostTestFailure(raw))
+  )) return { status: 'invalid', counts: null };
   report.coverageVerified = report.coverageVerified && record.selection.scope === 'suite' &&
     report.status === 'complete' && report.selectedProjects?.length > 0;
   return report;
@@ -273,7 +315,8 @@ function gateMetrics(record, raw, scope) {
     const planned = integer(stage.planned) ? stage.planned : null;
     const report = startedAt && completedAt ? readResults(project.gatePath(record.id, stage.suite, paths.json), {
       startedAt, completedAt, environment: record.selection.environment, application: null,
-      testScope: scope && { ...scope, applicationSnapshot: null },
+      testScope: scope, applicationSnapshot: raw.applicationSnapshot,
+      plannedPopulationFingerprint: stage.plannedPopulationFingerprint,
     }) : { status: 'unavailable', counts: null };
     const recorded = executed && validCounts(stage.counts) && Number.isSafeInteger(total(stage.counts)) && total(stage.counts) > 0 &&
       integer(stage.executed) && stage.executed <= total(stage.counts) &&
@@ -287,12 +330,14 @@ function gateMetrics(record, raw, scope) {
     const complete = counts && planned > 0 && total(counts) === planned && stage.status !== 'interrupted' &&
       (report.status === 'complete' || (report.status === 'unavailable' && recorded));
     const metricsStatus = complete ? 'complete' : counts ? 'partial' : report.status;
+    const populationVerification = stage.plannedPopulationFingerprint
+      ? report.populationVerification ?? 'unavailable' : 'legacy';
     return {
       row: {
         suite: stage.suite, status: stage.status, startedAt, completedAt,
         durationMs: executed && integer(stage.durationMs) ? stage.durationMs : null, planned,
         executed: executed && integer(stage.executed) ? stage.executed : null,
-        metricsStatus, counts, passRate: passRate(counts), browserResults: report.breakdown ?? null,
+        metricsStatus, populationVerification, counts, passRate: passRate(counts), browserResults: report.breakdown ?? null,
         runner: report.runner ?? null,
       },
       population: complete ? report.population ?? null : null,
@@ -310,7 +355,8 @@ function gateMetrics(record, raw, scope) {
     status: complete ? 'complete' : counts ? 'partial' : record.stages.some(stage => stage.metricsStatus === 'invalid') ? 'invalid' : 'unavailable',
     counts, population: complete && stageMetrics.every(stage => stage.population)
       ? fingerprint(stageMetrics.map(stage => stage.population)) : null,
-    runner: record.stages.map(stage => stage.runner), coverageVerified: complete,
+    runner: record.stages.map(stage => stage.runner),
+    coverageVerified: complete && record.stages.every(stage => stage.populationVerification === 'verified'),
     ...(scope && { testStages: stageMetrics.map(stage => stage.testStage) }),
   };
 }
@@ -462,7 +508,10 @@ function collectHistoryDetails({ mode, authorizedExecutions, filters = {}, limit
       metricsStatus: metrics.status, counts: metrics.counts, passRate: passRate(metrics.counts),
       browserResults: metrics.breakdown ?? null,
       applicationResults: record.selection.application && metrics.counts
-        ? [{ application: record.selection.application, counts: metrics.counts }] : null,
+        ? [{ application: record.selection.application, counts: metrics.counts }]
+        : metrics.status === 'complete' ? metrics.applicationResults ?? null : null,
+      ...(metrics.status === 'complete' && metrics.unassignedApplicationCounts &&
+        { unassignedApplicationCounts: metrics.unassignedApplicationCounts }),
       runner: record.kind === 'independent' ? metrics.runner ?? null : null,
     });
     details.push({ record, population: metrics.population, runner: metrics.runner, coverageVerified: metrics.coverageVerified,

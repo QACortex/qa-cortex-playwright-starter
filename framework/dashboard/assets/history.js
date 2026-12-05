@@ -5,6 +5,11 @@ const form = element('filters');
 const seriesSelect = element('series');
 const missing = 'Unavailable';
 const outcomes = ['passed', 'failed', 'flaky', 'skipped'];
+const gatePopulationNotes = {
+  legacy: 'Discovery fingerprint unavailable for this historical stage',
+  mismatch: 'Reported tests differ from discovery',
+  unavailable: 'Test population could not be verified',
+};
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const percentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
@@ -25,7 +30,10 @@ const number = value => Number.isFinite(value) ? numberFormat.format(value) : mi
 const percent = value => Number.isFinite(value) ? percentFormat.format(value) : missing;
 const duration = value => Number.isFinite(value) ? number(value / 1000) + ' s' : missing;
 const date = value => Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) + ' UTC' : missing;
-const browserSet = values => Array.isArray(values) && values.length ? values.join(' + ') : missing;
+const browserNames = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+const browserName = value => typeof value === 'string' && value.trim()
+  ? Object.hasOwn(browserNames, value) ? browserNames[value] : value : missing;
+const browserSet = values => Array.isArray(values) && values.length ? values.map(browserName).join(' + ') : missing;
 const application = id => id === null ? 'All applications' : recordedLabel(id);
 const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
 let kind = 'independent';
@@ -100,6 +108,74 @@ function dashboardLink(record) {
   return link;
 }
 
+function applicationCell(record) {
+  const selected = record.selection.application;
+  const cell = html('div', application(selected));
+  if (selected !== null) return cell;
+  if (!record.applicationResults) {
+    const note = html('p', 'Application breakdown unavailable');
+    note.className = 'hint';
+    cell.append(note);
+    return cell;
+  }
+  const entries = record.applicationResults.map(item => [item.name ?? application(item.application), item.counts]);
+  if (outcomes.some(key => record.unassignedApplicationCounts?.[key] > 0)) {
+    entries.push(['Unassigned', record.unassignedApplicationCounts]);
+  }
+  if (entries.length) {
+    const details = html('details');
+    const list = html('ul');
+    for (const [name, counts] of entries) list.append(html('li', name + ' · ' + countText(counts)));
+    details.append(html('summary', 'Application breakdown'), list);
+    cell.append(details);
+  }
+  return cell;
+}
+
+function comparisonReason(record) {
+  const { comparison, selection, stages } = record;
+  if (record.executionType === 'failed-test-rerun') return 'Reruns cover recorded failures only.';
+  if (record.status === 'interrupted' || record.status === 'aborted') return 'The execution did not complete.';
+  if (record.outcome === 'timedout') return 'The execution timed out.';
+  if (selection?.scope === 'filtered') return 'The execution used a restricted test scope.';
+  if (selection?.scope === 'unknown') return 'Full-suite selection was not recorded.';
+  if (record.kind === 'independent' && selection?.browsers === null) return 'Browser selection was not recorded.';
+  if (stages?.some(stage => stage.populationVerification === 'mismatch')) return 'A stage report differs from its discovery plan.';
+  if (stages?.some(stage => stage.status === 'not-executed')) return 'The gate did not execute every stage.';
+  if (record.metricsStatus === 'invalid') return 'Result evidence failed validation.';
+  if (record.metricsStatus === 'unavailable') return 'Native result evidence is unavailable.';
+  if (record.metricsStatus === 'partial') return 'Result evidence is incomplete.';
+  if (stages?.some(stage => stage.populationVerification === 'legacy')) return 'A legacy gate stage has no discovery fingerprint.';
+  if (stages?.some(stage => stage.populationVerification === 'unavailable')) return 'Stage population could not be verified.';
+  if (comparison?.population === 'unknown') return 'The test population could not be confirmed.';
+  if (comparison?.coverageVerified === false) return 'Full execution coverage could not be verified.';
+  if (record.passRate === null && record.metricsStatus === 'complete') return 'No test instances contribute to a pass rate.';
+  if (record.frameworkVersion === null || record.configurationSchemaVersion === null) return 'Framework or schema version was not recorded.';
+  return 'The available metadata does not establish comparability.';
+}
+
+function unavailableMetricReason(record) {
+  if (record.coverage === 'partial') return 'Flaky evidence is incomplete for this selection.';
+  if (record.coverage === 'unavailable') return 'Flaky evidence is unavailable for this selection.';
+  if (record.eligibleInstances === 0) return 'No eligible instances contribute to a flaky rate.';
+  return 'This metric is unavailable.';
+}
+
+function comparisonNote(record) {
+  const note = html('div');
+  note.className = 'history-comparison';
+  const seriesId = record.comparison?.seriesId;
+  if (seriesId) {
+    const reason = record.coverage && (record.coverage !== 'complete' || record.eligibleInstances === 0)
+      ? unavailableMetricReason(record) : 'Results and execution coverage were verified.';
+    note.append(html('span', 'Eligible · Series ' + seriesId), html('small', reason));
+  } else {
+    const state = record.comparison?.eligibility === 'excluded' ? 'Excluded from trends' : 'Comparison unavailable';
+    note.append(html('span', state), html('small', comparisonReason(record)));
+  }
+  return note;
+}
+
 function table(records) {
   const gate = kind === 'gate';
   const headers = gate ? ['Completed (UTC)', 'Execution ID', 'Strategy', 'Environment', 'Outcome', 'Final counts', 'Duration', 'Stages', 'Dashboard']
@@ -112,6 +188,10 @@ function table(records) {
     headings.append(column);
   }
   element('head').replaceChildren(headings);
+  if (!records.length) {
+    rows(element('rows'), [], headers.length, 'No matching executions.');
+    return;
+  }
   element('rows').replaceChildren();
   for (const record of records) {
     const row = html('tr');
@@ -122,23 +202,21 @@ function table(records) {
       stages.append(html('summary', record.stages.length + ' stages'));
       const list = html('ol');
       for (const stage of record.stages) {
-        list.append(html('li', recordedLabel(stage.suite) + ' · ' + label(stage.status) + ' · ' + countText(stage.counts)));
+        const note = gatePopulationNotes[stage.populationVerification];
+        const details = [recordedLabel(stage.suite), label(stage.status), countText(stage.counts)];
+        if (note) details.push(note);
+        list.append(html('li', details.join(' · ')));
       }
       stages.append(list);
+      const gateDetails = html('div');
+      gateDetails.append(comparisonNote(record), stages);
       cells.push(recordedLabel(record.strategy) + ' Gate', recordedLabel(selection.environment), label(record.outcome), countText(record.counts),
-        duration(record.durationMs), stages);
+        duration(record.durationMs), gateDetails);
     } else {
-      const execution = [label(record.executionType), label(selection.scope)];
-      if (selection.scope === 'suite' && !record.comparison.coverageVerified) execution.push('Coverage unverified');
-      execution.push(record.comparison.seriesId ? 'Group/series ' + record.comparison.seriesId : 'Outside comparable series');
-      const app = html('div', application(selection.application));
-      if (!record.applicationResults && selection.application === null) {
-        const note = html('p', 'Application breakdown unavailable');
-        note.className = 'hint';
-        app.append(note);
-      }
-      cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), app,
-        browserSet(selection.browsers), execution.join(' · '),
+      const execution = html('div', [label(record.executionType), label(selection.scope)].join(' · '));
+      execution.append(comparisonNote(record));
+      cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), applicationCell(record),
+        browserSet(selection.browsers), execution,
         label(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
         countText(record.counts), percent(record.passRate), duration(record.durationMs), record.frameworkVersion ?? missing);
     }
@@ -164,80 +242,145 @@ function svg(tag, attributes, text) {
   return node;
 }
 
+const chartRedraw = new Map();
+
 function axis(target, count, max, format, title, units) {
-  const width = Math.max(460, count * 18 + 70);
-  const left = 55, right = width - 17, top = 23, bottom = 142;
+  const ticks = Array.from({ length: 5 }, (_, index) => max * index / 4);
+  const left = Math.max(46, ...ticks.map(value => format(value).length * 8 + 14));
+  const availableWidth = Math.floor(target.clientWidth || 0);
+  const width = Math.max(268, left + count * 22 + 18, availableWidth);
+  const right = width - 18, top = 14, bottom = 166;
   const x = index => left + (index + .5) * (right - left) / count;
   const y = value => bottom - value / max * (bottom - top);
-  const chart = svg('svg', { viewBox: '0 0 ' + width + ' 178', role: 'img', 'aria-label': title });
-  chart.style.minWidth = width + 'px';
-  chart.append(svg('text', { x: 3, y: 14 }, units));
-  for (let i = 0; i <= 4; i++) {
-    const value = max * i / 4;
+  const chart = svg('svg', { viewBox: '0 0 ' + width + ' 196', width, height: 196, role: 'group', 'aria-label': title });
+  const viewport = html('div');
+  viewport.className = 'history-chart-viewport';
+  if (availableWidth && width > availableWidth) {
+    viewport.tabIndex = 0;
+    viewport.setAttribute('role', 'region');
+    viewport.setAttribute('aria-label', title + ' (scroll for more executions)');
+  }
+  for (const value of ticks) {
     chart.append(svg('line', { x1: left, x2: right, y1: y(value), y2: y(value), class: 'axis' }),
-      svg('text', { x: left - 6, y: y(value) + 4, 'text-anchor': 'end' }, format(value)));
+      svg('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, format(value)));
   }
-  chart.append(svg('text', { x: (left + right) / 2, y: 170, 'text-anchor': 'middle' }, 'Execution order (oldest to newest)'));
-  target.replaceChildren(chart);
-  return { chart, x, y, barWidth: Math.min(28, (right - left) / count * .64) };
+  const step = Math.max(1, Math.ceil(48 * count / (right - left)));
+  for (let index = 0; index < count; index += step) {
+    chart.append(svg('text', { x: x(index), y: bottom + 22, 'text-anchor': 'middle' }, number(index + 1)));
+  }
+  viewport.append(chart);
+  const readout = html('p');
+  readout.className = 'history-chart-readout hint';
+  readout.setAttribute('aria-live', 'polite');
+  const axisLabel = text => {
+    const caption = html('p', text);
+    caption.className = 'history-axis-label hint';
+    return caption;
+  };
+  target.replaceChildren(axisLabel(units), viewport, axisLabel('Execution order · oldest to newest'), readout);
+  return { chart, x, y, top, bottom, readout, barWidth: Math.min(30, (right - left) / count * .64) };
 }
 
-function gap(chart, x, title, boundary = false) {
-  const marker = svg('line', { x1: x, x2: x, y1: 23, y2: 142, class: 'break',
+function describeMark(plot, node, detail) {
+  node.setAttribute('tabindex', '0');
+  node.setAttribute('role', 'img');
+  node.setAttribute('aria-label', detail);
+  node.append(svg('title', {}, detail));
+  node.addEventListener('focus', () => { plot.readout.textContent = detail; });
+  node.addEventListener('blur', () => { plot.readout.textContent = ''; });
+  plot.chart.append(node);
+}
+
+function gap(plot, x, title, boundary = false) {
+  const marker = svg('line', { x1: x, x2: x, y1: plot.top, y2: plot.bottom, class: 'break',
     'data-history-marker': boundary ? 'break' : 'gap' });
-  marker.append(svg('title', {}, title));
-  chart.append(marker);
+  describeMark(plot, marker, title);
 }
 
-function resultChart(records) {
-  const target = element('outcomes');
-  if (!records.some(record => record.counts)) {
-    target.replaceChildren(html('p', 'Execution result counts are unavailable.'));
-    return;
-  }
-  const max = records.reduce((maximum, record) =>
-    Math.max(maximum, record.counts ? outcomes.reduce((sum, key) => sum + record.counts[key], 0) : 0), 1);
-  const { chart, x, y, barWidth } = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Tests');
-  for (const [index, record] of records.entries()) {
-    if (!record.counts) {
-      gap(chart, x(index), date(record.completedAt) + ' · ' + missing);
-      continue;
-    }
-    const bars = svg('g', {});
-    bars.append(svg('title', {}, date(record.completedAt) + ' · ' + countText(record.counts)));
-    let sum = 0;
-    for (const key of outcomes) {
-      const count = record.counts[key];
-      bars.append(svg('rect', { x: x(index) - barWidth / 2, y: y(sum + count), width: barWidth,
-        height: y(sum) - y(sum + count), class: key }));
-      sum += count;
-    }
-    chart.append(bars);
-  }
+function chartNote(target, message) {
+  const note = html('p', message);
+  note.className = 'history-chart-note hint';
+  target.append(note);
+}
+
+function emptyChart(target, message) {
+  const note = html('p', message);
+  note.className = 'history-chart-empty hint';
+  target.replaceChildren(note);
+}
+
+function chartLegend(target, entries) {
   const legend = html('ul');
   legend.className = 'history-legend';
-  for (const key of outcomes) {
-    const item = html('li', label(key));
+  for (const [key, caption] of entries) {
+    const item = html('li', caption);
     item.dataset.outcome = key;
     legend.append(item);
   }
   target.append(legend);
 }
 
-function trend(target, records, group, { field, max, format, title, units, identify = false }) {
-  const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
-  if (!available.length) {
-    target.replaceChildren(html('p', 'No comparable execution metrics in this range.'));
+function resultChart(records) {
+  const target = element('outcomes');
+  chartRedraw.set(target, () => resultChart(records));
+  if (!records.some(record => record.counts)) {
+    emptyChart(target, records.length ? 'Outcome counts are unavailable for the selected executions. Check the table for retained results.'
+      : 'No executions match these filters. Change the filters or widen the range.');
     return;
   }
-  const { chart, x, y } = axis(target, records.length, max(available), format, title, units);
+  const max = records.reduce((maximum, record) =>
+    Math.max(maximum, record.counts ? outcomes.reduce((sum, key) => sum + record.counts[key], 0) : 0), 1);
+  const plot = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Test instances');
+  const { x, y, barWidth } = plot;
+  let unavailable = false;
+  let zero = false;
+  for (const [index, record] of records.entries()) {
+    const detail = 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' + record.id;
+    if (!record.counts) {
+      unavailable = true;
+      gap(plot, x(index), detail + ' · Outcome counts unavailable');
+      continue;
+    }
+    const bars = svg('g', {});
+    let sum = 0;
+    for (const key of outcomes) {
+      const count = record.counts[key];
+      if (count > 0) bars.append(svg('rect', { x: x(index) - barWidth / 2, y: y(sum + count), width: barWidth,
+        height: y(sum) - y(sum + count), class: key }));
+      sum += count;
+    }
+    if (sum === 0) {
+      zero = true;
+      bars.append(svg('circle', { cx: x(index), cy: y(0), r: 4, class: 'zero' }));
+    }
+    describeMark(plot, bars, detail + ' · ' + countText(record.counts));
+  }
+  chartLegend(target, [...outcomes.map(key => [key, label(key)]),
+    ...(zero ? [['zero', 'Confirmed zero tests']] : []),
+    ...(unavailable ? [['gap', 'Unavailable counts']] : [])]);
+}
+
+function trend(target, records, group, settings) {
+  const { field, max, format, tickFormat = format, title, units, matching } = settings;
+  chartRedraw.set(target, () => trend(target, records, group, settings));
+  const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
+  if (!available.length) {
+    emptyChart(target, matching ? 'No eligible executions with this metric in the selected range. Check coverage and result availability, or widen the range.'
+      : 'No executions match these filters. Change the filters or widen the range.');
+    return;
+  }
+  const plot = axis(target, records.length, max(available), tickFormat, title, units);
+  const { chart, x, y } = plot;
   const indexes = new Map(records.map((record, index) => [record.id, index]));
+  let hasBreak = false;
+  let hasGap = false;
+  let hasLine = false;
   for (const series of group.series) {
     const lines = [[]];
     for (const id of series.runIds) {
       const index = indexes.get(id);
       if (index === undefined || !Number.isFinite(records[index][field])) {
-        if (identify && lines.at(-1).length) lines.push([]);
+        if (lines.at(-1).length) lines.push([]);
         continue;
       }
       lines.at(-1).push([index, records[index]]);
@@ -246,23 +389,35 @@ function trend(target, records, group, { field, max, format, title, units, ident
     if (!points.length) continue;
     if (series.breakBefore) {
       const first = points[0][0];
-      gap(chart, first ? (x(first - 1) + x(first)) / 2 : x(first) - 5, label(series.breakBefore), true);
+      hasBreak = true;
+      gap(plot, first ? (x(first - 1) + x(first)) / 2 : x(first) - 5, label(series.breakBefore), true);
     }
-    for (const line of lines) if (line.length > 1) chart.append(svg('polyline', {
-      points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: 'trend',
-    }));
+    for (const line of lines) {
+      if (line.length < 2) continue;
+      hasLine = true;
+      chart.append(svg('polyline', {
+        points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: 'trend',
+      }));
+    }
     for (const [index, record] of points) {
       const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: 4, class: 'point' });
-      dot.append(svg('title', {}, (identify ? record.id + ' · ' : '') + date(record.completedAt) + ' · ' + format(record[field])));
-      chart.append(dot);
+      describeMark(plot, dot, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
+        ' · ' + record.id + ' · ' + units + ': ' + format(record[field]));
     }
   }
   for (const [index, record] of records.entries()) {
-    if (!record.comparison.seriesId || (identify && !Number.isFinite(record[field]))) {
-      gap(chart, x(index), (identify ? record.id + ' · ' : '') + date(record.completedAt) + ' · ' + missing);
+    if (!record.comparison.seriesId || !Number.isFinite(record[field])) {
+      hasGap = true;
+      gap(plot, x(index), 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' +
+        record.id + ' · ' + (record.comparison.seriesId ? unavailableMetricReason(record) : comparisonReason(record)));
     }
   }
-  if (available.length === 1) target.append(html('p', 'One comparable execution.'));
+  chartLegend(target, [['point', 'Comparable result'],
+    ...(hasGap ? [['gap', 'Unavailable or ineligible result']] : []),
+    ...(hasBreak ? [['break', 'Series break']] : [])]);
+  if (!hasLine) chartNote(target, available.length === 1
+    ? 'One comparable execution. A trend line needs two eligible points in the same series.'
+    : 'No two eligible points form a continuous series in this range.');
 }
 
 function card(name, value) {
@@ -272,33 +427,61 @@ function card(name, value) {
   return item;
 }
 
+function renderMetricCards(target, metrics) {
+  const cards = [];
+  const unavailable = new Map();
+  for (const [name, value, format = number, reason] of metrics) {
+    if (Number.isFinite(value)) {
+      cards.push(card(name, format(value)));
+      continue;
+    }
+    const key = reason ?? Symbol(name);
+    if (!unavailable.has(key)) unavailable.set(key, { names: [], reason: reason ?? 'No value was recorded for this metric.' });
+    unavailable.get(key).names.push(name);
+  }
+  element(target).replaceChildren(...cards);
+  element(target).hidden = cards.length === 0;
+  const reasons = [...unavailable.values()].map(({ names, reason }) => {
+    const item = html('div');
+    item.append(html('dt', names.join(', ')), html('dd', reason));
+    return item;
+  });
+  element(target + '-reasons').replaceChildren(...reasons);
+  element(target + '-unavailable').hidden = reasons.length === 0;
+}
+
 function renderComparison() {
   const { records, groups, totals } = current;
   const group = groups.find(candidate => candidate.series.some(series => series.id === seriesSelect.value));
   const series = group?.series.find(item => item.id === seriesSelect.value);
   const newestSeries = group?.series.at(-1) === series;
   const latest = newestSeries ? group?.latestPassRate : series?.latestPassRate;
-  const stats = [
-    card('Matching executions', number(totals[kind].matchingExecutions)),
-    card('Latest pass rate', percent(latest)),
-    card('Average pass rate', percent(series?.averagePassRate)),
-    card('Comparable executions in series', number(series?.contributingExecutions)),
-    ...outcomes.map(key => card(label(key), number(series?.counts?.[key]))),
-  ];
-  element('stats').replaceChildren(...stats);
+  const matching = totals[kind].matchingExecutions;
+  const missingSeries = series ? undefined : matching === 0 ? 'No executions match the selected filters.'
+    : 'No comparable series is available in the selected range. See the execution table for exclusion reasons.';
+  const latestReason = series && newestSeries && latest === null
+    ? 'The newest matching execution has unavailable metrics.' : missingSeries;
+  renderMetricCards('stats', [
+    ['Matching executions', matching],
+    ['Latest pass rate', latest, percent, latestReason],
+    ['Average pass rate', series?.averagePassRate, percent, missingSeries],
+    ['Comparable executions in series', series?.contributingExecutions, number, missingSeries],
+    ...outcomes.map(key => [label(key), series?.counts?.[key], number, missingSeries]),
+  ]);
   const notes = series ? [
-    'Cards summarize the selected series. Charts show its comparison group, with breaks between series.',
+    'Cards summarize the selected series. Charts connect eligible points within each series. See the execution table for exclusion reasons.',
     ...(series.breakBefore ? [label(series.breakBefore) + '.'] : []),
-    ...(newestSeries && latest === null ? ['The newest matching execution has unavailable metrics.'] : []),
-  ] : ['Select a comparable series when one is available. Other executions remain in the table.'];
+  ] : [];
   element('series-note').textContent = notes.join(' ');
   const chronological = records.filter(record => group && record.comparison.groupId === group.id).reverse();
   trend(element('pass-rate'), chronological, group, {
     field: 'passRate', max: () => 1, format: percent, title: 'Pass rate for the selected comparison group', units: 'Pass rate',
+    matching: totals[kind].matchingExecutions,
   });
   trend(element('duration'), chronological, group, {
     field: 'durationMs', max: values => Math.ceil(values.reduce((m, row) => Math.max(m, row.durationMs), 1000) / 1000) * 1000,
-    format: duration, title: 'Wall-clock duration for the selected comparison group', units: 'Duration',
+    format: duration, tickFormat: value => number(value / 1000), title: 'Wall-clock duration for the selected comparison group',
+    units: 'Duration (seconds)', matching: totals[kind].matchingExecutions,
   });
 }
 
@@ -336,12 +519,14 @@ function showMatching(data) {
       ? 'No executions match these filters.' : 'No historical executions are available in this context.';
 }
 
-function rows(target, values, columns, empty) {
+function rows(target, values, columns, empty, emptyClass) {
   target.replaceChildren();
   if (!values.length) {
     const cell = html('td', empty);
     cell.colSpan = columns;
+    if (emptyClass) cell.className = emptyClass;
     const row = html('tr');
+    row.className = 'history-empty-row';
     row.append(cell);
     target.append(row);
     return;
@@ -363,6 +548,55 @@ const comparableLabel = row => row.kind === 'gate'
   : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment),
     application(row.selection.application), browserSet(row.selection.browsers)].join(' · ');
 
+function coverageExecution(row) {
+  const execution = html('div');
+  const kindLabel = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType);
+  const details = html('details');
+  details.className = 'history-execution-details';
+  const shortId = row.id.length > 20 ? row.id.slice(0, row.id.indexOf('-') + 1) + '…' + row.id.slice(-12) : row.id;
+  const toggle = html('summary');
+  toggle.append(html('code', shortId), html('span', 'Details'));
+  const identifier = html('p');
+  identifier.className = 'history-full-id';
+  identifier.append(html('code', row.id));
+  const copy = html('button', 'Copy full ID');
+  copy.type = 'button';
+  const feedback = html('p');
+  feedback.className = 'hint';
+  feedback.setAttribute('role', 'status');
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(row.id);
+      feedback.textContent = 'Execution ID copied.';
+    } catch {
+      feedback.textContent = 'Clipboard unavailable. Select and copy the full ID above.';
+    }
+  });
+  details.append(toggle, identifier, copy, feedback);
+  const metadata = html('dl');
+  for (const [name, value] of [
+    ['Source run ID', row.sourceRunId],
+    ['Suite', row.selection.suite && recordedLabel(row.selection.suite)],
+    ['Environment', row.selection.environment && recordedLabel(row.selection.environment)],
+    ['Application', application(row.selection.application)],
+    ['Browsers', browserSet(row.selection.browsers)],
+    ['Outcome', row.outcome && label(row.outcome)],
+    ['Scope', row.selection.scope && label(row.selection.scope)],
+  ]) {
+    if (value && value !== missing) metadata.append(html('dt', name), html('dd', value));
+  }
+  if (metadata.children.length) details.append(metadata);
+  if (row.stages?.length) {
+    const list = html('ol');
+    for (const stage of row.stages) list.append(html('li', recordedLabel(stage.suite) + ' · ' +
+      label(stage.status) + (stage.status === 'not-executed' ? '' :
+        ' · ' + (stage.counts ? number(stage.counts.flaky) + ' flaky' : missing))));
+    details.append(html('p', 'Stages'), list);
+  }
+  execution.append(details, html('small', date(row.completedAt) + ' · ' + kindLabel), comparisonNote(row));
+  return execution;
+}
+
 function renderFlakyTrend() {
   const group = flakyHistory.trend.find(item => item.groupId === element('flaky-group').value);
   const selected = new Map(group?.series.flatMap(series => series.points.map(point => [point.id, point])));
@@ -372,11 +606,12 @@ function renderFlakyTrend() {
   const series = group && { series: group.series.map(item => ({ ...item, runIds: item.points.map(point => point.id) })) };
   trend(element('flaky-rate'), records, series, {
     field: 'flakyRate', max: () => 100, format: flakyPercent, title: 'Flaky rate for the selected comparison group',
-    units: 'Flaky rate', identify: true,
+    units: 'Flaky rate', matching: flakyHistory.totals[kind]?.matchingExecutions,
   });
   trend(element('flaky-occurrences'), records, series, {
     field: 'occurrences', max: values => Math.ceil(values.reduce((maximum, row) => Math.max(maximum, row.occurrences), 4) / 4) * 4,
-    format: number, title: 'Confirmed flaky occurrences for the selected comparison group', units: 'Occurrences', identify: true,
+    format: number, title: 'Confirmed flaky occurrences for the selected comparison group',
+    units: 'Flaky test instances', matching: flakyHistory.totals[kind]?.matchingExecutions,
   });
 }
 
@@ -384,16 +619,21 @@ function renderFlaky(data) {
   flakyHistory = data;
   const metrics = data.metrics[kind === 'gate' ? 'qualityGate' : 'independent'];
   const { complete, partial, unavailable, unknownApplicationInstances } = metrics.coverage;
-  element('flaky-stats').replaceChildren(
-    card('Unique flaky tests', number(metrics.uniqueFlakyTests)),
-    card('Flaky occurrences', number(metrics.flakyOccurrences)),
-    card('Eligible test instances', number(metrics.eligibleInstances)),
-    card('Overall flaky rate', flakyPercent(metrics.flakyRate)),
-  );
-  const evidence = !complete && !partial
+  const confirmedZero = (complete || partial) && metrics.eligibleInstances > 0 && metrics.flakyOccurrences === 0;
+  const noMatches = data.totals[kind]?.matchingExecutions === 0;
+  const missingEvidence = !complete && !partial
     ? unavailable ? 'Native results are unavailable or have been cleaned.' : 'No matching executions for these metrics.'
-    : !metrics.eligibleInstances ? 'No eligible test instances.'
-      : metrics.flakyOccurrences === 0 ? 'No confirmed flaky tests in the available results.' : '';
+    : undefined;
+  const noEligible = 'No eligible test instances.';
+  const rateReason = missingEvidence ?? (metrics.eligibleInstances === 0 ? noEligible : undefined);
+  renderMetricCards('flaky-stats', [
+    ['Unique flaky tests', metrics.uniqueFlakyTests, number, missingEvidence],
+    ['Flaky occurrences', metrics.flakyOccurrences, number, missingEvidence],
+    ['Eligible test instances', metrics.eligibleInstances, number, missingEvidence],
+    ['Overall flaky rate', metrics.flakyRate, flakyPercent, rateReason],
+  ]);
+  const evidence = missingEvidence ?? (!metrics.eligibleInstances ? noEligible :
+    confirmedZero ? 'No confirmed flaky tests in the available results.' : '');
   element('flaky-coverage').textContent = [
     evidence,
     partial || (unavailable && complete) ? 'Partial historical coverage.' : '',
@@ -402,7 +642,7 @@ function renderFlaky(data) {
   ].filter(Boolean).join(' ');
   rows(element('flaky-browsers'), metrics.browserBreakdown.map(item => [
     browserSet([item.browser]), number(item.counts.flaky), number(item.eligibleInstances), flakyPercent(item.flakyRate),
-  ]), 4, 'Browser metrics are unavailable for this selection.');
+  ]), 4, noMatches ? 'No matching executions.' : 'Browser metrics are unavailable for this selection.');
   rows(element('flaky-ranking'), metrics.ranking.map(item => {
     const test = html('div', item.titlePath.join(' › '));
     test.append(html('small', item.file));
@@ -414,23 +654,16 @@ function renderFlaky(data) {
       executions.append(entry);
     }
     return [test, item.application ? application(item.application) : missing,
-      item.browsers.map(({ browser, occurrences }) => browser + ' (' + number(occurrences) + ')').join(' · '),
+      item.browsers.map(({ browser, occurrences }) => browserName(browser) + ' (' + number(occurrences) + ')').join(' · '),
       number(item.occurrences), date(item.lastFlakyAt), executions];
-  }), 6, metrics.flakyOccurrences === 0 ? 'No confirmed flaky tests.' : 'Flaky test rankings are unavailable.');
+  }), 6, confirmedZero ? 'No confirmed flaky tests.' :
+    metrics.eligibleInstances === 0 ? 'No eligible test instances.' :
+      noMatches ? 'No matching executions.' : 'Flaky test rankings are unavailable.',
+  confirmedZero ? 'flaky-empty-confirmed' : undefined);
   rows(element('flaky-executions'), data.records.map(row => {
-    const execution = html('div');
-    execution.append(html('code', row.id), html('small', date(row.completedAt) + ' · ' +
-      (row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType))));
-    if (row.stages?.length) {
-      const stages = html('details');
-      const list = html('ol');
-      for (const stage of row.stages) list.append(html('li', recordedLabel(stage.suite) + ' · ' +
-        label(stage.status) + (stage.status === 'not-executed' ? '' :
-          ' · ' + (stage.counts ? number(stage.counts.flaky) + ' flaky' : missing))));
-      stages.append(html('summary', 'Stages'), list);
-      execution.append(stages);
-    }
-    return [execution, label(row.coverage), number(row.counts?.flaky), number(row.eligibleInstances), dashboardLink(row)];
+    const coverage = html('span', label(row.coverage));
+    coverage.className = 'history-coverage-value';
+    return [coverageExecution(row), coverage, number(row.counts?.flaky), number(row.eligibleInstances), dashboardLink(row)];
   }), 5, 'No matching executions.');
   const reruns = data.metrics.failedTestRerun;
   const showReruns = reruns.coverage.complete + reruns.coverage.partial + reruns.coverage.unavailable > 0;
@@ -449,14 +682,16 @@ function renderFlaky(data) {
   showMatching(data);
 }
 
-async function refresh(reset, preserve = false) {
+let onboardingRefresh;
+async function refresh(reset, preserve = false, quiet = false) {
+  if (onboardingRefresh !== undefined) clearTimeout(onboardingRefresh);
   request?.abort();
   const controller = new AbortController();
   request = controller;
   if (reset && !preserve) element('content').hidden = true;
   element('trends-panel').hidden = true;
   element('flaky-panel').hidden = true;
-  element('message').textContent = 'Loading execution history…';
+  if (!quiet) element('message').textContent = 'Loading execution history…';
   try {
     if (reset) {
       const options = await fetchHistory(new URLSearchParams({ kind, view, options: '1' }), controller.signal);
@@ -467,14 +702,33 @@ async function refresh(reset, preserve = false) {
     for (const [key, value] of new FormData(form)) if (value) params.set(key, value);
     const data = await fetchHistory(params, controller.signal);
     if (controller.signal.aborted) return;
+    element('onboarding').hidden = data.firstExecution !== true;
+    if (data.firstExecution === true) {
+      element('content').hidden = true;
+      element('message').textContent = 'No managed executions are saved yet.';
+      onboardingRefresh = setTimeout(() => void refresh(true, true, true), 5000);
+      return;
+    }
     (view === 'flaky' ? renderFlaky : render)(data);
     element(view + '-panel').hidden = false;
     element('content').hidden = false;
   } catch {
     if (controller.signal.aborted) return;
+    element('onboarding').hidden = true;
     element('message').textContent = (view === 'flaky' ? 'Flaky analytics unavailable.' : 'History unavailable.') +
       ' Use the Local preview or start Internal preview with an explicitly selected execution.';
   }
+}
+
+for (const step of ['setup', 'suite', 'report']) {
+  element('copy-' + step).addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(element(step + '-command').textContent);
+      element('copy-feedback').textContent = 'Command copied.';
+    } catch {
+      element('copy-feedback').textContent = 'Clipboard unavailable. Select and copy the command above.';
+    }
+  });
 }
 
 form.addEventListener('submit', event => event.preventDefault());
@@ -497,5 +751,17 @@ for (const name of ['independent', 'gate']) {
     for (const choice of ['independent', 'gate']) element(choice).setAttribute('aria-pressed', String(choice === kind));
     void refresh(true);
   });
+}
+if (typeof ResizeObserver === 'function') {
+  const observedWidths = new WeakMap();
+  const charts = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      const width = target.clientWidth;
+      if (!width || observedWidths.get(target) === width) continue;
+      observedWidths.set(target, width);
+      chartRedraw.get(target)?.();
+    }
+  });
+  for (const name of ['outcomes', 'pass-rate', 'duration', 'flaky-rate', 'flaky-occurrences']) charts.observe(element(name));
 }
 void refresh(true);
