@@ -215,6 +215,14 @@ test('charts render confirmed zero, missing evidence, and disconnected series se
     row('zero', outcome(0), null, null),
   ];
   await respond(options);
+  await respond(trends);
+  assert.match(field('outcomes').children[0].textContent, /No executions match/);
+  assert.equal(field('pass-rate').children[0].className, 'history-chart-empty hint');
+  field('filters').handlers.get('change')();
+  await respond({ records: [records[1]], totals: totals(1), groups: [] });
+  assert.match(field('outcomes').children[0].textContent, /Outcome counts are unavailable/);
+  assert.equal(field('outcomes').children.length, 1);
+  field('filters').handlers.get('change')();
   await respond({ records, totals: totals(4), groups: [{ id: '1', latestPassRate: 1, series: [
     { id: '1/1', runIds: ['failed'], counts: outcome(0, 1), averagePassRate: 0, latestPassRate: 0, contributingExecutions: 1 },
     { id: '1/2', runIds: ['latest'], counts: outcome(1), averagePassRate: 1, latestPassRate: 1, contributingExecutions: 1,
@@ -247,6 +255,15 @@ test('charts render confirmed zero, missing evidence, and disconnected series se
   field('filters').handlers.get('change')();
   await respond(flaky(null));
   assert.match(field('flaky-rate').children[0].textContent, /No eligible executions/);
+  assert.equal(field('flaky-rate').children[0].className, 'history-chart-empty hint');
+  field('filters').handlers.get('change')();
+  const recovered = records.filter(record => record.comparison.seriesId)
+    .map(record => ({ ...record, comparison: { ...record.comparison, seriesId: '1/1' } }));
+  await respond({ ...flaky(0), records: recovered, trend: [{ kind: 'independent', groupId: '1', series: [
+    { id: '1/1', points: [{ id: 'failed', flakyRate: 0 }, { id: 'latest', flakyRate: 0 }] },
+  ] }] });
+  assert.equal(has(svg('flaky-rate'), 'class', 'point').length, 2);
+  assert.equal(has(svg('flaky-rate'), 'class', 'trend').length, 1);
 });
 
 test('history explains recorded eligibility and presents browser names without changing selectors', async () => {

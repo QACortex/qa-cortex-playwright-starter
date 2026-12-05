@@ -299,6 +299,12 @@ function chartNote(target, message) {
   target.append(note);
 }
 
+function emptyChart(target, message) {
+  const note = html('p', message);
+  note.className = 'history-chart-empty hint';
+  target.replaceChildren(note);
+}
+
 function chartLegend(target, entries) {
   const legend = html('ul');
   legend.className = 'history-legend';
@@ -314,8 +320,7 @@ function resultChart(records) {
   const target = element('outcomes');
   chartRedraw.set(target, () => resultChart(records));
   if (!records.some(record => record.counts)) {
-    target.replaceChildren();
-    chartNote(target, records.length ? 'Outcome counts are unavailable for the selected executions. Check the table for retained results.'
+    emptyChart(target, records.length ? 'Outcome counts are unavailable for the selected executions. Check the table for retained results.'
       : 'No executions match these filters. Change the filters or widen the range.');
     return;
   }
@@ -356,8 +361,7 @@ function trend(target, records, group, settings) {
   chartRedraw.set(target, () => trend(target, records, group, settings));
   const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
   if (!available.length) {
-    target.replaceChildren();
-    chartNote(target, matching ? 'No eligible executions with this metric in the selected range. Check coverage and result availability, or widen the range.'
+    emptyChart(target, matching ? 'No eligible executions with this metric in the selected range. Check coverage and result availability, or widen the range.'
       : 'No executions match these filters. Change the filters or widen the range.');
     return;
   }

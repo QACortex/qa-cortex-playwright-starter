@@ -83,7 +83,14 @@
 .history-chart-readout { overflow-wrap: anywhere; }
 .history-chart-readout:empty { display: none; }
 .history-chart-note { padding: .55rem .7rem; background: var(--surface-strong); border-radius: .4rem; margin-top: .55rem; }
-.history-chart-note:only-child { min-block-size: 11rem; display: grid; align-content: center; }
+.history-chart-grid:has(.history-chart-empty) { align-items: start; }
+.history-chart:has(.history-chart-empty) {
+  padding: .4rem .65rem;
+  background: transparent;
+  border-color: transparent;
+}
+.history-chart-empty { margin-top: .2rem; }
+.history-chart:has(.history-chart-empty) figcaption { display: none; }
 .history-legend { display: flex; flex-wrap: wrap; gap: .25rem .85rem; padding: 0; margin-block: .55rem 0; list-style: none; font-size: .86rem; }
 .history-legend li::before { content: '■'; margin-right: .35rem; color: var(--muted); }
 .history-legend [data-outcome="passed"]::before { color: var(--positive); }
