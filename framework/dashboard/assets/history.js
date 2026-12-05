@@ -190,80 +190,141 @@ function svg(tag, attributes, text) {
   return node;
 }
 
+const chartRedraw = new Map();
+
 function axis(target, count, max, format, title, units) {
-  const width = Math.max(460, count * 18 + 70);
-  const left = 55, right = width - 17, top = 23, bottom = 142;
+  const ticks = Array.from({ length: 5 }, (_, index) => max * index / 4);
+  const left = Math.max(46, ...ticks.map(value => format(value).length * 8 + 14));
+  const availableWidth = Math.floor(target.clientWidth || 0);
+  const width = Math.max(268, left + count * 22 + 18, availableWidth);
+  const right = width - 18, top = 14, bottom = 166;
   const x = index => left + (index + .5) * (right - left) / count;
   const y = value => bottom - value / max * (bottom - top);
-  const chart = svg('svg', { viewBox: '0 0 ' + width + ' 178', role: 'img', 'aria-label': title });
-  chart.style.minWidth = width + 'px';
-  chart.append(svg('text', { x: 3, y: 14 }, units));
-  for (let i = 0; i <= 4; i++) {
-    const value = max * i / 4;
+  const chart = svg('svg', { viewBox: '0 0 ' + width + ' 196', width, height: 196, role: 'group', 'aria-label': title });
+  const viewport = html('div');
+  viewport.className = 'history-chart-viewport';
+  if (availableWidth && width > availableWidth) {
+    viewport.tabIndex = 0;
+    viewport.setAttribute('role', 'region');
+    viewport.setAttribute('aria-label', title + ' (scroll for more executions)');
+  }
+  for (const value of ticks) {
     chart.append(svg('line', { x1: left, x2: right, y1: y(value), y2: y(value), class: 'axis' }),
-      svg('text', { x: left - 6, y: y(value) + 4, 'text-anchor': 'end' }, format(value)));
+      svg('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, format(value)));
   }
-  chart.append(svg('text', { x: (left + right) / 2, y: 170, 'text-anchor': 'middle' }, 'Execution order (oldest to newest)'));
-  target.replaceChildren(chart);
-  return { chart, x, y, barWidth: Math.min(28, (right - left) / count * .64) };
+  const step = Math.max(1, Math.ceil(48 * count / (right - left)));
+  for (let index = 0; index < count; index += step) {
+    chart.append(svg('text', { x: x(index), y: bottom + 22, 'text-anchor': 'middle' }, number(index + 1)));
+  }
+  viewport.append(chart);
+  const readout = html('p');
+  readout.className = 'history-chart-readout hint';
+  readout.setAttribute('aria-live', 'polite');
+  const axisLabel = text => {
+    const caption = html('p', text);
+    caption.className = 'history-axis-label hint';
+    return caption;
+  };
+  target.replaceChildren(axisLabel(units), viewport, axisLabel('Execution order · oldest to newest'), readout);
+  return { chart, x, y, top, bottom, readout, barWidth: Math.min(30, (right - left) / count * .64) };
 }
 
-function gap(chart, x, title, boundary = false) {
-  const marker = svg('line', { x1: x, x2: x, y1: 23, y2: 142, class: 'break',
+function describeMark(plot, node, detail) {
+  node.setAttribute('tabindex', '0');
+  node.setAttribute('role', 'img');
+  node.setAttribute('aria-label', detail);
+  node.append(svg('title', {}, detail));
+  node.addEventListener('focus', () => { plot.readout.textContent = detail; });
+  node.addEventListener('blur', () => { plot.readout.textContent = ''; });
+  plot.chart.append(node);
+}
+
+function gap(plot, x, title, boundary = false) {
+  const marker = svg('line', { x1: x, x2: x, y1: plot.top, y2: plot.bottom, class: 'break',
     'data-history-marker': boundary ? 'break' : 'gap' });
-  marker.append(svg('title', {}, title));
-  chart.append(marker);
+  describeMark(plot, marker, title);
 }
 
-function resultChart(records) {
-  const target = element('outcomes');
-  if (!records.some(record => record.counts)) {
-    target.replaceChildren(html('p', 'Execution result counts are unavailable.'));
-    return;
-  }
-  const max = records.reduce((maximum, record) =>
-    Math.max(maximum, record.counts ? outcomes.reduce((sum, key) => sum + record.counts[key], 0) : 0), 1);
-  const { chart, x, y, barWidth } = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Tests');
-  for (const [index, record] of records.entries()) {
-    if (!record.counts) {
-      gap(chart, x(index), date(record.completedAt) + ' · ' + missing);
-      continue;
-    }
-    const bars = svg('g', {});
-    bars.append(svg('title', {}, date(record.completedAt) + ' · ' + countText(record.counts)));
-    let sum = 0;
-    for (const key of outcomes) {
-      const count = record.counts[key];
-      bars.append(svg('rect', { x: x(index) - barWidth / 2, y: y(sum + count), width: barWidth,
-        height: y(sum) - y(sum + count), class: key }));
-      sum += count;
-    }
-    chart.append(bars);
-  }
+function chartNote(target, message) {
+  const note = html('p', message);
+  note.className = 'history-chart-note hint';
+  target.append(note);
+}
+
+function chartLegend(target, entries) {
   const legend = html('ul');
   legend.className = 'history-legend';
-  for (const key of outcomes) {
-    const item = html('li', label(key));
+  for (const [key, caption] of entries) {
+    const item = html('li', caption);
     item.dataset.outcome = key;
     legend.append(item);
   }
   target.append(legend);
 }
 
-function trend(target, records, group, { field, max, format, title, units, identify = false }) {
-  const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
-  if (!available.length) {
-    target.replaceChildren(html('p', 'No comparable execution metrics in this range.'));
+function resultChart(records) {
+  const target = element('outcomes');
+  chartRedraw.set(target, () => resultChart(records));
+  if (!records.some(record => record.counts)) {
+    target.replaceChildren();
+    chartNote(target, records.length ? 'Outcome counts are unavailable for the selected executions. Check the table for retained results.'
+      : 'No executions match these filters. Change the filters or widen the range.');
     return;
   }
-  const { chart, x, y } = axis(target, records.length, max(available), format, title, units);
+  const max = records.reduce((maximum, record) =>
+    Math.max(maximum, record.counts ? outcomes.reduce((sum, key) => sum + record.counts[key], 0) : 0), 1);
+  const plot = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Test instances');
+  const { x, y, barWidth } = plot;
+  let unavailable = false;
+  let zero = false;
+  for (const [index, record] of records.entries()) {
+    const detail = 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' + record.id;
+    if (!record.counts) {
+      unavailable = true;
+      gap(plot, x(index), detail + ' · Outcome counts unavailable');
+      continue;
+    }
+    const bars = svg('g', {});
+    let sum = 0;
+    for (const key of outcomes) {
+      const count = record.counts[key];
+      if (count > 0) bars.append(svg('rect', { x: x(index) - barWidth / 2, y: y(sum + count), width: barWidth,
+        height: y(sum) - y(sum + count), class: key }));
+      sum += count;
+    }
+    if (sum === 0) {
+      zero = true;
+      bars.append(svg('circle', { cx: x(index), cy: y(0), r: 4, class: 'zero' }));
+    }
+    describeMark(plot, bars, detail + ' · ' + countText(record.counts));
+  }
+  chartLegend(target, [...outcomes.map(key => [key, label(key)]),
+    ...(zero ? [['zero', 'Confirmed zero tests']] : []),
+    ...(unavailable ? [['gap', 'Unavailable counts']] : [])]);
+}
+
+function trend(target, records, group, settings) {
+  const { field, max, format, tickFormat = format, title, units, matching } = settings;
+  chartRedraw.set(target, () => trend(target, records, group, settings));
+  const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
+  if (!available.length) {
+    target.replaceChildren();
+    chartNote(target, matching ? 'No eligible executions with this metric in the selected range. Check coverage and result availability, or widen the range.'
+      : 'No executions match these filters. Change the filters or widen the range.');
+    return;
+  }
+  const plot = axis(target, records.length, max(available), tickFormat, title, units);
+  const { chart, x, y } = plot;
   const indexes = new Map(records.map((record, index) => [record.id, index]));
+  let hasBreak = false;
+  let hasGap = false;
+  let hasLine = false;
   for (const series of group.series) {
     const lines = [[]];
     for (const id of series.runIds) {
       const index = indexes.get(id);
       if (index === undefined || !Number.isFinite(records[index][field])) {
-        if (identify && lines.at(-1).length) lines.push([]);
+        if (lines.at(-1).length) lines.push([]);
         continue;
       }
       lines.at(-1).push([index, records[index]]);
@@ -272,23 +333,35 @@ function trend(target, records, group, { field, max, format, title, units, ident
     if (!points.length) continue;
     if (series.breakBefore) {
       const first = points[0][0];
-      gap(chart, first ? (x(first - 1) + x(first)) / 2 : x(first) - 5, label(series.breakBefore), true);
+      hasBreak = true;
+      gap(plot, first ? (x(first - 1) + x(first)) / 2 : x(first) - 5, label(series.breakBefore), true);
     }
-    for (const line of lines) if (line.length > 1) chart.append(svg('polyline', {
-      points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: 'trend',
-    }));
+    for (const line of lines) {
+      if (line.length < 2) continue;
+      hasLine = true;
+      chart.append(svg('polyline', {
+        points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: 'trend',
+      }));
+    }
     for (const [index, record] of points) {
       const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: 4, class: 'point' });
-      dot.append(svg('title', {}, (identify ? record.id + ' · ' : '') + date(record.completedAt) + ' · ' + format(record[field])));
-      chart.append(dot);
+      describeMark(plot, dot, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
+        ' · ' + record.id + ' · ' + units + ': ' + format(record[field]));
     }
   }
   for (const [index, record] of records.entries()) {
-    if (!record.comparison.seriesId || (identify && !Number.isFinite(record[field]))) {
-      gap(chart, x(index), (identify ? record.id + ' · ' : '') + date(record.completedAt) + ' · ' + missing);
+    if (!record.comparison.seriesId || !Number.isFinite(record[field])) {
+      hasGap = true;
+      gap(plot, x(index), 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' +
+        record.id + ' · ' + (record.comparison.seriesId ? missing : 'Outside a comparable series'));
     }
   }
-  if (available.length === 1) target.append(html('p', 'One comparable execution.'));
+  chartLegend(target, [['point', 'Comparable result'],
+    ...(hasGap ? [['gap', 'Unavailable or ineligible result']] : []),
+    ...(hasBreak ? [['break', 'Series break']] : [])]);
+  if (!hasLine) chartNote(target, available.length === 1
+    ? 'One comparable execution. A trend line needs two eligible points in the same series.'
+    : 'No two eligible points form a continuous series in this range.');
 }
 
 function card(name, value) {
@@ -321,10 +394,12 @@ function renderComparison() {
   const chronological = records.filter(record => group && record.comparison.groupId === group.id).reverse();
   trend(element('pass-rate'), chronological, group, {
     field: 'passRate', max: () => 1, format: percent, title: 'Pass rate for the selected comparison group', units: 'Pass rate',
+    matching: totals[kind].matchingExecutions,
   });
   trend(element('duration'), chronological, group, {
     field: 'durationMs', max: values => Math.ceil(values.reduce((m, row) => Math.max(m, row.durationMs), 1000) / 1000) * 1000,
-    format: duration, title: 'Wall-clock duration for the selected comparison group', units: 'Duration',
+    format: duration, tickFormat: value => number(value / 1000), title: 'Wall-clock duration for the selected comparison group',
+    units: 'Duration (seconds)', matching: totals[kind].matchingExecutions,
   });
 }
 
@@ -398,11 +473,12 @@ function renderFlakyTrend() {
   const series = group && { series: group.series.map(item => ({ ...item, runIds: item.points.map(point => point.id) })) };
   trend(element('flaky-rate'), records, series, {
     field: 'flakyRate', max: () => 100, format: flakyPercent, title: 'Flaky rate for the selected comparison group',
-    units: 'Flaky rate', identify: true,
+    units: 'Flaky rate', matching: flakyHistory.totals[kind]?.matchingExecutions,
   });
   trend(element('flaky-occurrences'), records, series, {
     field: 'occurrences', max: values => Math.ceil(values.reduce((maximum, row) => Math.max(maximum, row.occurrences), 4) / 4) * 4,
-    format: number, title: 'Confirmed flaky occurrences for the selected comparison group', units: 'Occurrences', identify: true,
+    format: number, title: 'Confirmed flaky occurrences for the selected comparison group',
+    units: 'Flaky test instances', matching: flakyHistory.totals[kind]?.matchingExecutions,
   });
 }
 
@@ -523,5 +599,17 @@ for (const name of ['independent', 'gate']) {
     for (const choice of ['independent', 'gate']) element(choice).setAttribute('aria-pressed', String(choice === kind));
     void refresh(true);
   });
+}
+if (typeof ResizeObserver === 'function') {
+  const observedWidths = new WeakMap();
+  const charts = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      const width = target.clientWidth;
+      if (!width || observedWidths.get(target) === width) continue;
+      observedWidths.set(target, width);
+      chartRedraw.get(target)?.();
+    }
+  });
+  for (const name of ['outcomes', 'pass-rate', 'duration', 'flaky-rate', 'flaky-occurrences']) charts.observe(element(name));
 }
 void refresh(true);

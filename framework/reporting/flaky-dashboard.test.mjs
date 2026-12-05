@@ -8,6 +8,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
   children = [];
+  dataset = {};
   handlers = new Map();
   attributes = new Map();
   value = '';
@@ -127,4 +128,55 @@ test('history renders hostile titles as text and distinguishes partial and unava
   await respond(null, false);
   assert.match(field('message').textContent, /Flaky analytics unavailable/);
   assert.equal(field('flaky-panel').hidden, true);
+});
+
+test('charts render confirmed zero, missing evidence, and disconnected series separately', async () => {
+  const { field, respond } = dashboard();
+  const completedAt = '2026-01-01T00:00:00.000Z';
+  const row = (id, counts, passRate, seriesId) => ({
+    id, kind: 'independent', selection: { suite: 'settlement', environment: 'preview', application: null,
+      browsers: ['chromium'], scope: 'suite' },
+    completedAt, executionType: 'independent', counts, passRate, durationMs: 1000, status: 'completed',
+    comparison: { groupId: '1', seriesId, coverageVerified: true },
+  });
+  const outcome = (passed, failed = 0) => ({ passed, failed, flaky: 0, skipped: 0 });
+  const records = [
+    row('latest', outcome(1), 1, '1/2'),
+    row('missing', null, null, null),
+    row('failed', outcome(0, 1), 0, '1/1'),
+    row('zero', outcome(0), null, null),
+  ];
+  await respond(options);
+  await respond({ records, totals: totals(4), groups: [{ id: '1', latestPassRate: 1, series: [
+    { id: '1/1', runIds: ['failed'], counts: outcome(0, 1), averagePassRate: 0, latestPassRate: 0, contributingExecutions: 1 },
+    { id: '1/2', runIds: ['latest'], counts: outcome(1), averagePassRate: 1, latestPassRate: 1, contributingExecutions: 1,
+      breakBefore: 'unavailable-results' },
+  ] }] });
+  const svg = id => field(id).children[1].children[0];
+  const has = (chart, key, value) => chart.children.filter(mark => mark.attributes.get(key) === value);
+  const results = svg('outcomes');
+  assert.equal(has(results, 'data-history-marker', 'gap').length, 1);
+  const zero = results.children.find(mark => mark.children.some(child => child.attributes.get('class') === 'zero'));
+  assert.match(zero.attributes.get('aria-label'), /zero.*Passed 0/);
+  const passRate = svg('pass-rate');
+  const points = has(passRate, 'class', 'point');
+  assert.equal(points.length, 2);
+  assert.match(points[0].attributes.get('aria-label'), /failed.*Pass rate: 0%/);
+  points[0].handlers.get('focus')();
+  assert.equal(field('pass-rate').children[3].textContent, points[0].attributes.get('aria-label'));
+  assert.equal(has(passRate, 'class', 'trend').length, 0);
+  assert.equal(has(passRate, 'data-history-marker', 'break').length, 1);
+  assert.match(field('pass-rate').children.at(-1).textContent, /No two eligible points/);
+
+  field('flaky-view').handlers.get('click')();
+  await respond(options);
+  await respond({ ...flaky(0), records, trend: [{ kind: 'independent', groupId: '1', series: [
+    { id: '1/2', breakBefore: null, points: [{ id: 'latest', flakyRate: 0 }] },
+  ] }] });
+  assert.match(has(svg('flaky-rate'), 'class', 'point')[0].attributes.get('aria-label'), /Flaky rate: 0%/);
+  assert.match(has(svg('flaky-occurrences'), 'class', 'point')[0].attributes.get('aria-label'), /Flaky test instances: 0$/);
+  assert.match(field('flaky-rate').children.at(-1).textContent, /A trend line needs two eligible points/);
+  field('filters').handlers.get('change')();
+  await respond(flaky(null));
+  assert.match(field('flaky-rate').children[0].textContent, /No eligible executions/);
 });
