@@ -30,7 +30,10 @@ const number = value => Number.isFinite(value) ? numberFormat.format(value) : mi
 const percent = value => Number.isFinite(value) ? percentFormat.format(value) : missing;
 const duration = value => Number.isFinite(value) ? number(value / 1000) + ' s' : missing;
 const date = value => Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) + ' UTC' : missing;
-const browserSet = values => Array.isArray(values) && values.length ? values.join(' + ') : missing;
+const browserNames = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+const browserName = value => typeof value === 'string' && value.trim()
+  ? Object.hasOwn(browserNames, value) ? browserNames[value] : value : missing;
+const browserSet = values => Array.isArray(values) && values.length ? values.map(browserName).join(' + ') : missing;
 const application = id => id === null ? 'All applications' : recordedLabel(id);
 const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
 let kind = 'independent';
@@ -129,6 +132,50 @@ function applicationCell(record) {
   return cell;
 }
 
+function comparisonReason(record) {
+  const { comparison, selection, stages } = record;
+  if (record.executionType === 'failed-test-rerun') return 'Reruns cover recorded failures only.';
+  if (record.status === 'interrupted' || record.status === 'aborted') return 'The execution did not complete.';
+  if (record.outcome === 'timedout') return 'The execution timed out.';
+  if (selection?.scope === 'filtered') return 'The execution used a restricted test scope.';
+  if (selection?.scope === 'unknown') return 'Full-suite selection was not recorded.';
+  if (record.kind === 'independent' && selection?.browsers === null) return 'Browser selection was not recorded.';
+  if (stages?.some(stage => stage.populationVerification === 'mismatch')) return 'A stage report differs from its discovery plan.';
+  if (stages?.some(stage => stage.status === 'not-executed')) return 'The gate did not execute every stage.';
+  if (record.metricsStatus === 'invalid') return 'Result evidence failed validation.';
+  if (record.metricsStatus === 'unavailable') return 'Native result evidence is unavailable.';
+  if (record.metricsStatus === 'partial') return 'Result evidence is incomplete.';
+  if (stages?.some(stage => stage.populationVerification === 'legacy')) return 'A legacy gate stage has no discovery fingerprint.';
+  if (stages?.some(stage => stage.populationVerification === 'unavailable')) return 'Stage population could not be verified.';
+  if (comparison?.population === 'unknown') return 'The test population could not be confirmed.';
+  if (comparison?.coverageVerified === false) return 'Full execution coverage could not be verified.';
+  if (record.passRate === null && record.metricsStatus === 'complete') return 'No test instances contribute to a pass rate.';
+  if (record.frameworkVersion === null || record.configurationSchemaVersion === null) return 'Framework or schema version was not recorded.';
+  return 'The available metadata does not establish comparability.';
+}
+
+function unavailableMetricReason(record) {
+  if (record.coverage === 'partial') return 'Flaky evidence is incomplete for this selection.';
+  if (record.coverage === 'unavailable') return 'Flaky evidence is unavailable for this selection.';
+  if (record.eligibleInstances === 0) return 'No eligible instances contribute to a flaky rate.';
+  return 'This metric is unavailable.';
+}
+
+function comparisonNote(record) {
+  const note = html('div');
+  note.className = 'history-comparison';
+  const seriesId = record.comparison?.seriesId;
+  if (seriesId) {
+    const reason = record.coverage && (record.coverage !== 'complete' || record.eligibleInstances === 0)
+      ? unavailableMetricReason(record) : 'Results and execution coverage were verified.';
+    note.append(html('span', 'Eligible · Series ' + seriesId), html('small', reason));
+  } else {
+    const state = record.comparison?.eligibility === 'excluded' ? 'Excluded from trends' : 'Comparison unavailable';
+    note.append(html('span', state), html('small', comparisonReason(record)));
+  }
+  return note;
+}
+
 function table(records) {
   const gate = kind === 'gate';
   const headers = gate ? ['Completed (UTC)', 'Execution ID', 'Strategy', 'Environment', 'Outcome', 'Final counts', 'Duration', 'Stages', 'Dashboard']
@@ -157,14 +204,15 @@ function table(records) {
         list.append(html('li', details.join(' · ')));
       }
       stages.append(list);
+      const gateDetails = html('div');
+      gateDetails.append(comparisonNote(record), stages);
       cells.push(recordedLabel(record.strategy) + ' Gate', recordedLabel(selection.environment), label(record.outcome), countText(record.counts),
-        duration(record.durationMs), stages);
+        duration(record.durationMs), gateDetails);
     } else {
-      const execution = [label(record.executionType), label(selection.scope)];
-      if (selection.scope === 'suite' && !record.comparison.coverageVerified) execution.push('Coverage unverified');
-      execution.push(record.comparison.seriesId ? 'Group/series ' + record.comparison.seriesId : 'Outside comparable series');
+      const execution = html('div', [label(record.executionType), label(selection.scope)].join(' · '));
+      execution.append(comparisonNote(record));
       cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), applicationCell(record),
-        browserSet(selection.browsers), execution.join(' · '),
+        browserSet(selection.browsers), execution,
         label(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
         countText(record.counts), percent(record.passRate), duration(record.durationMs), record.frameworkVersion ?? missing);
     }
@@ -353,7 +401,7 @@ function trend(target, records, group, settings) {
     if (!record.comparison.seriesId || !Number.isFinite(record[field])) {
       hasGap = true;
       gap(plot, x(index), 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' +
-        record.id + ' · ' + (record.comparison.seriesId ? missing : 'Outside a comparable series'));
+        record.id + ' · ' + (record.comparison.seriesId ? unavailableMetricReason(record) : comparisonReason(record)));
     }
   }
   chartLegend(target, [['point', 'Comparable result'],
@@ -386,10 +434,10 @@ function renderComparison() {
   ];
   element('stats').replaceChildren(...stats);
   const notes = series ? [
-    'Cards summarize the selected series. Charts show its comparison group, with breaks between series.',
+    'Cards summarize the selected series. Charts connect eligible points within each series. See the execution table for exclusion reasons.',
     ...(series.breakBefore ? [label(series.breakBefore) + '.'] : []),
     ...(newestSeries && latest === null ? ['The newest matching execution has unavailable metrics.'] : []),
-  ] : ['Select a comparable series when one is available. Other executions remain in the table.'];
+  ] : ['No comparable series is available. See the execution table for exclusion reasons.'];
   element('series-note').textContent = notes.join(' ');
   const chronological = records.filter(record => group && record.comparison.groupId === group.id).reverse();
   trend(element('pass-rate'), chronological, group, {
@@ -516,13 +564,14 @@ function renderFlaky(data) {
       executions.append(entry);
     }
     return [test, item.application ? application(item.application) : missing,
-      item.browsers.map(({ browser, occurrences }) => browser + ' (' + number(occurrences) + ')').join(' · '),
+      item.browsers.map(({ browser, occurrences }) => browserName(browser) + ' (' + number(occurrences) + ')').join(' · '),
       number(item.occurrences), date(item.lastFlakyAt), executions];
   }), 6, metrics.flakyOccurrences === 0 ? 'No confirmed flaky tests.' : 'Flaky test rankings are unavailable.');
   rows(element('flaky-executions'), data.records.map(row => {
     const execution = html('div');
     execution.append(html('code', row.id), html('small', date(row.completedAt) + ' · ' +
       (row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType))));
+    execution.append(comparisonNote(row));
     if (row.stages?.length) {
       const stages = html('details');
       const list = html('ol');

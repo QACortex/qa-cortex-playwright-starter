@@ -180,3 +180,46 @@ test('charts render confirmed zero, missing evidence, and disconnected series se
   await respond(flaky(null));
   assert.match(field('flaky-rate').children[0].textContent, /No eligible executions/);
 });
+
+test('history explains recorded eligibility and presents browser names without changing selectors', async () => {
+  const { field, respond } = dashboard();
+  const browsers = ['chromium', 'firefox', 'webkit', 'Custom-Preview'];
+  const selection = { suite: 'settlement', environment: 'preview', application: null, browsers, scope: 'suite' };
+  const eligible = { id: 'eligible', kind: 'independent', selection, executionType: 'independent',
+    status: 'completed', outcome: 'passed', completedAt: '2026-01-01T00:00:00.000Z',
+    counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 }, passRate: 1, durationMs: 1000,
+    comparison: { eligibility: 'comparable', groupId: '1', seriesId: '1/1', coverageVerified: true, population: 'known' } };
+  const outside = (id, extra) => ({ ...eligible, id, ...extra, comparison: { eligibility: 'excluded' } });
+  const records = [eligible, outside('filtered', { selection: { ...selection, scope: 'filtered' } }),
+    outside('rerun', { executionType: 'failed-test-rerun' }),
+    outside('missing', { counts: null, metricsStatus: 'unavailable' }),
+    outside('partial', { metricsStatus: 'partial' })];
+  const namedOptions = { options: { ...options.options, browsers: [browsers.join(',')] } };
+  await respond(namedOptions);
+  await respond({ records, totals: totals(5), groups: [{ id: '1', latestPassRate: 1, series: [
+    { id: '1/1', runIds: ['eligible'], counts: eligible.counts, latestPassRate: 1, averagePassRate: 1, contributingExecutions: 1 },
+  ] }] });
+  const option = field('browsers').children.at(-1);
+  assert.equal(option.value, browsers.join(','));
+  assert.equal(option.textContent, 'Chromium + Firefox + WebKit + Custom-Preview');
+  assert.equal(field('rows').children[0].children[5].children[0], option.textContent);
+  const labels = field('rows').children.map(row => row.children[6].children[0].children[0].children.map(item => item.textContent));
+  assert.deepEqual(labels, [
+    ['Eligible · Series 1/1', 'Results and execution coverage were verified.'],
+    ['Excluded from trends', 'The execution used a restricted test scope.'],
+    ['Excluded from trends', 'Reruns cover recorded failures only.'],
+    ['Excluded from trends', 'Native result evidence is unavailable.'],
+    ['Excluded from trends', 'Result evidence is incomplete.'],
+  ]);
+  assert.match(field('pass-rate').children.at(-1).textContent, /One comparable execution/);
+
+  field('flaky-view').handlers.get('click')();
+  await respond(namedOptions);
+  await respond({ ...flaky(0, criteria, [{
+    titlePath: ['Case'], file: 'case.spec.ts', browsers: [{ browser: 'webkit', occurrences: 1 }],
+    executions: [], occurrences: 1,
+  }]), records: [{ ...eligible, coverage: 'partial' }] });
+  const note = field('flaky-executions').children[0].children[0].children[0].children[2];
+  assert.equal(note.children[1].textContent, 'Flaky evidence is incomplete for this selection.');
+  assert.equal(field('flaky-ranking').children[0].children[2].children[0], 'WebKit (1)');
+});

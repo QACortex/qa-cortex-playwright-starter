@@ -100,11 +100,14 @@ export function collectFlakyAnalytics(options) {
     return {
       id: record.id, kind: record.kind, executionType: record.executionType, sourceRunId: record.sourceRunId,
       completedAt: record.completedAt, selection: record.selection, dashboardAvailable: record.dashboardAvailable,
+      status: record.status, outcome: record.outcome, metricsStatus: record.metricsStatus, passRate: record.passRate,
+      frameworkVersion: record.frameworkVersion, configurationSchemaVersion: record.configurationSchemaVersion,
       comparison: record.comparison, coverage: measurement.coverage,
       counts: measurement.counts, ...rates(measurement.counts),
-      ...(testStages && { strategy: record.strategy, stages: testStages.map(({ suite, status, data }) => {
+      ...(testStages && { strategy: record.strategy, stages: testStages.map(({ suite, status, data }, index) => {
         const observed = measure([{ data }]);
-        return { suite, status, coverage: observed.coverage, counts: observed.counts, ...rates(observed.counts) };
+        return { suite, status, populationVerification: record.stages[index].populationVerification,
+          coverage: observed.coverage, counts: observed.counts, ...rates(observed.counts) };
       }) }),
     };
   });
