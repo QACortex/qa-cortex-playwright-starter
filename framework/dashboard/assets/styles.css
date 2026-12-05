@@ -172,8 +172,8 @@ tbody tr:last-child > * { border-bottom: 0; }
 .export-table :is(th, td):last-child { text-align: left; white-space: normal; }
 .runtime-table-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
 .runtime-table-caption p { margin-block: .4rem; }
-.runtime-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
-.runtime-actions :is(button, a) {
+:is(.runtime-actions, .artifact-actions) { display: flex; flex-wrap: wrap; gap: .35rem; }
+:is(.runtime-actions, .artifact-actions) :is(button, a) {
   display: inline-flex;
   align-items: center;
   gap: .3rem;
@@ -186,7 +186,7 @@ tbody tr:last-child > * { border-bottom: 0; }
   cursor: pointer;
   font: inherit;
 }
-.runtime-actions span[aria-hidden] { color: var(--accent); }
+:is(.runtime-actions, .artifact-actions) span[aria-hidden] { color: var(--accent); }
 .export-table details { margin-top: .35rem; }
 .export-table summary { width: fit-content; cursor: pointer; color: var(--accent); }
 .export-table summary:focus-visible { outline: 2px solid var(--accent); outline-offset: .15rem; }
@@ -196,8 +196,12 @@ tbody tr:last-child > * { border-bottom: 0; }
 
 @media (max-width: 37rem) {
   .export-table :is(th, td) { padding-inline: .2rem; }
-  .runtime-actions :is(button, a) { padding-inline: .3rem; }
+  :is(.runtime-actions, .artifact-actions) :is(button, a) { padding-inline: .3rem; }
 }
+
+.artifact-group { margin-top: .5rem; border-top: 1px solid var(--line); }
+.artifact-group > summary { padding-block: .5rem; font-weight: 650; cursor: pointer; }
+.artifact-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: .15rem; }
 
 .exports dialog { width: min(48rem, 90vw); padding: 1rem; }
 .exports dialog::backdrop { background: rgb(0 0 0 / .65); }

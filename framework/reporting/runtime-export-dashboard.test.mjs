@@ -36,6 +36,8 @@ function fixture() {
       setAttribute(key, value) { this.attributes[key] = value; },
       insertRow() { const row = element('tr'); this.append(row); return row; },
       insertCell() { const cell = element('td'); this.append(cell); return cell; },
+      createTHead() { const head = element('thead'); this.append(head); return head; },
+      createTBody() { const body = element('tbody'); this.append(body); return body; },
       showModal() { this.open = true; },
     };
   }
@@ -121,4 +123,62 @@ test('filters update counts and shared context while preserving mixed rows, ZIP 
   assert.equal(node('runtime-count').textContent, '1 export');
   assert.equal(node('runtime-zip').hidden, true);
   assert.equal(node('runtime-rows').children.length, 1);
+});
+
+test('execution artifacts group the permitted manifest, expose details, and preview supported formats', async () => {
+  const { node, render, requests } = fixture();
+  const files = [
+    { path: first.path, name: first.name, type: first.type, size: first.size },
+    { path: 'artifacts/proof.pdf', name: 'proof.pdf', type: 'Approved document', size: 2048 },
+    { path: 'artifacts/results.xml', name: 'results.xml', type: 'JUnit XML', size: 1024 ** 2 },
+    { path: 'artifacts/trace.zip', name: 'trace.zip', type: 'Trace ZIP', size: 0 },
+    { path: 'artifacts/page.html', name: 'page.html', type: 'HTML file', size: 2048 },
+    { path: 'artifacts/../unsafe.pdf', name: 'unsafe.pdf', type: 'Unsafe', size: 1 },
+  ];
+  const summary = { ...summaryFor([first]), artifacts: files, artifactStatus: 'available' };
+  render(summary);
+  assert.equal(node('artifact-count').textContent, '5 artifacts');
+  const groups = node('artifact-groups');
+  assert.deepEqual(groups.children.map(group => group.children[0].textContent), [
+    'Runtime exports (1)', 'Documents (1)', 'Reports and diagnostics (1)', 'Archives (1)', 'Other files (1)',
+  ]);
+  assert.deepEqual(groups.children.map(group => group.open), [true, false, false, false, false]);
+  const table = index => groups.children[index].children[1].children[0];
+  const cells = index => table(index).children[1].children[0].children;
+  assert.deepEqual(table(0).children[0].children[0].children.map(cell => cell.textContent), ['Artifact', 'Format', 'Size', 'Actions']);
+  assert.deepEqual(cells(0).slice(0, 3).map(cell => cell.textContent), ['Record JSON', 'JSON', '<1 KB']);
+  assert.deepEqual(cells(1).slice(0, 3).map(cell => cell.textContent), ['Approved document', 'PDF', '2 KB']);
+  assert.equal(cells(2)[2].textContent, '1 MB');
+  const buttons = index => cells(index)[3].children[0].children;
+  await buttons(0)[0].onclick();
+  assert.deepEqual(requests, ['./runtime/first.json']);
+  assert.equal(buttons(1)[0].href, './artifacts/proof.pdf');
+  assert.equal(buttons(1)[0].rel, 'noopener noreferrer');
+  for (const index of [2, 3, 4]) {
+    assert.equal(buttons(index).length, 1);
+    assert.match(buttons(index)[0].attributes['aria-label'], /^Download /);
+  }
+  const details = index => cells(index)[3].children[1].children[1].children.map(item => item.textContent);
+  assert.deepEqual(details(0), ['Original filename', first.name, 'Relative path', first.path, 'Exact file size',
+    '120 bytes', 'Run ID', first.runId, 'Environment', 'QA', 'Browser', 'Chromium', 'Execution timestamp',
+    first.executedAt, 'Attempt', 'Repeat 0 / retry 0']);
+  assert.deepEqual(details(1), ['Original filename', 'proof.pdf', 'Relative path', 'artifacts/proof.pdf', 'Exact file size', '2,048 bytes']);
+
+  const select = node('artifact-category');
+  select.value = 'Archives';
+  select.onchange();
+  assert.equal(node('artifact-count').textContent, 'Showing 1 of 5 artifacts');
+  assert.equal(groups.children.length, 1);
+  assert.equal(groups.children[0].open, true);
+  select.value = '';
+  render(summary, 'reviews');
+  assert.equal(node('artifact-count').textContent, '4 artifacts');
+  assert.equal(groups.children[0].children[0].textContent, 'Documents (1)');
+
+  render({ ...summary, mode: 'public', artifacts: [files[1]] });
+  assert.deepEqual(details(0), ['Original filename', 'proof.pdf', 'Exact file size', '2,048 bytes']);
+  assert.equal(buttons(0)[1].download, 'proof.pdf');
+  render({ ...summary, mode: 'public', artifacts: [], artifactStatus: 'blocked-policy' });
+  assert.equal(groups.hidden, true);
+  assert.match(node('artifact-status').textContent, /reporting policy/);
 });

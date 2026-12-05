@@ -382,16 +382,142 @@ function renderDownloads(summary, application) {
   }
   if (rows.length) renderRows();
 
-  const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
-    .filter(file => safeDownload(file?.path) && (!application || !file.path.startsWith('runtime/') ||
-      rows.some(row => row.path === file.path)));
-  text('artifact-status', label(summary.artifactStatus));
-  const list = byId('artifact-list');
-  list.replaceChildren();
-  list.hidden = !artifacts.length;
-  for (const file of artifacts) {
-    const item = document.createElement('li');
-    item.append(download(file, file.type + ' · ' + file.name + ' · ' + displayNumber(file.size) + ' bytes'));
-    list.append(item);
+  renderArtifacts(summary, application, rows);
+}
+
+const artifactFormats = {
+  pdf: 'PDF', json: 'JSON', xml: 'XML', zip: 'ZIP', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', webm: 'WebM',
+};
+const artifactCategories = {
+  PDF: 'Documents', PNG: 'Images', JPEG: 'Images', WebM: 'Videos', ZIP: 'Archives',
+  JSON: 'Reports and diagnostics', XML: 'Reports and diagnostics',
+};
+const viewableArtifacts = new Set(['PDF', 'PNG', 'JPEG', 'WebM', 'JSON']);
+
+function artifactSize(size) {
+  if (!Number.isFinite(size) || size < 0) return '—';
+  if (size === 0) return '0 KB';
+  if (size < 1024) return '<1 KB';
+  return size < 1024 ** 2 ? displayNumber(size / 1024) + ' KB' : displayNumber(size / 1024 ** 2) + ' MB';
+}
+
+function artifactDetails(file, summary, runtime) {
+  const details = document.createElement('details');
+  const toggle = document.createElement('summary');
+  toggle.textContent = 'Details';
+  const metadata = document.createElement('dl');
+  const execution = runtime ?? file;
+  const privateMode = summary.mode === 'local' || summary.mode === 'internal';
+  const attempt = [Number.isSafeInteger(execution.repeatIndex) && 'Repeat ' + execution.repeatIndex,
+    Number.isSafeInteger(execution.retry) && 'retry ' + execution.retry].filter(Boolean).join(' / ');
+  for (const [key, value] of [
+    ['Original filename', file.name],
+    ['Relative path', privateMode && file.path],
+    ['Exact file size', Number.isSafeInteger(file.size) && file.size >= 0 && displayNumber(file.size) + ' bytes'],
+    ['Run ID', execution.runId ?? (privateMode ? summary.executionIdentity?.runId : undefined)],
+    ['Environment', execution.environment && selectorLabel(execution.environment)],
+    ['Browser', execution.browser && label(execution.browser)],
+    ['Execution timestamp', formatExportTime(execution.executedAt) && execution.executedAt],
+    ['Attempt', attempt],
+  ]) {
+    if (!value || value === '—') continue;
+    const term = document.createElement('dt');
+    term.textContent = key;
+    const description = document.createElement('dd');
+    description.textContent = value;
+    metadata.append(term, description);
   }
+  details.append(toggle, metadata);
+  return details;
+}
+
+function artifactActions(file, format, name) {
+  const actions = document.createElement('div');
+  actions.className = 'artifact-actions';
+  const description = name + (file.name && file.name !== name ? ' (' + file.name + ')' : '');
+  if (viewableArtifacts.has(format)) {
+    const view = document.createElement(format === 'JSON' ? 'button' : 'a');
+    if (format === 'JSON') {
+      view.type = 'button';
+      view.onclick = () => openJson(file);
+    } else {
+      view.href = './' + file.path;
+      view.target = '_blank';
+      view.rel = 'noopener noreferrer';
+    }
+    const caption = format === 'JSON' ? 'View ' : 'Open ';
+    actions.append(exportAction(view, '↗', 'View', caption + description +
+      (format === 'JSON' ? '' : ' in a new tab')));
+  }
+  actions.append(exportAction(download(file, ''), '↓', 'Download', 'Download ' + description));
+  return actions;
+}
+
+function renderArtifacts(summary, application, runtimeRows) {
+  const runtime = new Map(runtimeRows.map(file => [file.path, file]));
+  const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
+    .filter(file => safeDownload(file?.path) && (!application || !file.path.startsWith('runtime/') || runtime.has(file.path)));
+  const groups = new Map();
+  for (const file of artifacts) {
+    const extension = file.path.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
+    const format = Object.hasOwn(artifactFormats, extension) ? artifactFormats[extension] : extension?.toUpperCase() ?? 'File';
+    const category = file.path.startsWith('runtime/') ? 'Runtime exports' :
+      Object.hasOwn(artifactCategories, format) ? artifactCategories[format] : 'Other files';
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push({ file, format });
+  }
+  const status = summary.artifactStatus;
+  text('artifact-status', artifacts.length ? label(status) : status === 'blocked-policy'
+    ? 'No execution artifacts are available under the reporting policy.'
+    : application ? 'No execution artifacts are available for this application.'
+      : status === 'not-generated' ? 'No execution artifacts were generated for this execution.' : 'No execution artifacts are available.');
+  byId('artifact-controls').hidden = !artifacts.length;
+  const list = byId('artifact-groups');
+  list.hidden = !artifacts.length;
+  const filter = byId('artifact-category');
+  const current = filter.value;
+  filter.length = 1;
+  for (const [category, items] of groups) filter.add(new Option(category + ' (' + displayNumber(items.length) + ')', category));
+  filter.value = groups.has(current) ? current : '';
+
+  function showGroups() {
+    list.replaceChildren();
+    const shown = filter.value ? groups.get(filter.value) ?? [] : artifacts;
+    text('artifact-count', shown.length === artifacts.length
+      ? displayNumber(artifacts.length) + (artifacts.length === 1 ? ' artifact' : ' artifacts')
+      : 'Showing ' + displayNumber(shown.length) + ' of ' + displayNumber(artifacts.length) + ' artifacts');
+    for (const [category, items] of groups) {
+      if (filter.value && filter.value !== category) continue;
+      const group = document.createElement('details');
+      group.className = 'artifact-group';
+      group.open = list.children.length === 0;
+      const toggle = document.createElement('summary');
+      toggle.textContent = category + ' (' + displayNumber(items.length) + ')';
+      const region = document.createElement('div');
+      region.className = 'export-table';
+      region.setAttribute('role', 'region');
+      region.setAttribute('aria-label', category + ' artifacts');
+      region.tabIndex = 0;
+      const table = document.createElement('table');
+      const heading = table.createTHead().insertRow();
+      for (const column of ['Artifact', 'Format', 'Size', 'Actions']) {
+        const cell = document.createElement('th');
+        cell.scope = 'col';
+        cell.textContent = column;
+        heading.append(cell);
+      }
+      const body = table.createTBody();
+      for (const { file, format } of items) {
+        const row = body.insertRow();
+        const name = file.type || file.name?.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Artifact';
+        for (const value of [name, format, artifactSize(file.size)]) row.insertCell().textContent = value;
+        row.insertCell().append(artifactActions(file, format, name), artifactDetails(file, summary, runtime.get(file.path)));
+      }
+      region.append(table);
+      group.append(toggle, region);
+      list.append(group);
+    }
+  }
+  filter.onchange = showGroups;
+  showGroups();
 }

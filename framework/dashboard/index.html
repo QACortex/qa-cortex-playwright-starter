@@ -151,7 +151,11 @@
       <h2 id="artifacts-title">Execution artifacts</h2>
       <div class="panel exports">
         <p id="artifact-status" role="status">Not generated</p>
-        <ul id="artifact-list" hidden></ul>
+        <div id="artifact-controls" hidden>
+          <label>Category <select id="artifact-category"><option value="">All categories</option></select></label>
+          <p id="artifact-count" class="hint" role="status"></p>
+        </div>
+        <div id="artifact-groups" hidden></div>
       </div>
     </section>
     <section class="section quick-links" aria-labelledby="links-title">

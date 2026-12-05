@@ -65,7 +65,14 @@ function fixture(t) {
 function render(directory, summary) {
   const markup = readFileSync(join(directory, 'index.html'), 'utf8');
   const elements = new Map();
-  const node = () => ({ dataset: {}, add() {}, append() {}, replaceChildren() {} });
+  function node() {
+    return {
+      dataset: {}, children: [], add() {}, setAttribute() {},
+      append(...children) { this.children.push(...children); },
+      replaceChildren() { this.children.length = 0; },
+      createTHead: node, createTBody: node, insertRow: node, insertCell: node,
+    };
+  }
   for (const [, id, attributes, text] of markup.matchAll(/\bid="([^"]+)"([^>]*?)>([^<]*)/g)) {
     elements.set(id, { ...node(), hidden: /\bhidden\b/.test(attributes), textContent: text });
   }
@@ -80,6 +87,7 @@ function render(directory, summary) {
       },
       documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node,
     },
+    Option: function (text, value) { this.textContent = text; this.value = value; },
   });
   return elements;
 }
