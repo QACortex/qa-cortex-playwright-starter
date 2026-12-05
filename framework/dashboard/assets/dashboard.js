@@ -58,6 +58,14 @@ function setStatus(id, value) {
   element.textContent = labels[state];
 }
 
+function showExecutionId(field, id) {
+  if (typeof id !== 'string' || !/^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/.test(id)) return false;
+  text(field + '-short', 'run-…' + id.slice(-12));
+  text(field + '-full', id);
+  byId(field).hidden = false;
+  return true;
+}
+
 function render(summary) {
   if (!summary || summary.schemaVersion !== 1) throw new Error('Unexpected dashboard format.');
   text('framework-version', summary.frameworkVersion ?? 'Unavailable');
@@ -66,6 +74,14 @@ function render(summary) {
   if (summary.qualityGate) {
     renderGate(summary.qualityGate, summary.mode);
     return;
+  }
+  const identity = summary.executionIdentity;
+  if ((summary.mode === 'local' || summary.mode === 'internal') && showExecutionId('execution-run', identity?.runId)) {
+    text('overview-title', 'Selected execution');
+    if (identity.rerun === true) {
+      byId('execution-rerun').hidden = false;
+      showExecutionId('execution-source', identity.sourceRunId);
+    }
   }
   setStatus('execution-status', summary.status);
   text('report-mode', label(summary.mode));

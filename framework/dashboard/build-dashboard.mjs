@@ -322,6 +322,13 @@ async function generate({ variables = process.env, jsonPath, gate = null, run = 
   const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings);
   const git = executionGit.recordedExecutionGit(run ?? gate?.execution);
   Object.assign(summary, dashboardGit(git));
+  if (run && (mode === 'local' || mode === 'internal')) {
+    const rerun = run.executionType === 'failed-test-rerun';
+    summary.executionIdentity = {
+      runId: run.runId,
+      ...(rerun && { rerun: true, ...(run.sourceRunId && { sourceRunId: run.sourceRunId }) }),
+    };
+  }
   if (mode === 'public') scanJson(summary.suite);
   if (run) Object.assign(summary, dashboardVersion(run, mode));
   if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (
