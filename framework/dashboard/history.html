@@ -16,20 +16,22 @@
       <button type="button" id="history-theme" class="theme" aria-pressed="false">Light mode</button>
     </div>
   </header>
-  <main class="shell" id="main">
+  <main class="shell history-page" id="main">
     <nav class="history-tabs" aria-label="Execution views">
       <a href="./index.html">Execution Overview</a>
       <a aria-current="page" href="./history.html">Execution History</a>
     </nav>
     <section class="history-heading" aria-labelledby="history-title">
       <h1 id="history-title">Execution History</h1>
-      <div class="history-tabs" role="group" aria-label="History views">
-        <button type="button" id="history-trends-view" aria-controls="history-trends-panel" aria-pressed="true">Execution Trends</button>
-        <button type="button" id="history-flaky-view" aria-controls="history-flaky-panel" aria-pressed="false">Flaky Tests</button>
-      </div>
-      <div class="history-tabs" role="group" aria-label="History type">
-        <button type="button" id="history-independent" aria-pressed="true">Independent Runs</button>
-        <button type="button" id="history-gate" aria-pressed="false">Quality Gates</button>
+      <div class="history-navigation">
+        <div class="history-tabs" role="group" aria-label="History views">
+          <button type="button" id="history-trends-view" aria-controls="history-trends-panel" aria-pressed="true">Execution Trends</button>
+          <button type="button" id="history-flaky-view" aria-controls="history-flaky-panel" aria-pressed="false">Flaky Tests</button>
+        </div>
+        <div class="history-tabs history-kind-tabs" role="group" aria-label="History type">
+          <button type="button" id="history-independent" aria-pressed="true">Independent Runs</button>
+          <button type="button" id="history-gate" aria-pressed="false">Quality Gates</button>
+        </div>
       </div>
       <p id="history-message" class="hint" role="status">History requires the Local or explicitly selected Internal loopback preview.</p>
     </section>
