@@ -96,6 +96,9 @@ test('views retain shared selections and stale analytics cannot replace the acti
   await tick();
   assert.match(field('flaky-coverage').textContent, /No confirmed flaky tests/);
   assert.equal(field('flaky-stats').children[3].children[1].textContent, '0%');
+  const empty = field('flaky-ranking').children[0].children[0];
+  assert.equal(empty.textContent, 'No confirmed flaky tests.');
+  assert.equal(empty.className, 'flaky-empty-confirmed');
   field('trends-view').handlers.get('click')();
   await respond({ options: { ...options.options, applications: [null] } });
   assert.equal(pending[0].query.get('application'), 'ledger');
@@ -124,6 +127,14 @@ test('history renders hostile titles as text and distinguishes partial and unava
   await respond(flaky(null, { ...criteria, complete: 0, unavailable: 1 }));
   assert.match(field('flaky-coverage').textContent, /unavailable or have been cleaned/);
   assert.equal(field('flaky-stats').children[3].children[1].textContent, 'Unavailable');
+  assert.equal(field('flaky-ranking').children[0].children[0].textContent, 'Flaky test rankings are unavailable.');
+  field('filters').handlers.get('change')();
+  const insufficient = flaky(0);
+  insufficient.metrics.independent.eligibleInstances = 0;
+  insufficient.metrics.independent.flakyRate = null;
+  await respond(insufficient);
+  assert.equal(field('flaky-ranking').children[0].children[0].textContent, 'No eligible test instances.');
+  assert.equal(field('flaky-ranking').children[0].children[0].className, undefined);
   field('filters').handlers.get('change')();
   await respond(null, false);
   assert.match(field('message').textContent, /Flaky analytics unavailable/);
