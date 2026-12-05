@@ -144,11 +144,48 @@ node framework/dashboard/preview-dashboard.mjs "--run=$run"
 node framework/dashboard/preview-dashboard.mjs "$gate"
 ```
 
-**Independent Runs** can be filtered by suite, environment, application selection, and exact browser set. **Quality Gates** can be filtered by strategy and environment. Options come from retained records that the preview can access. Last 5, Last 10, Last 30, and All apply after filtering, using newest completion first. Trend charts show time progressing from left to right.
+### How execution comparisons work
 
-Independent comparisons require completed, full-suite runs with matching selectors, verified coverage, reconciled results, and known runner settings and test population. Keep settings identical across runs. For local comparable samples, pass the native `--forbid-only` guard so Playwright refuses focused tests and the report records that coverage check. Filtered runs, executions with unknown scope, and **Failed-test rerun** rows remain visible without contributing to full-suite trends. Gates are grouped separately by strategy, environment, ordered suite sequence, and gate policy. Changes to the recorded test population, selection fingerprint, or runner settings break a comparison series.
+Open **Execution Trends**. One eligible execution can supply a single chart point and series totals. A connected trend needs at least two eligible executions in the same uninterrupted series within the selected range. The execution table can show rows even when no execution qualifies for a series.
 
-Pass rate is `passed / (passed + failed + flaky) × 100`. Skipped instances are excluded. The average pass rate is the arithmetic mean of the included per-execution rates in the selected series. The latest rate reflects the latest matching result for that series or group. If that result has unavailable metrics, the dashboard keeps the latest metric unavailable. Independent duration is recorded wall-clock time from managed run start to completion. Gates use the recorded gate wall-clock duration, with separate durations for executed stages. Missing results, zero pass-rate denominators, and comparisons without sufficient evidence stay unavailable. Charts show gaps rather than substituting values.
+- **Independent Runs** group by suite, environment, application selection, and exact browser set. QA and UAT form separate groups, even when their URLs match. A Shop-only run and a combined run form separate groups. Chromium alone and Chromium plus Firefox form separate groups. Browser order is immaterial.
+- **Quality Gates** group by strategy, environment, ordered suite sequence, and the recorded flaky and skipped-test policy. Quick and Release are separate groups. Changing a gate's stages or their order makes a separate group even if the strategy name stays the same.
+- **Filters and ranges.** Independent filters match the recorded suite, environment, application, and exact browser set. **All applications** selects combined runs. Gate filters match strategy and environment. Options come from retained summaries visible to the preview. **Last 5**, **Last 10**, **Last 30**, and **All executions** apply to matching records by newest completion before series are built, so recent rows with unavailable metrics or excluded scope can leave fewer comparable points in view. Charts display time from left to right.
+
+#### Eligibility and coverage
+
+An independent execution needs a retained summary that records a completed managed suite run with a passed or failed outcome. It also needs matching, reconciled Playwright JSON with verified suite coverage, a known browser set and test population, known worker, retry and repetition settings, and recorded framework and configuration schema versions. For local runs, pass Playwright's `--forbid-only` guard so the report can verify that focused tests could not narrow the suite. Coverage also depends on the reported project selection and consistency with recorded browsers and repeats. A normal successful run can show **Coverage unverified** and remain outside a comparable series if the report lacks that evidence.
+
+A narrowed execution, such as one run with `--grep`, can have valid counts and saved reports while remaining outside the full-suite comparison. The same applies to unknown execution scope and **Failed-test rerun** rows. Discovery creates no history row. A missing or invalid summary can keep an execution out of history entirely.
+
+Gate coverage reconciles each stage's outcomes against its planned count. A blocked gate can retain metrics for stages it reached, while an unexecuted or incomplete stage prevents a full-gate comparison. A gate blocked at its final stage can still qualify if all stage evidence is complete and the other eligibility checks pass. Saved stage counts can still appear after native JSON is removed. Comparison also needs the test population and runner settings from the stage reports.
+
+Within a group, a change in recorded test population, runner settings, repeat count, framework version, schema version, or selection fingerprint starts a new series. A grouped execution with unavailable comparison evidence creates a break. Rows excluded from the group, such as failed-test reruns, do not break the suite's series.
+
+#### Try a comparison
+
+From the repository root, run the following command twice with the same `ENV`, project configuration, and test files. Build and open a Local preview using the [walkthrough](execution-walkthrough.md#3-open-the-reports-and-dashboard), then open **Execution History → Independent Runs** and select Smoke, the environment you used, Lab, and Chromium.
+
+```sh
+npm run test:smoke -- --app=lab --project=chromium --forbid-only
+```
+
+| Example | What appears in history |
+| --- | --- |
+| Two complete runs of the example with matching recorded settings and population | Two points in one series, connected in the trend chart. |
+| One QA run and one UAT run, or the same suite run with different browser sets | Separate comparison groups. |
+| The same suite and selection before and after a test is added or renamed | Separate series within the group. |
+| The same run narrowed with `--grep TC-01`, even if that matches every current Smoke test | A filtered row outside the comparable series. |
+| A run whose Playwright JSON was cleaned, followed by a compatible run | The retained row can show its execution metadata. Missing comparison evidence separates the series. |
+| A Release Gate blocked in Sanity before Regression runs | Available stage metrics remain visible. The gate does not contribute a complete comparison point. |
+
+#### Read unavailable metrics and application breakdowns
+
+Pass rate is `passed / (passed + failed + flaky) × 100`. Skipped instances are excluded. With no eligible instances, the rate is unavailable even if the report contains confirmed counts. The series average is the arithmetic mean of its per-execution pass rates. When the newest execution in the selected group has unavailable comparison metrics, the latest rate for the newest series stays unavailable. A chart message of **No comparable execution metrics in this range** means the current selection has no usable points. Widen the range or check the table for excluded scope, unverified coverage, missing results, or incomplete stages.
+
+Independent duration is wall-clock time from managed run start to completion. Gates use their recorded wall-clock duration and show separate timings for executed stages. A row can retain its duration and outcome while test counts, pass rate, or a saved dashboard link are unavailable. The dashboard link requires the saved dashboard files. Test metrics require validated evidence and can be partial, unavailable, or invalid if reports are incomplete, cleaned, missing, or do not match the execution.
+
+The **Execution Trends** table provides application result counts for an independent run recorded with one application selected. Combined rows display **Application breakdown unavailable** in that table, including when a saved execution overview can display application counts using the run's recorded mapping. In **Flaky Tests**, a named application filter can scope a combined independent run's individual tests if the saved mapping resolves their ownership. Older combined runs without mappings can still have overall results. Their application-specific coverage can be partial or unavailable. The gate history controls expose strategy and environment and do not offer an application filter.
 
 Saved reports and same-mode dashboard links remain accessible after suites, environments, applications or gates are renamed or removed. Following a link opens the saved files. The preview does not regenerate them. When an older managed run has no recorded application mapping, the overview shows application ownership as **Unavailable**. A historical dashboard grants no rerun eligibility. Reruns still require the recorded selectors and compatible selection in current configuration.
 
@@ -170,9 +207,11 @@ An expected nonzero exit from a completed managed run still leaves native Playwr
 
 Native Playwright outcomes are authoritative for QA Cortex flaky analytics. The same analytics apply to consumer-defined suites, environments, and applications. Comparison groups and saved dashboard navigation use recorded execution metadata.
 
-A logical test uses the normalized report-relative file path and full suite and test title hierarchy. The same test across projects contributes to one logical identity. Renaming or moving a test starts a different identity. Ambiguous duplicate identities are withheld. Application attribution uses the recorded selector or application snapshot. Older combined runs and gate stages without recorded ownership cannot provide named application totals. The last confirmed occurrence uses the recorded completion time of the run or stage.
+A logical test uses the normalized report-relative file path and full suite and test title hierarchy. The same test across projects contributes to one logical identity. Renaming or moving a test starts a different identity. Ambiguous duplicate identities are withheld. Independent application attribution uses the recorded selector or application snapshot. Gate stage analytics do not apply an application mapping, so the ranked tests can show unavailable ownership even with valid stage results. The last confirmed occurrence uses the recorded completion time of the run or stage.
 
 Suite, environment, and strategy filters select executions. Browser and named application filters also scope the test instances contributing to rates and rankings. Where scope cannot be verified, coverage indicates the missing data. The same four history ranges apply after filtering. Existing comparison groups and breaks remain in force. Gate stages count once each, including a test intentionally repeated in separate stages. Failed-test reruns have their own totals and stay outside full-suite trends.
+
+Flaky counts and rankings can use available matching test-level results from a single execution, including a filtered independent run outside the full-suite trends. Complete coverage has usable outcomes for the selected scope. Partial coverage means some outcomes are usable while other evidence or ownership is missing. Unavailable coverage means no usable outcomes were verified. A partial measurement can contribute to the aggregate cards, while a flaky-rate trend point requires complete coverage and execution-series eligibility. **No confirmed flaky tests** describes the available evidence. Check the coverage counts before interpreting zero as a result for the entire history.
 
 ## Verified execution and failure artifacts
 
