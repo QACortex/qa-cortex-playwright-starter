@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 const outcomes = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
 const attemptStatuses = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
 export const emptyCounts = () => ({ passed: 0, failed: 0, flaky: 0, skipped: 0 });
@@ -12,7 +14,7 @@ export function readTestInstances(report) {
         if (!spec?.id || typeof spec.id !== 'string' || typeof spec.file !== 'string' ||
           typeof spec.title !== 'string' || !Number.isInteger(spec.line) || !Number.isInteger(spec.column) ||
           !Array.isArray(spec.tests)) throw new Error('Invalid Playwright test identity.');
-        const caseId = JSON.stringify([spec.file, spec.line, spec.column, spec.title]);
+        const caseId = JSON.stringify([spec.file.replaceAll('\\', '/'), spec.line, spec.column, spec.title]);
         for (const test of spec.tests) {
           if (!test || typeof test.projectName !== 'string' || !test.projectName || !Array.isArray(test.results) ||
             !Object.hasOwn(outcomes, test.status) || !attemptStatuses.includes(test.expectedStatus) ||
@@ -30,6 +32,10 @@ export function readTestInstances(report) {
   if (!report || !Array.isArray(report.errors)) throw new Error('Invalid Playwright result.');
   visit(report.suites);
   return instances;
+}
+
+export function fingerprintTestPopulation(instances) {
+  return createHash('sha256').update(JSON.stringify([...instances.keys()].sort())).digest('hex');
 }
 
 export function evaluateStage(report, plan, exitCode, policy) {

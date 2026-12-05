@@ -5,6 +5,11 @@ const form = element('filters');
 const seriesSelect = element('series');
 const missing = 'Unavailable';
 const outcomes = ['passed', 'failed', 'flaky', 'skipped'];
+const gatePopulationNotes = {
+  legacy: 'Discovery fingerprint unavailable for this historical stage',
+  mismatch: 'Reported tests differ from discovery',
+  unavailable: 'Test population could not be verified',
+};
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const percentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
@@ -122,7 +127,10 @@ function table(records) {
       stages.append(html('summary', record.stages.length + ' stages'));
       const list = html('ol');
       for (const stage of record.stages) {
-        list.append(html('li', recordedLabel(stage.suite) + ' · ' + label(stage.status) + ' · ' + countText(stage.counts)));
+        const note = gatePopulationNotes[stage.populationVerification];
+        const details = [recordedLabel(stage.suite), label(stage.status), countText(stage.counts)];
+        if (note) details.push(note);
+        list.append(html('li', details.join(' · ')));
       }
       stages.append(list);
       cells.push(recordedLabel(record.strategy) + ' Gate', recordedLabel(selection.environment), label(record.outcome), countText(record.counts),

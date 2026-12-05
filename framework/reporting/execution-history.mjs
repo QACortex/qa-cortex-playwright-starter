@@ -4,6 +4,7 @@ import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
 import version from '../utilities/version-metadata.cjs';
+import { fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
 
 const { readArtifactJson, assertArtifactFile, readRun } = selection;
 const { paths } = project.defaults.reporting;
@@ -45,7 +46,8 @@ export function readGate(id) {
       new Set(gate.sequence).size !== gate.sequence.length || !Array.isArray(gate.stages) ||
       !same(gate.sequence, gate.stages.map(stage => stage?.suite)) ||
       gate.stages.some(stage => !['passed', 'blocked', 'interrupted', 'not-executed'].includes(stage.status) ||
-        (stage.selectionFingerprint !== undefined && !selection.isSelectionFingerprint(stage.selectionFingerprint))) ||
+        (stage.selectionFingerprint !== undefined && !selection.isSelectionFingerprint(stage.selectionFingerprint)) ||
+        (stage.plannedPopulationFingerprint !== undefined && !selection.isSelectionFingerprint(stage.plannedPopulationFingerprint))) ||
       (gate.blockingStage != null && !gate.sequence.includes(gate.blockingStage))) {
     throw new Error('Invalid historical gate summary.');
   }
@@ -202,7 +204,8 @@ function resultMetrics(report, testScope) {
     const matches = Array.isArray(report.config.projects) ? report.config.projects.filter(item => item?.name === browser) : [];
     const settings = matches.length === 1 ? matches[0] : null;
     return settings && integer(settings.retries) && integer(settings.repeatEach) && settings.repeatEach > 0
-      ? { browser, retries: settings.retries, repeatEach: settings.repeatEach } : null;
+      ? { browser, retries: settings.retries, repeatEach: settings.repeatEach,
+        timeout: integer(settings.timeout) ? settings.timeout : null } : null;
   });
   const runner = {
     workers: integer(workers) && workers > 0 ? workers : null,
@@ -223,7 +226,8 @@ function resultMetrics(report, testScope) {
   };
 }
 
-function readResults(path, { id, hosted, requireRunId, startedAt, completedAt, environment, application, testScope }) {
+function readResults(path, { id, hosted, requireRunId, startedAt, completedAt, environment, application, testScope,
+  plannedPopulationFingerprint }) {
   try {
     if (hosted && !/^[a-f0-9]{64}$/.test(hosted.digests?.json ?? '')) {
       assertArtifactFile(path);
@@ -239,9 +243,26 @@ function readResults(path, { id, hosted, requireRunId, startedAt, completedAt, e
         ((requireRunId || metadata?.independentRunId !== undefined) && metadata?.independentRunId !== id)) {
       throw new Error('Result does not match the execution.');
     }
-    return resultMetrics(report, testScope);
+    if (plannedPopulationFingerprint && fingerprintTestPopulation(readTestInstances(report)) !== plannedPopulationFingerprint) {
+      return { status: 'invalid', counts: null, populationVerification: 'mismatch' };
+    }
+    return { ...resultMetrics(report, testScope), ...(plannedPopulationFingerprint && { populationVerification: 'verified' }) };
   } catch (error) {
     return { status: error.code === 'ENOENT' ? 'unavailable' : 'invalid', counts: null };
+  }
+}
+
+function hasPostTestFailure(raw) {
+  if (raw.postTestFailure !== undefined) return true;
+  // Historical runs can have an isolated runtime diagnostic without the summary field.
+  const digest = raw.hosted?.digests?.runtimeDiagnostics;
+  if (raw.hosted && !selection.isSelectionFingerprint(digest)) return false;
+  try {
+    const diagnostic = readArtifactJson(project.runPath(raw.runId, paths.runtimeDiagnostics), { maxBytes: resultLimit, digest });
+    return diagnostic?.status === 'failed' && diagnostic.attempts && typeof diagnostic.attempts === 'object' &&
+      !Array.isArray(diagnostic.attempts);
+  } catch {
+    return false;
   }
 }
 
@@ -258,8 +279,12 @@ function independentMetrics(record, raw, scope) {
     report.runner.projects?.some(item => item.repeatEach !== raw.repeatEach);
   if (record.status !== 'completed' || !['passed', 'failed'].includes(record.outcome) ||
       mismatchedBrowsers || mismatchedRepeats) report.status = 'partial';
-  if (scope && ((record.outcome === 'passed' && report.counts.failed > 0) ||
-      (record.outcome === 'failed' && !report.counts.failed && !report.counts.flaky))) report.status = 'partial';
+  if (record.status === 'completed' && (
+    (record.outcome === 'passed' && report.counts.failed > 0) ||
+    (report.status === 'complete' && record.outcome === 'failed' && report.counts.passed > 0 &&
+      !report.counts.failed && !report.counts.flaky &&
+      !hasPostTestFailure(raw))
+  )) return { status: 'invalid', counts: null };
   report.coverageVerified = report.coverageVerified && record.selection.scope === 'suite' &&
     report.status === 'complete' && report.selectedProjects?.length > 0;
   return report;
@@ -274,6 +299,7 @@ function gateMetrics(record, raw, scope) {
     const report = startedAt && completedAt ? readResults(project.gatePath(record.id, stage.suite, paths.json), {
       startedAt, completedAt, environment: record.selection.environment, application: null,
       testScope: scope && { ...scope, applicationSnapshot: null },
+      plannedPopulationFingerprint: stage.plannedPopulationFingerprint,
     }) : { status: 'unavailable', counts: null };
     const recorded = executed && validCounts(stage.counts) && Number.isSafeInteger(total(stage.counts)) && total(stage.counts) > 0 &&
       integer(stage.executed) && stage.executed <= total(stage.counts) &&
@@ -287,12 +313,14 @@ function gateMetrics(record, raw, scope) {
     const complete = counts && planned > 0 && total(counts) === planned && stage.status !== 'interrupted' &&
       (report.status === 'complete' || (report.status === 'unavailable' && recorded));
     const metricsStatus = complete ? 'complete' : counts ? 'partial' : report.status;
+    const populationVerification = stage.plannedPopulationFingerprint
+      ? report.populationVerification ?? 'unavailable' : 'legacy';
     return {
       row: {
         suite: stage.suite, status: stage.status, startedAt, completedAt,
         durationMs: executed && integer(stage.durationMs) ? stage.durationMs : null, planned,
         executed: executed && integer(stage.executed) ? stage.executed : null,
-        metricsStatus, counts, passRate: passRate(counts), browserResults: report.breakdown ?? null,
+        metricsStatus, populationVerification, counts, passRate: passRate(counts), browserResults: report.breakdown ?? null,
         runner: report.runner ?? null,
       },
       population: complete ? report.population ?? null : null,
@@ -310,7 +338,8 @@ function gateMetrics(record, raw, scope) {
     status: complete ? 'complete' : counts ? 'partial' : record.stages.some(stage => stage.metricsStatus === 'invalid') ? 'invalid' : 'unavailable',
     counts, population: complete && stageMetrics.every(stage => stage.population)
       ? fingerprint(stageMetrics.map(stage => stage.population)) : null,
-    runner: record.stages.map(stage => stage.runner), coverageVerified: complete,
+    runner: record.stages.map(stage => stage.runner),
+    coverageVerified: complete && record.stages.every(stage => stage.populationVerification === 'verified'),
     ...(scope && { testStages: stageMetrics.map(stage => stage.testStage) }),
   };
 }

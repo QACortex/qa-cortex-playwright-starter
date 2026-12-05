@@ -54,10 +54,10 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
   return summary;
 }
 
-function recordRunOutcome(runId, outcome, browsers) {
+function recordRunOutcome(runId, outcome, browsers, postTestFailure) {
   const path = project.runPath(runId, 'summary.json');
   const summary = readJson(path);
-  writeJson(path, { ...summary, browsers, outcome });
+  writeJson(path, { ...summary, browsers, outcome, postTestFailure });
 }
 
 async function updateLatest(summary, completionTick) {
@@ -114,7 +114,10 @@ async function finishRun(runId, { code, signal, completedAt = new Date().toISOSt
     Object.assign(summary, { status: 'aborted', outcome: 'failed' });
   } else {
     summary.status = 'completed';
-    if (code !== 0 && summary.outcome === 'passed') summary.outcome = 'failed';
+    if (code !== 0 && summary.outcome === 'passed') {
+      summary.outcome = 'failed';
+      summary.postTestFailure = 'runner-exit';
+    }
   }
   summary.completedAt = completedAt;
   if (summary.hosted) {

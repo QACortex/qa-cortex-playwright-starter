@@ -47,7 +47,8 @@ function report(specs, { id, environment = 'sit', application, repeatEach = 1, s
 }
 
 async function fixture() {
-  const { root, load } = syntheticProject({ publication: undefined, qualityGates: undefined, applications: snapshot });
+  const { root, load } = syntheticProject({ publication: undefined, qualityGates: undefined, applications: snapshot },
+    { linkDependencies: false });
   for (const { testDir } of Object.values(snapshot)) mkdirSync(join(root, testDir), { recursive: true });
   const { collectFlakyAnalytics } = await load('reporting/flaky-analytics.mjs');
   const collect = options => collectFlakyAnalytics({ mode: 'local', ...options });

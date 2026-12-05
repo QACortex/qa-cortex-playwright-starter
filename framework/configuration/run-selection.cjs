@@ -102,6 +102,7 @@ function readRun(id, options) {
       !['independent', 'failed-test-rerun'].includes(run.executionType) ||
       (run.selectionScope !== undefined && !['suite', 'filtered', 'unknown'].includes(run.selectionScope)) ||
       (run.selectionFingerprint !== undefined && !isSelectionFingerprint(run.selectionFingerprint)) ||
+      (run.postTestFailure !== undefined && !['runtime-export', 'runner-exit'].includes(run.postTestFailure)) ||
       (run.repeatEach !== undefined && (!Number.isSafeInteger(run.repeatEach) || run.repeatEach < 1)) ||
       (run.sourceRunId !== undefined && (!isRunId(run.sourceRunId) || run.executionType !== 'failed-test-rerun'))) {
     throw new Error('Selected run has invalid or unsupported summary metadata.');

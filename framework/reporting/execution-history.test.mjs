@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
+import { fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
 
 const start = '2026-01-01T00:00:00.000Z';
 const stamp = offset => new Date(Date.parse(start) + offset * 1_000).toISOString();
@@ -18,14 +19,14 @@ function json(file, value) {
   writeFileSync(file, JSON.stringify(value));
 }
 
-function report({ id, environment = 'qa', application = null, startTime = stamp(1), workers = 2, retries = 1, forbidOnly = true,
+function report({ id, environment = 'qa', application = null, startTime = stamp(1), workers = 2, retries = 1, forbidOnly = true, timeout,
   repeatEach = 1, cases = [['A', 'expected', 'chromium'], ['B', 'unexpected', 'chromium']],
   selectedProjects = [...new Set(cases.map(item => item[2]))], errors = [] } = {}) {
   const stats = { expected: 0, unexpected: 0, flaky: 0, skipped: 0, startTime, duration: 2_000 };
   const specs = cases.map(([title, status, projectName, attempts]) => {
     stats[status]++;
     const final = { expected: ['passed'], unexpected: ['failed'], flaky: ['failed', 'passed'], skipped: [] };
-    return { title, file: 'synthetic.spec.ts', tests: [{
+    return { id: title, title, file: 'synthetic.spec.ts', line: 1, column: 1, tests: [{
       status, expectedStatus: status === 'skipped' ? 'skipped' : 'passed', projectName,
       results: (attempts ?? final[status]).map((status, retry) => ({ status, retry })),
     }] };
@@ -34,13 +35,14 @@ function report({ id, environment = 'qa', application = null, startTime = stamp(
     workers, forbidOnly, argv: [secret], rootDir: secret, metadata: { environment, ...(application && { application }),
       ...(id && { independentRunId: id }), actualWorkers: workers },
     filteredProjects: selectedProjects.map(name => ({ name })),
-    projects: ['chromium', 'firefox', 'webkit'].map(name => ({ name, retries, repeatEach })),
+    projects: ['chromium', 'firefox', 'webkit'].map(name => ({ name, retries, repeatEach, timeout })),
   } };
 }
 
-async function fixture() {
-  const { root, load } = syntheticProject({ publication: undefined });
+async function fixture(linkDependencies = false) {
+  const { root, load } = syntheticProject({ publication: undefined }, { linkDependencies });
   const { collectExecutionHistory } = await load('reporting/execution-history.mjs');
+  const { collectFlakyAnalytics } = await load('reporting/flaky-analytics.mjs');
   const collect = options => collectExecutionHistory({ mode: 'local', ...options });
   function run(n, overrides = {}, makeResult = true) {
     const id = idFor(n);
@@ -57,17 +59,23 @@ async function fixture() {
     if (makeResult) json(resultPath, report({ id, environment: summary.environment, application: summary.application }));
     return { id, directory, summary, summaryPath, resultPath };
   }
-  function gate(n, { strategy = 'release', blocked = false } = {}) {
+  function gate(n, { strategy = 'release', blocked = false, legacy = false } = {}) {
     const id = gateId(n);
     const directory = join(root, 'artifacts/quality-gates', id);
     const sequence = strategy === 'release' ? ['smoke', 'sanity', 'regression'] : ['smoke', 'sanity'];
     const stages = sequence.map((suite, index) => {
       const status = blocked && index > 0 ? (index === 1 ? 'blocked' : 'not-executed') : 'passed';
-      if (status === 'passed') json(join(directory, suite, 'reports/json/results.json'),
-        report({ cases: [[suite, 'expected', 'chromium']] }));
+      const discovered = report({ cases: [[suite, 'expected', 'chromium']] });
+      discovered.suites[0].specs[0].file = 'nested/synthetic.spec.ts';
+      const plannedPopulationFingerprint = fingerprintTestPopulation(readTestInstances(discovered));
+      if (status === 'passed') {
+        discovered.suites[0].specs[0].file = 'nested\\synthetic.spec.ts';
+        json(join(directory, suite, 'reports/json/results.json'), discovered);
+      }
       return { suite, status, startedAt: status === 'not-executed' ? null : start,
         endedAt: status === 'not-executed' ? null : stamp(3), durationMs: status === 'not-executed' ? null : 3000,
         planned: 1, executed: status === 'passed' ? 1 : 0, counts: counts(status === 'passed' ? 1 : 0),
+        ...(legacy ? {} : { plannedPopulationFingerprint }),
         artifacts: { json: secret } };
     });
     json(join(directory, 'summary.json'), { schemaVersion: 1, runId: id, environment: 'qa', strategy,
@@ -76,7 +84,7 @@ async function fixture() {
       frameworkVersion: '1.0.0', configurationSchemaVersion: 1 });
     return id;
   }
-  return { root, collect, run, gate };
+  return { root, collect, collectFlakyAnalytics, run, gate };
 }
 
 function hashTree(root) {
@@ -251,6 +259,81 @@ test('keeps Quick and Release gates separate and preserves completed stages in a
   assert.doesNotMatch(JSON.stringify(data), /fixture-private-history-value/);
 });
 
+test('gate comparison verifies discovered identities and preserves legacy and rejected stage counts', async () => {
+  const { root, collect, collectFlakyAnalytics, gate } = await fixture();
+  const verified = gate(1);
+  const substituted = gate(2);
+  const legacy = gate(3, { legacy: true });
+  const missing = gate(4);
+  const stagePath = id => join(root, 'artifacts/quality-gates', id, 'smoke/reports/json/results.json');
+  const observed = JSON.parse(readFileSync(stagePath(substituted), 'utf8'));
+  observed.suites[0].specs[0].title = 'Substituted test';
+  json(stagePath(substituted), observed);
+  rmSync(stagePath(missing));
+
+  const byId = new Map(collect().records.map(row => [row.id, row]));
+  assert.equal(byId.get(verified).comparison.coverageVerified, true);
+  assert.equal(byId.get(verified).comparison.eligibility, 'comparable');
+  for (const [id, verification] of [[substituted, 'mismatch'], [legacy, 'legacy'], [missing, 'unavailable']]) {
+    const row = byId.get(id);
+    assert.equal(row.stages[0].populationVerification, verification);
+    assert.equal(row.comparison.coverageVerified, false);
+    assert.equal(row.comparison.eligibility, 'unavailable');
+    assert.deepEqual(row.counts, counts(3));
+  }
+  assert.equal(byId.get(substituted).metricsStatus, 'partial');
+  const flaky = collectFlakyAnalytics({ mode: 'local' }).records.find(row => row.id === substituted);
+  assert.equal(flaky.stages[0].counts, null);
+  assert.deepEqual(flaky.counts, counts(2));
+});
+
+test('both analytics views reject contradictory evidence and accept recorded post-test failures', async () => {
+  const { collect, collectFlakyAnalytics, run } = await fixture();
+  const failedTests = run(1, { outcome: 'passed' });
+  const unexplained = run(2);
+  const runtimeExport = run(3, { postTestFailure: 'runtime-export' });
+  const runnerExit = run(4, { postTestFailure: 'runner-exit' });
+  const historical = run(5);
+  const zero = run(6);
+  for (const entry of [unexplained, runtimeExport, runnerExit, historical]) {
+    json(entry.resultPath, report({ id: entry.id, cases: [['A', 'expected', 'chromium']] }));
+  }
+  json(join(historical.directory, 'reports/runtime-diagnostics.json'), { status: 'failed', attempts: {} });
+  json(zero.resultPath, report({ id: zero.id, cases: [['A', 'unexpected', 'chromium']] }));
+  const trends = new Map(collect().records.map(row => [row.id, row]));
+  const flaky = new Map(collectFlakyAnalytics({ mode: 'local' }).records.map(row => [row.id, row]));
+  for (const entry of [failedTests, unexplained]) {
+    assert.equal(trends.get(entry.id).metricsStatus, 'invalid');
+    assert.equal(trends.get(entry.id).passRate, null);
+    assert.equal(flaky.get(entry.id).counts, null);
+    assert.equal(flaky.get(entry.id).coverage, 'unavailable');
+  }
+  for (const entry of [runtimeExport, runnerExit, historical]) {
+    assert.equal(trends.get(entry.id).outcome, 'failed');
+    assert.equal(trends.get(entry.id).passRate, 1);
+    assert.equal(trends.get(entry.id).comparison.eligibility, 'comparable');
+    assert.equal(flaky.get(entry.id).flakyRate, 0);
+    assert.equal(flaky.get(entry.id).comparison.eligibility, 'comparable');
+  }
+  assert.equal(trends.get(zero.id).passRate, 0);
+});
+
+test('recorded per-project timeout changes split comparison series, including unknown to known', async () => {
+  const { collect, run } = await fixture();
+  for (const [number, timeout] of [undefined, undefined, 30000, 30000, 45000].entries()) {
+    const entry = run(number + 1);
+    json(entry.resultPath, report({ id: entry.id, timeout }));
+  }
+  const result = collect();
+  const [group] = result.groups;
+  assert.deepEqual(group.series.map(series => [series.breakBefore, series.runIds]), [
+    [null, [idFor(1), idFor(2)]],
+    ['execution-settings-changed', [idFor(3), idFor(4)]],
+    ['execution-settings-changed', [idFor(5)]],
+  ]);
+  assert.equal(result.records.at(-1).runner.projects[0].timeout, null);
+});
+
 test('Internal uses only authorized IDs, deduplicates them and rejects Public and cross-attempt hosted contexts', async t => {
   const { collect, run, gate } = await fixture();
   const allowed = run(1);
@@ -297,7 +380,7 @@ test('Internal uses only authorized IDs, deduplicates them and rejects Public an
 });
 
 test('suite launcher records only conservative selection scope and discovery writes no history', async () => {
-  const { root, collect } = await fixture();
+  const { root, collect } = await fixture(true);
   copyFileSync(new URL('../../playwright.config.ts', import.meta.url), join(root, 'playwright.config.ts'));
   mkdirSync(join(root, 'automation/tests'));
   writeFileSync(join(root, 'automation/tests/example.spec.ts'),

@@ -52,7 +52,7 @@ export const syntheticSettings = {
   },
 };
 
-export function syntheticProject(overrides = {}) {
+export function syntheticProject(overrides = {}, { linkDependencies = true } = {}) {
   const checkout = fileURLToPath(new URL('../../', import.meta.url));
   const root = mkdtempSync(join(tmpdir(), 'framework-validation-'));
   after(() => rmSync(root, { recursive: true, force: true }));
@@ -63,7 +63,7 @@ export function syntheticProject(overrides = {}) {
   mkdirSync(join(root, 'config'));
   mkdirSync(join(root, 'automation'));
   // Resolve the installed reporter dependencies without copying application files.
-  symlinkSync(resolve(checkout, 'node_modules'), join(root, 'node_modules'), 'junction');
+  if (linkDependencies) symlinkSync(resolve(checkout, 'node_modules'), join(root, 'node_modules'), 'junction');
   writeFileSync(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({
     ...syntheticSettings,
     ...overrides,

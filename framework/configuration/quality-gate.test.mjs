@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { evaluateStage, readTestInstances } from './gate-results.mjs';
+import { evaluateStage, fingerprintTestPopulation, readTestInstances } from './gate-results.mjs';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
 import { loadFrameworkVersion } from '../utilities/version.mjs';
 
@@ -104,9 +104,11 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
   assert.deepEqual(summary.stages.map(stage => stage.status), ['passed', 'passed', 'passed']);
   for (const stage of summary.stages) {
     for (const kind of ['playwright', 'json', 'junit', 'allureResults']) assert.ok(existsSync(join(run.root, stage.artifacts[kind])), kind);
-    const { config: { metadata } } = JSON.parse(readFileSync(join(run.root, stage.artifacts.json), 'utf8'));
+    const report = JSON.parse(readFileSync(join(run.root, stage.artifacts.json), 'utf8'));
+    const { config: { metadata } } = report;
     assert.equal(metadata.frameworkVersion, version.version);
     assert.equal(metadata.configurationSchemaVersion, version.configurationSchemaVersion);
+    assert.equal(stage.plannedPopulationFingerprint, fingerprintTestPopulation(readTestInstances(report)));
   }
   assert.ok(existsSync(join(run.root, summary.stages[0].artifacts.runtime)));
   assert.ok(existsSync(join(run.root, summary.stages[2].artifacts.runtime)));
@@ -116,7 +118,7 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
 });
 
 test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
-  const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs' });
+  const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs' }, { linkDependencies: false });
   const credentialModule = join(fixture.root, 'automation', 'preflight.cjs');
   writeFileSync(credentialModule, `
 exports.validate = (suite, env) => {
@@ -157,7 +159,12 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
 `);
   const quick = execute(fixture.root, 'quick');
   assert.equal(quick.code, 0, quick.output);
-  assert.equal(readRun(quick).summary.planned, 2);
+  const quickSummary = readRun(quick).summary;
+  assert.equal(quickSummary.planned, 2);
+  for (const stage of quickSummary.stages) {
+    const report = JSON.parse(readFileSync(join(quick.root, stage.artifacts.json), 'utf8'));
+    assert.equal(stage.plannedPopulationFingerprint, fingerprintTestPopulation(readTestInstances(report)));
+  }
   for (const [index, suite] of ['smoke', 'sanity', 'regression'].entries()) {
     const run = execute(fixture.root, 'release', { PROBE_FAIL: suite });
     assert.equal(run.code, 1, run.output);
