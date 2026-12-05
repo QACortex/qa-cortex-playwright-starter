@@ -188,6 +188,10 @@ function table(records) {
     headings.append(column);
   }
   element('head').replaceChildren(headings);
+  if (!records.length) {
+    rows(element('rows'), [], headers.length, 'No matching executions.');
+    return;
+  }
   element('rows').replaceChildren();
   for (const record of records) {
     const row = html('tr');
@@ -522,6 +526,7 @@ function rows(target, values, columns, empty, emptyClass) {
     cell.colSpan = columns;
     if (emptyClass) cell.className = emptyClass;
     const row = html('tr');
+    row.className = 'history-empty-row';
     row.append(cell);
     target.append(row);
     return;
@@ -615,6 +620,7 @@ function renderFlaky(data) {
   const metrics = data.metrics[kind === 'gate' ? 'qualityGate' : 'independent'];
   const { complete, partial, unavailable, unknownApplicationInstances } = metrics.coverage;
   const confirmedZero = (complete || partial) && metrics.eligibleInstances > 0 && metrics.flakyOccurrences === 0;
+  const noMatches = data.totals[kind]?.matchingExecutions === 0;
   const missingEvidence = !complete && !partial
     ? unavailable ? 'Native results are unavailable or have been cleaned.' : 'No matching executions for these metrics.'
     : undefined;
@@ -636,7 +642,7 @@ function renderFlaky(data) {
   ].filter(Boolean).join(' ');
   rows(element('flaky-browsers'), metrics.browserBreakdown.map(item => [
     browserSet([item.browser]), number(item.counts.flaky), number(item.eligibleInstances), flakyPercent(item.flakyRate),
-  ]), 4, 'Browser metrics are unavailable for this selection.');
+  ]), 4, noMatches ? 'No matching executions.' : 'Browser metrics are unavailable for this selection.');
   rows(element('flaky-ranking'), metrics.ranking.map(item => {
     const test = html('div', item.titlePath.join(' › '));
     test.append(html('small', item.file));
@@ -651,7 +657,8 @@ function renderFlaky(data) {
       item.browsers.map(({ browser, occurrences }) => browserName(browser) + ' (' + number(occurrences) + ')').join(' · '),
       number(item.occurrences), date(item.lastFlakyAt), executions];
   }), 6, confirmedZero ? 'No confirmed flaky tests.' :
-    metrics.eligibleInstances === 0 ? 'No eligible test instances.' : 'Flaky test rankings are unavailable.',
+    metrics.eligibleInstances === 0 ? 'No eligible test instances.' :
+      noMatches ? 'No matching executions.' : 'Flaky test rankings are unavailable.',
   confirmedZero ? 'flaky-empty-confirmed' : undefined);
   rows(element('flaky-executions'), data.records.map(row => {
     const coverage = html('span', label(row.coverage));

@@ -81,6 +81,8 @@ test('views retain shared selections and stale analytics cannot replace the acti
   assert.equal(pending[0].query.get('view'), 'trends');
   await respond(options);
   await respond(trends);
+  assert.equal(field('rows').children[0].className, 'history-empty-row');
+  assert.equal(field('rows').children[0].children[0].textContent, 'No matching executions.');
   for (const [name, value] of [['suite', 'settlement'], ['environment', 'preview'], ['application', 'ledger'],
     ['browsers', 'chromium'], ['limit', '30']]) field(name).value = value;
   field('flaky-view').handlers.get('click')();
@@ -100,6 +102,7 @@ test('views retain shared selections and stale analytics cannot replace the acti
   const empty = field('flaky-ranking').children[0].children[0];
   assert.equal(empty.textContent, 'No confirmed flaky tests.');
   assert.equal(empty.className, 'flaky-empty-confirmed');
+  assert.equal(field('flaky-ranking').children[0].className, 'history-empty-row');
   field('trends-view').handlers.get('click')();
   await respond({ options: { ...options.options, applications: [null] } });
   assert.equal(pending[0].query.get('application'), 'ledger');
@@ -122,6 +125,7 @@ test('history renders hostile titles as text and distinguishes partial and unava
   }]));
   assert.match(field('flaky-coverage').textContent, /Partial historical coverage/);
   const [testCell, applicationCell] = field('flaky-ranking').children[0].children;
+  assert.equal(field('flaky-ranking').children[0].className, undefined);
   assert.equal(testCell.children[0].textContent, hostile);
   assert.equal(applicationCell.children[0], 'Unavailable');
   field('filters').handlers.get('change')();
@@ -137,6 +141,12 @@ test('history renders hostile titles as text and distinguishes partial and unava
   await respond(insufficient);
   assert.equal(field('flaky-ranking').children[0].children[0].textContent, 'No eligible test instances.');
   assert.equal(field('flaky-ranking').children[0].children[0].className, undefined);
+  field('filters').handlers.get('change')();
+  await respond({ ...flaky(null, { ...criteria, complete: 0 }), totals: totals(0) });
+  for (const id of ['flaky-ranking', 'flaky-browsers', 'flaky-executions']) {
+    assert.equal(field(id).children[0].className, 'history-empty-row');
+    assert.equal(field(id).children[0].children[0].textContent, 'No matching executions.');
+  }
   field('filters').handlers.get('change')();
   await respond(null, false);
   assert.match(field('message').textContent, /Flaky analytics unavailable/);

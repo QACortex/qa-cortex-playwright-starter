@@ -102,7 +102,7 @@
 .history-legend [data-outcome="break"]::before { content: '┊'; }
 .history-table { padding: 0 .75rem; margin-bottom: 2rem; }
 .history-table td { padding-inline: .5rem; }
-.history-table table:has(.flaky-empty-confirmed) thead { display: none; }
+.history-table table:has(> tbody > .history-empty-row) > thead { display: none; }
 .history-table td.flaky-empty-confirmed {
   height: 6.5rem;
   padding: 1rem;
