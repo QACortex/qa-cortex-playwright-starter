@@ -35,6 +35,21 @@
       </div>
       <p id="history-message" class="hint" role="status">History requires the Local or explicitly selected Internal loopback preview.</p>
     </section>
+    <section class="panel history-onboarding" id="history-onboarding" aria-labelledby="history-onboarding-title" hidden>
+      <h2 id="history-onboarding-title">Run your first automation suite</h2>
+      <p>From your project folder, run setup and configure the target and any credentials required by your suite.</p>
+      <pre><code id="history-setup-command">npm run setup</code></pre>
+      <button type="button" id="history-copy-setup">Copy setup command</button>
+      <p>Run the configured default suite. The `--forbid-only` flag helps verify coverage for comparisons.</p>
+      <pre><code id="history-suite-command">npm test -- --forbid-only</code></pre>
+      <button type="button" id="history-copy-suite">Copy suite command</button>
+      <p>Open Playwright HTML for the latest completed run. To open Allure instead, run <code>npm run report:allure</code> with Java installed.</p>
+      <pre><code id="history-report-command">npm run report:html</code></pre>
+      <button type="button" id="history-copy-report">Copy Playwright report command</button>
+      <p>To open the saved dashboard, run <code>node framework/dashboard/build-dashboard.mjs</code>. Stop this preview and restart it with <code>node framework/dashboard/preview-dashboard.mjs</code>.</p>
+      <p>A completed run with matching native results can supply flaky-test analytics. A trend line needs two eligible runs in the same comparison series. This page checks for saved history while it stays open.</p>
+      <p class="hint" id="history-copy-feedback" role="status"></p>
+    </section>
     <div id="history-content" hidden>
       <form class="panel history-filters" id="history-filters" aria-label="Filter history">
         <div id="history-suite-field"><label for="history-suite">Suite</label><select id="history-suite" name="suite"><option value="">Any suite</option></select></div>

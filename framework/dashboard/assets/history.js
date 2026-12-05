@@ -682,14 +682,16 @@ function renderFlaky(data) {
   showMatching(data);
 }
 
-async function refresh(reset, preserve = false) {
+let onboardingRefresh;
+async function refresh(reset, preserve = false, quiet = false) {
+  if (onboardingRefresh !== undefined) clearTimeout(onboardingRefresh);
   request?.abort();
   const controller = new AbortController();
   request = controller;
   if (reset && !preserve) element('content').hidden = true;
   element('trends-panel').hidden = true;
   element('flaky-panel').hidden = true;
-  element('message').textContent = 'Loading execution history…';
+  if (!quiet) element('message').textContent = 'Loading execution history…';
   try {
     if (reset) {
       const options = await fetchHistory(new URLSearchParams({ kind, view, options: '1' }), controller.signal);
@@ -700,14 +702,33 @@ async function refresh(reset, preserve = false) {
     for (const [key, value] of new FormData(form)) if (value) params.set(key, value);
     const data = await fetchHistory(params, controller.signal);
     if (controller.signal.aborted) return;
+    element('onboarding').hidden = data.firstExecution !== true;
+    if (data.firstExecution === true) {
+      element('content').hidden = true;
+      element('message').textContent = 'No managed executions are saved yet.';
+      onboardingRefresh = setTimeout(() => void refresh(true, true, true), 5000);
+      return;
+    }
     (view === 'flaky' ? renderFlaky : render)(data);
     element(view + '-panel').hidden = false;
     element('content').hidden = false;
   } catch {
     if (controller.signal.aborted) return;
+    element('onboarding').hidden = true;
     element('message').textContent = (view === 'flaky' ? 'Flaky analytics unavailable.' : 'History unavailable.') +
       ' Use the Local preview or start Internal preview with an explicitly selected execution.';
   }
+}
+
+for (const step of ['setup', 'suite', 'report']) {
+  element('copy-' + step).addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(element(step + '-command').textContent);
+      element('copy-feedback').textContent = 'Command copied.';
+    } catch {
+      element('copy-feedback').textContent = 'Clipboard unavailable. Select and copy the command above.';
+    }
+  });
 }
 
 form.addEventListener('submit', event => event.preventDefault());

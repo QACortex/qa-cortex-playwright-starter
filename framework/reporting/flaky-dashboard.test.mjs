@@ -41,6 +41,7 @@ function dashboard(writeText = async () => {}) {
   field('limit').value = '10';
   element('history-filters').elements = { namedItem: field };
   const pending = [];
+  const scheduled = [];
   runInNewContext(script, {
     AbortController, Intl, Option, URL, URLSearchParams,
     location: { href: 'http://127.0.0.1/synthetic-project/history.html', origin: 'http://127.0.0.1' },
@@ -48,6 +49,8 @@ function dashboard(writeText = async () => {}) {
       createElement: () => new Element(), createElementNS: () => new Element() },
     localStorage: { getItem: () => null },
     navigator: { clipboard: { writeText } },
+    setTimeout(callback) { scheduled.push(callback); return callback; },
+    clearTimeout() {},
     FormData: class { *[Symbol.iterator]() {
       for (const name of names) if (!field(name).disabled) yield [name, field(name).value];
     } },
@@ -55,7 +58,7 @@ function dashboard(writeText = async () => {}) {
       query: new URLSearchParams(url.split('?')[1]), signal, resolve,
     })),
   });
-  return { field, pending, async respond(payload, ok = true) {
+  return { field, pending, scheduled, async respond(payload, ok = true) {
     pending.shift().resolve({ ok, json: async () => ({ schemaVersion: 1, ...payload }) });
     await tick();
   } };
@@ -66,6 +69,31 @@ const options = { options: { suites: ['settlement'], strategies: [], environment
 const totals = matchingExecutions => ({ independent: { matchingExecutions, returnedExecutions: matchingExecutions } });
 const trends = { records: [], groups: [], totals: totals(0) };
 const criteria = { complete: 1, partial: 0, unavailable: 0, unknownApplicationInstances: 0 };
+
+test('first-run guidance appears only when confirmed and clears when saved history arrives', async () => {
+  const copied = [];
+  const { field, respond, scheduled } = dashboard(async command => copied.push(command));
+  await respond(options);
+  await respond({ ...trends, firstExecution: true });
+  assert.equal(field('onboarding').hidden, false);
+  assert.equal(field('content').hidden, true);
+  field('report-command').textContent = 'npm run report:html';
+  await field('copy-report').handlers.get('click')();
+  assert.deepEqual(copied, ['npm run report:html']);
+  scheduled.shift()();
+  await respond(options);
+  await respond({ ...trends, totals: totals(1), firstExecution: false });
+  assert.equal(field('onboarding').hidden, true);
+  assert.match(field('pass-rate').children[0].textContent, /No eligible executions/);
+  field('filters').handlers.get('change')();
+  await respond({ ...trends, firstExecution: false });
+  assert.equal(field('onboarding').hidden, true);
+  assert.match(field('outcomes').children[0].textContent, /No executions match/);
+  field('filters').handlers.get('change')();
+  await respond(null, false);
+  assert.equal(field('onboarding').hidden, true);
+  assert.match(field('message').textContent, /History unavailable/);
+});
 
 function flaky(occurrences, coverage = criteria, ranking = []) {
   return { records: [], trend: [], totals: totals(1), metrics: {

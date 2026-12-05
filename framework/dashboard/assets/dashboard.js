@@ -94,7 +94,8 @@ function render(summary) {
 
   const notes = {
     partial: 'Partial results. Counts reflect only reported tests.',
-    unavailable: 'Execution results are unavailable.',
+    unavailable: summary.mode === 'public' ? 'No published execution results are available. Reports appear after an eligible workflow publishes them.'
+      : 'Execution results are unavailable.',
     complete: 'Counts represent logical tests across the selected browser projects.',
   };
   text('data-note', Object.hasOwn(notes, summary.dataStatus) ? notes[summary.dataStatus] : notes.unavailable);

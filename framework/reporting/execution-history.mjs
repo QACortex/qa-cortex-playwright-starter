@@ -55,7 +55,7 @@ export function readGate(id) {
   return gate;
 }
 
-function candidates(mode, authorizedExecutions) {
+function candidates(mode, authorizedExecutions, strict = false) {
   if (mode === 'internal') {
     if (!Array.isArray(authorizedExecutions) ||
         authorizedExecutions.some(entry => !validId(entry?.kind, entry?.id))) {
@@ -75,10 +75,15 @@ function candidates(mode, authorizedExecutions) {
       return (readdirSync(root, { withFileTypes: true, throwIfNoEntry: false }) ?? [])
         .filter(entry => entry.isDirectory() && validId(kind, entry.name))
         .map(entry => ({ kind, id: entry.name }));
-    } catch {
+    } catch (error) {
+      if (strict && error.code !== 'ENOENT') throw error;
       return [];
     }
   });
+}
+
+export function hasRecordedExecutions() {
+  return candidates('local', undefined, true).length > 0;
 }
 
 function dashboardAvailable(kind, id, mode) {

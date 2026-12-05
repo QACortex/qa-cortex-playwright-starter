@@ -40,6 +40,14 @@
   background: var(--surface-strong); color: var(--text); border-color: var(--accent);
 }
 .history-heading h1 { font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -.04em; }
+.history-onboarding { display: grid; gap: .65rem; padding: 1rem; margin-block: .75rem; }
+.history-onboarding pre { min-width: 0; margin: 0; padding: .5rem .65rem; overflow-x: auto; background: var(--surface-strong); }
+.history-onboarding code { overflow-wrap: anywhere; }
+.history-onboarding button {
+  justify-self: start; padding: .3rem .55rem; border: 1px solid var(--line);
+  border-radius: .35rem; color: var(--text); background: var(--surface-strong); font: inherit; cursor: pointer;
+}
+.history-onboarding #history-copy-feedback:empty { display: none; }
 .history-filters { display: flex; flex-wrap: wrap; gap: .85rem; padding: 1rem; margin-top: 1rem; }
 .history-filters > div, .history-series > div { display: grid; gap: .24rem; }
 .history-filters label, .history-series label { color: var(--muted); font-size: .86rem; }

@@ -231,7 +231,7 @@ function dashboardHtml(template) {
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
-function dashboardFiles(showHistory) {
+export function dashboardFiles(showHistory) {
   const names = showHistory ? [...staticFiles, ...historyFiles] : staticFiles;
   const files = new Map(names.map(name => [name, readFileSync(resolve(source, name))]));
   let overview = dashboardHtml(files.get('index.html').toString('utf8'));
