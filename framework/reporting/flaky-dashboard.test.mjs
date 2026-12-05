@@ -127,7 +127,8 @@ test('history renders hostile titles as text and distinguishes partial and unava
   field('filters').handlers.get('change')();
   await respond(flaky(null, { ...criteria, complete: 0, unavailable: 1 }));
   assert.match(field('flaky-coverage').textContent, /unavailable or have been cleaned/);
-  assert.equal(field('flaky-stats').children[3].children[1].textContent, 'Unavailable');
+  assert.equal(field('flaky-stats').hidden, true);
+  assert.match(field('flaky-stats-reasons').children[0].children[0].textContent, /Overall flaky rate/);
   assert.equal(field('flaky-ranking').children[0].children[0].textContent, 'Flaky test rankings are unavailable.');
   field('filters').handlers.get('change')();
   const insufficient = flaky(0);
@@ -140,6 +141,61 @@ test('history renders hostile titles as text and distinguishes partial and unava
   await respond(null, false);
   assert.match(field('message').textContent, /Flaky analytics unavailable/);
   assert.equal(field('flaky-panel').hidden, true);
+});
+
+test('metric cards consolidate only unavailable values with genuinely shared reasons', async () => {
+  const { field, respond } = dashboard();
+  const content = id => field(id).children.map(item => item.children.map(child => child.textContent));
+  await respond(options);
+  await respond(trends);
+  assert.deepEqual(content('stats'), [['Matching executions', '0']]);
+  assert.deepEqual(content('stats-reasons'), [[
+    'Latest pass rate, Average pass rate, Comparable executions in series, Passed, Failed, Flaky, Skipped',
+    'No executions match the selected filters.',
+  ]]);
+
+  const row = {
+    id: 'run', kind: 'independent', executionType: 'independent', completedAt: '2026-01-01T00:00:00.000Z',
+    selection: { suite: 'settlement', environment: 'preview', application: null, browsers: ['chromium'], scope: 'suite' },
+    status: 'completed', outcome: 'failed', counts: { passed: 0, failed: 1, flaky: 0, skipped: 0 }, passRate: 0, durationMs: 1000,
+    comparison: { eligibility: 'comparable', groupId: '1', seriesId: '1/1', coverageVerified: true },
+  };
+  const series = { id: '1/1', runIds: [row.id], counts: row.counts, contributingExecutions: 1, averagePassRate: 0, latestPassRate: 0 };
+  const selection = { records: [row], totals: totals(1), groups: [{ id: '1', latestPassRate: 0, series: [series] }] };
+  field('filters').handlers.get('change')();
+  await respond(selection);
+  assert.equal(field('stats-unavailable').hidden, true);
+  assert.equal(content('stats').length, 8);
+  assert.deepEqual(content('stats').slice(1, 3), [['Latest pass rate', '0%'], ['Average pass rate', '0%']]);
+
+  field('filters').handlers.get('change')();
+  const newest = { ...row, id: 'missing', counts: null, metricsStatus: 'unavailable', passRate: null,
+    comparison: { eligibility: 'unavailable', groupId: '1', seriesId: null } };
+  await respond({ ...selection, records: [newest, row], totals: totals(2), groups: [{ ...selection.groups[0], latestPassRate: null }] });
+  assert.equal(content('stats').length, 7);
+  assert.deepEqual(content('stats-reasons'), [['Latest pass rate', 'The newest matching execution has unavailable metrics.']]);
+
+  field('flaky-view').handlers.get('click')();
+  await respond(options);
+  await respond(flaky(0));
+  assert.equal(field('flaky-stats-unavailable').hidden, true);
+  assert.deepEqual(content('flaky-stats'), [
+    ['Unique flaky tests', '0'], ['Flaky occurrences', '0'], ['Eligible test instances', '1'], ['Overall flaky rate', '0%'],
+  ]);
+  field('filters').handlers.get('change')();
+  const insufficient = flaky(0);
+  Object.assign(insufficient.metrics.independent, { eligibleInstances: 0, flakyRate: null });
+  await respond(insufficient);
+  assert.deepEqual(content('flaky-stats-reasons'), [['Overall flaky rate', 'No eligible test instances.']]);
+  assert.deepEqual(content('flaky-stats').map(([, value]) => value), ['0', '0', '0']);
+
+  field('filters').handlers.get('change')();
+  await respond(flaky(null, { ...criteria, complete: 0, unavailable: 1 }));
+  assert.equal(field('flaky-stats').hidden, true);
+  assert.deepEqual(content('flaky-stats-reasons'), [[
+    'Unique flaky tests, Flaky occurrences, Eligible test instances, Overall flaky rate',
+    'Native results are unavailable or have been cleaned.',
+  ]]);
 });
 
 test('charts render confirmed zero, missing evidence, and disconnected series separately', async () => {

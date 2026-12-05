@@ -49,6 +49,16 @@
 }
 .history-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin-top: .7rem; }
 .history-stats dd { font-size: clamp(1.05rem, 2.5vw, 1.55rem); letter-spacing: -.025em; }
+.history-metric-notice {
+  margin-top: .65rem;
+  padding: .65rem .8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+.history-metric-notice dl { display: grid; gap: .45rem; margin-top: .35rem; }
+.history-metric-notice dt { font-size: .86rem; font-weight: 650; }
+.history-metric-notice dd { color: var(--muted); font-size: .86rem; }
 .history-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .history-chart { min-width: 0; margin: 0; padding: clamp(.65rem, 2vw, 1rem); }
 .history-chart:first-child { grid-column: 1 / -1; }

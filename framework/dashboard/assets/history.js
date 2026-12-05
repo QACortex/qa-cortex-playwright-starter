@@ -419,25 +419,51 @@ function card(name, value) {
   return item;
 }
 
+function renderMetricCards(target, metrics) {
+  const cards = [];
+  const unavailable = new Map();
+  for (const [name, value, format = number, reason] of metrics) {
+    if (Number.isFinite(value)) {
+      cards.push(card(name, format(value)));
+      continue;
+    }
+    const key = reason ?? Symbol(name);
+    if (!unavailable.has(key)) unavailable.set(key, { names: [], reason: reason ?? 'No value was recorded for this metric.' });
+    unavailable.get(key).names.push(name);
+  }
+  element(target).replaceChildren(...cards);
+  element(target).hidden = cards.length === 0;
+  const reasons = [...unavailable.values()].map(({ names, reason }) => {
+    const item = html('div');
+    item.append(html('dt', names.join(', ')), html('dd', reason));
+    return item;
+  });
+  element(target + '-reasons').replaceChildren(...reasons);
+  element(target + '-unavailable').hidden = reasons.length === 0;
+}
+
 function renderComparison() {
   const { records, groups, totals } = current;
   const group = groups.find(candidate => candidate.series.some(series => series.id === seriesSelect.value));
   const series = group?.series.find(item => item.id === seriesSelect.value);
   const newestSeries = group?.series.at(-1) === series;
   const latest = newestSeries ? group?.latestPassRate : series?.latestPassRate;
-  const stats = [
-    card('Matching executions', number(totals[kind].matchingExecutions)),
-    card('Latest pass rate', percent(latest)),
-    card('Average pass rate', percent(series?.averagePassRate)),
-    card('Comparable executions in series', number(series?.contributingExecutions)),
-    ...outcomes.map(key => card(label(key), number(series?.counts?.[key]))),
-  ];
-  element('stats').replaceChildren(...stats);
+  const matching = totals[kind].matchingExecutions;
+  const missingSeries = series ? undefined : matching === 0 ? 'No executions match the selected filters.'
+    : 'No comparable series is available in the selected range. See the execution table for exclusion reasons.';
+  const latestReason = series && newestSeries && latest === null
+    ? 'The newest matching execution has unavailable metrics.' : missingSeries;
+  renderMetricCards('stats', [
+    ['Matching executions', matching],
+    ['Latest pass rate', latest, percent, latestReason],
+    ['Average pass rate', series?.averagePassRate, percent, missingSeries],
+    ['Comparable executions in series', series?.contributingExecutions, number, missingSeries],
+    ...outcomes.map(key => [label(key), series?.counts?.[key], number, missingSeries]),
+  ]);
   const notes = series ? [
     'Cards summarize the selected series. Charts connect eligible points within each series. See the execution table for exclusion reasons.',
     ...(series.breakBefore ? [label(series.breakBefore) + '.'] : []),
-    ...(newestSeries && latest === null ? ['The newest matching execution has unavailable metrics.'] : []),
-  ] : ['No comparable series is available. See the execution table for exclusion reasons.'];
+  ] : [];
   element('series-note').textContent = notes.join(' ');
   const chronological = records.filter(record => group && record.comparison.groupId === group.id).reverse();
   trend(element('pass-rate'), chronological, group, {
@@ -585,16 +611,19 @@ function renderFlaky(data) {
   const metrics = data.metrics[kind === 'gate' ? 'qualityGate' : 'independent'];
   const { complete, partial, unavailable, unknownApplicationInstances } = metrics.coverage;
   const confirmedZero = (complete || partial) && metrics.eligibleInstances > 0 && metrics.flakyOccurrences === 0;
-  element('flaky-stats').replaceChildren(
-    card('Unique flaky tests', number(metrics.uniqueFlakyTests)),
-    card('Flaky occurrences', number(metrics.flakyOccurrences)),
-    card('Eligible test instances', number(metrics.eligibleInstances)),
-    card('Overall flaky rate', flakyPercent(metrics.flakyRate)),
-  );
-  const evidence = !complete && !partial
+  const missingEvidence = !complete && !partial
     ? unavailable ? 'Native results are unavailable or have been cleaned.' : 'No matching executions for these metrics.'
-    : !metrics.eligibleInstances ? 'No eligible test instances.'
-      : confirmedZero ? 'No confirmed flaky tests in the available results.' : '';
+    : undefined;
+  const noEligible = 'No eligible test instances.';
+  const rateReason = missingEvidence ?? (metrics.eligibleInstances === 0 ? noEligible : undefined);
+  renderMetricCards('flaky-stats', [
+    ['Unique flaky tests', metrics.uniqueFlakyTests, number, missingEvidence],
+    ['Flaky occurrences', metrics.flakyOccurrences, number, missingEvidence],
+    ['Eligible test instances', metrics.eligibleInstances, number, missingEvidence],
+    ['Overall flaky rate', metrics.flakyRate, flakyPercent, rateReason],
+  ]);
+  const evidence = missingEvidence ?? (!metrics.eligibleInstances ? noEligible :
+    confirmedZero ? 'No confirmed flaky tests in the available results.' : '');
   element('flaky-coverage').textContent = [
     evidence,
     partial || (unavailable && complete) ? 'Partial historical coverage.' : '',

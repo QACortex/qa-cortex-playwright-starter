@@ -55,6 +55,10 @@
         </div>
         <p class="hint" id="history-series-note"></p>
         <dl class="stat-grid history-stats" id="history-stats"></dl>
+        <section class="history-metric-notice" id="history-stats-unavailable" aria-labelledby="history-unavailable-title" hidden>
+          <h3 id="history-unavailable-title">Unavailable metrics</h3>
+          <dl id="history-stats-reasons"></dl>
+        </section>
       </section>
       <section class="section history-chart-grid" aria-label="Historical charts">
         <figure class="panel history-chart"><h2>Execution results</h2><div id="history-outcomes"></div>
@@ -76,6 +80,10 @@
           <p class="hint" id="history-flaky-coverage"></p>
           <p class="hint">Flaky rate is flaky instances divided by passed, failed, and flaky instances. Retries do not increase the denominator.</p>
           <dl class="stat-grid history-stats" id="history-flaky-stats"></dl>
+          <section class="history-metric-notice" id="history-flaky-stats-unavailable" aria-labelledby="history-flaky-unavailable-title" hidden>
+            <h3 id="history-flaky-unavailable-title">Unavailable metrics</h3>
+            <dl id="history-flaky-stats-reasons"></dl>
+          </section>
         </section>
         <section class="section" aria-labelledby="history-flaky-trends">
           <div class="heading-row history-series">
