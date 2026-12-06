@@ -29,6 +29,18 @@ function clean(run) {
   for (const target of targets) rmSync(target, { recursive: true, force: true });
 }
 
+function hasAllureResults(run) {
+  const raw = artifact(run, paths.allureResults);
+  assertArtifactTree(raw);
+  try {
+    return readdirSync(raw, { withFileTypes: true })
+      .some(entry => entry.isFile() && entry.name.endsWith('-result.json'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 function execute(operation, run, launchCli = launch) {
   if (operation === 'clean') return clean(run);
   if (operation === 'html') {
@@ -42,10 +54,8 @@ function execute(operation, run, launchCli = launch) {
   const output = artifact(run, paths.reports, 'allure');
   if (operation !== 'allure-open') {
     const raw = artifact(run, paths.allureResults);
-    assertArtifactTree(raw);
     assertArtifactTree(output);
-    const entries = readdirSync(raw, { withFileTypes: true, throwIfNoEntry: false });
-    if (!entries?.some(entry => entry.isFile() && entry.name.endsWith('-result.json'))) {
+    if (!hasAllureResults(run)) {
       throw new Error('Allure raw results unavailable for the selected execution.');
     }
     // A generator can outlive this process. Give it a private destination so it
@@ -71,7 +81,7 @@ function execute(operation, run, launchCli = launch) {
   return launchCli(cli, ['open', output]);
 }
 
-module.exports = { execute };
+module.exports = { execute, hasAllureResults };
 
 if (require.main === module) {
   try {

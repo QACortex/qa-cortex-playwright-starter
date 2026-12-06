@@ -20,6 +20,7 @@
     "lint:fix": "npm run lint -- --fix",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm run test:validation",
+    "dashboard": "node framework/dashboard/preview-dashboard.mjs --open",
     "report:html": "node framework/reporting/local-reports.cjs html",
     "report:allure": "node framework/reporting/local-reports.cjs allure",
     "report:allure:generate": "node framework/reporting/local-reports.cjs allure-generate",

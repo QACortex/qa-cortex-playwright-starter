@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -196,4 +196,78 @@ test('restarting preview on the same port changes the selected execution after t
   } finally {
     await Promise.all(children.map(stop => stop()));
   }
+});
+
+test('dashboard command prepares Allure for the selected execution and opens the preview without Git', async t => {
+  const { root, env, original, rerun, latest } = fixture(t);
+  assert.equal(existsSync(join(root, '.git')), false);
+  const cli = join(root, 'node_modules/allure-commandline');
+  const generated = join(root, 'generator-calls');
+  write(join(cli, 'package.json'), '{}');
+  write(join(cli, 'bin/allure'), `
+const { appendFileSync, writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+appendFileSync('generator-calls', process.argv[3] + '\\n');
+if (process.env.FAIL_GENERATION) process.exit(3);
+writeFileSync(join(process.argv.at(-1), 'index.html'), 'generated Allure');
+`);
+  write(join(rerun.folder, 'allure-results/example-result.json'), '{}');
+  write(join(original.folder, 'allure-results/example-result.json'), '{}');
+  rmSync(join(rerun.folder, 'reports/allure'), { recursive: true });
+  rmSync(join(original.folder, 'reports/allure'), { recursive: true });
+  rmSync(join(latest.folder, 'reports/allure'), { recursive: true });
+
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const url = 'http://127.0.0.1:' + port + prefix;
+  const interceptBrowser = 'data:text/javascript,' + encodeURIComponent(`
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
+childProcess.spawn = (_command, args) => {
+  console.log('Browser requested: ' + args.at(-1));
+  return Object.assign(new EventEmitter(), { unref() {} });
+};
+syncBuiltinESMExports();
+`);
+  const command = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).scripts.dashboard;
+  const [, ...args] = command.split(' ');
+  async function open(execution, fail = false) {
+    const child = spawn(process.execPath, ['--import', interceptBrowser, ...args,
+      ...(execution ? ['--run=' + execution.id] : [])], {
+      cwd: root, env: { ...env, PATH: '', DASHBOARD_PORT: String(port), ...(fail && { FAIL_GENERATION: '1' }) },
+    });
+    const closed = once(child, 'close');
+    let output = '';
+    let errors = '';
+    child.stderr.on('data', chunk => { errors += chunk; });
+    try {
+      for await (const chunk of child.stdout.iterator({ destroyOnReturn: false })) {
+        output += chunk;
+        if (output.includes('Browser requested: ' + url)) break;
+      }
+      assert.ok(output.includes('Dashboard preview: ' + url), errors);
+      assert.ok(output.includes('Browser requested: ' + url), output);
+      const folder = join((execution ?? latest).folder, 'dashboard/local');
+      const summary = JSON.parse(readFileSync(join(folder, dataPath), 'utf8'));
+      assert.equal(summary.executionIdentity.runId, (execution ?? latest).id);
+      assert.equal(summary.reports.playwright, true);
+      return { summary, folder, errors };
+    } finally {
+      child.kill();
+      await closed;
+    }
+  }
+
+  const first = await open(rerun);
+  assert.equal(first.summary.reports.allure, true);
+  assert.equal(readFileSync(join(first.folder, 'allure/index.html'), 'utf8'), 'generated Allure');
+  assert.equal((await open(rerun)).summary.reports.allure, true);
+  assert.equal((await open()).summary.reports.allure, false);
+  assert.deepEqual(readFileSync(generated, 'utf8').trim().split('\n'), [join(rerun.folder, 'allure-results')]);
+  const failed = await open(original, true);
+  assert.match(failed.errors, /Allure generation exited with code 3/);
+  assert.equal(failed.summary.reports.allure, false);
 });

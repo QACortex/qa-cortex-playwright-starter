@@ -71,22 +71,15 @@ The comparison starts with a [newly initialized Playwright project](https://play
 
 ## Quick start
 
-Install Git and Node.js with npm. Use the Node.js version in [`.nvmrc`](.nvmrc). Java is required only for Allure operations. On Linux, install any required browser system libraries separately as described in the [setup guide](docs/setup.md).
-
-```bash
-git clone https://github.com/QACortex/qa-cortex-playwright-starter.git
-cd qa-cortex-playwright-starter
-npm run setup
-npm test -- --list
-npm run test:smoke
-npm run report:html
-```
-
-1. Clone the repository and enter its root directory.
-2. Run setup to install locked dependencies and configured browsers, validate the project, and create `.env` if it is absent.
-3. List the configured default suite to check discovery without launching browsers.
-4. Run Smoke to exercise one Lab scenario in Chromium without Shop credentials. The Lab application must be reachable for the test to run.
-5. Open the Playwright HTML report for the latest completed managed run.
+1. **Download and extract the framework.** On GitHub, choose **Code → Download ZIP**, extract it, and open a terminal in the folder containing `package.json`. Install Node.js with npm using the version in [`.nvmrc`](.nvmrc). Git is optional. [Framework repository](https://github.com/QACortex/qa-cortex-playwright-starter)
+2. **Install the framework.** Run `npm run setup` to install dependencies and browsers, validate the project, and create `.env` if it is missing.
+3. **Run Smoke.** Run `npm run test:smoke`. The bundled Lab scenario runs in Chromium and requires no credentials.
+4. **Configure an existing Shop user.** Open `.env` next to `package.json`. With `ENV=qa`, set `QA_USERNAME` to the demo account email and `QA_PASSWORD` to its password. For `ENV=uat`, use `UAT_USERNAME` and `UAT_PASSWORD`. Find the demo sign-in credentials on the [QA Cortex Shop website](https://qacortex.com/shop/) and keep your `.env` local.
+5. **Run Sanity.** Run `npm run test:sanity` with the existing-user credentials.
+6. **Configure a new Shop user for Regression.** Keep the existing-user settings and add `QA_REGISTRATION_EMAIL` and `QA_REGISTRATION_PASSWORD` for QA, or `UAT_REGISTRATION_EMAIL` and `UAT_REGISTRATION_PASSWORD` for UAT. Use a synthetic email different from the sign-in email and a password that meets the Shop registration form's requirements. The test creates the account in its browser context. If the form reports a duplicate, use another synthetic email and rerun.
+7. **Run Regression.** Run `npm run test:regression` with both credential pairs.
+8. **Run All.** Run `npm run test:all` with the same credential pairs.
+9. **Open the dashboard.** Run `npm run dashboard` to open the latest execution. It generates Allure HTML when needed if raw results are available and Java is installed. Use the dashboard's report links to open the Playwright HTML report and any available Allure report. If the browser stays closed, open the URL printed in the terminal.
 
 [Execution-to-dashboard walkthrough](docs/execution-walkthrough.md) · [Setup](docs/setup.md) · [Configure credentials for Shop](docs/test-data-management.md#environment-and-credentials) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -175,7 +168,9 @@ Each gate stage writes isolated evidence. When a stage is blocked, subsequent st
 
 ## Reporting and dashboards
 
-Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw results, and configured failure screenshots, videos, and traces. A dashboard can include matching runtime JSON and eligible PDF evidence. Generate Allure HTML from the raw results when needed. Allure operations require Java.
+Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw results, and configured failure screenshots, videos, and traces. A dashboard can include matching runtime JSON and eligible PDF evidence.
+
+Run `npm run dashboard` to build and open the local dashboard for the latest execution, or use `npm run dashboard -- --run=<run-id>` to select a saved run. The command generates Allure HTML when the selected execution has raw results and needs a report. Install Java for Allure generation. If generation fails or raw results are unavailable, the dashboard can still show other available reports. If your browser does not open automatically, use the URL printed in the terminal.
 
 ![Example QA Cortex execution dashboard showing results by browser and links to available reports](docs/assets/live-automation-dashboard.png)
 
@@ -188,7 +183,7 @@ Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw result
 | `npm run report:allure:generate` | Generate Allure HTML for dashboard use |
 | `npm run report:allure:open` | Open existing Allure HTML |
 
-Follow the [report and dashboard walkthrough](docs/execution-walkthrough.md#3-open-the-reports-and-dashboard) to build and open the dashboard for a specific execution.
+The [report and dashboard walkthrough](docs/execution-walkthrough.md#3-open-the-reports-and-dashboard) also covers the individual commands.
 
 | Execution path | Artifact location |
 | --- | --- |
