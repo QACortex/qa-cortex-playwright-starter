@@ -172,7 +172,7 @@ Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw result
 
 Run `npm run dashboard` to build and open the local dashboard for the latest execution, or use `npm run dashboard -- --run=<run-id>` to select a saved run. The command generates Allure HTML when the selected execution has raw results and needs a report. Install Java for Allure generation. If generation fails or raw results are unavailable, the dashboard can still show other available reports. If your browser does not open automatically, use the URL printed in the terminal.
 
-![Example QA Cortex execution dashboard showing results by browser and links to available reports](docs/assets/live-automation-dashboard.png)
+![Example QA Cortex execution dashboard showing results by browser and links to available reports](docs/assets/qa-cortex-execution-overview.png)
 
 *Example execution dashboard.* [View the live dashboard](https://qacortex.github.io/qa-cortex-playwright-starter/)
 
