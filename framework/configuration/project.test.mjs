@@ -128,7 +128,7 @@ test('passes consumer Playwright options through to a resolved browser project',
   };`);
   const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
   const result = spawnSync(process.execPath, [cli, 'test', '--project=chromium', '--reporter=./probe.cjs'], {
-    cwd: fixture.root, encoding: 'utf8', timeout: 30_000, env: { ...process.env, ENV: 'uat' },
+    cwd: fixture.root, encoding: 'utf8', timeout: 30_000, env: { ...process.env, ENV: 'uat', CI: '' },
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const line = result.stdout.split(/\r?\n/).find(line => line.startsWith('PROBE '));
