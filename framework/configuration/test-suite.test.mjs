@@ -3,9 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { syntheticProject } from '../security/validation-fixture.mjs';
+import { syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
 
-const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs' });
+const fixture = syntheticProject({
+  suitePreflight: 'automation/preflight.cjs',
+  browser: { ...syntheticSettings.browser, headless: false },
+});
 writeFileSync(join(fixture.root, 'automation/preflight.cjs'), `
 exports.validate = (suite, env) => {
   if (suite === 'regression' && !env.UAT_ACCOUNT_TOKEN) throw new Error('Missing token');
@@ -82,6 +85,22 @@ test('suite defaults and native CLI overrides resolve through Playwright', () =>
     projects: ['chromium', 'firefox', 'webkit'], workers: 4, headless: false, retries: 1,
     timeout: 42_000, repeatEach: 2, maxFailures: 1,
   });
+});
+
+test('Playwright respects local browser mode and enforces headless mode in CI', () => {
+  const local = inspect('smoke');
+  assert.equal(local.headless, false);
+  assert.equal(local.retries, 0);
+
+  const args = ['framework/configuration/test-suite.cjs', 'smoke', '--list', '--reporter=./probe.cjs'];
+  const ci = { env: { ...env, CI: 'true' } };
+  const result = run(process.execPath, args, ci);
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(JSON.parse(result.stdout.trim()), { ...local, headless: true, retries: 2 });
+
+  const headed = run(process.execPath, [...args, '--headed'], ci);
+  assert.equal(headed.status, 1, headed.output);
+  assert.match(headed.output, /CI requires headless browsers/);
 });
 
 test('native filters intersect suite membership and preserve test exit codes', () => {

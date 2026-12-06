@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 import { resolvePlaywrightSettings } from './framework/configuration/playwright-settings';
 
 const {
-  execution, browser, evidence, baseURL, reporter,
+  execution, ci, browser, evidence, baseURL, reporter,
   metadata, captureGitInfo, outputDir, projects, workers, grep, testMatch,
 } = resolvePlaywrightSettings();
 
@@ -18,8 +18,8 @@ export default defineConfig({
   workers,
 
   // Retries and timeouts
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? execution.ciRetries : execution.localRetries,
+  forbidOnly: ci,
+  retries: ci ? execution.ciRetries : execution.localRetries,
   timeout: execution.timeout,
   expect: { timeout: execution.assertionTimeout },
 

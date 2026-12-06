@@ -207,7 +207,7 @@ use: {
 
 ### Browser Configuration
 
-`headless: true` runs browsers without a visible window. Use `false` to watch a run or pass `--headed` for one run. `browserName` selects the engine (`chromium`, `firefox`, or `webkit`). The configured device descriptor selects the engine for each desktop project.
+Local runs use `browser.headless` from `config/project.config.ts`. The starter sets it to `false` so you can watch the run. CI always uses headless mode. Use headed mode, Playwright UI, and the Inspector locally. `browserName` selects the engine (`chromium`, `firefox`, or `webkit`). The configured device descriptor selects the engine for each desktop project.
 
 `channel` selects a Chromium distribution. Leave it unset for Playwright's bundled Chromium, which uses its headless shell by default. Set `channel: 'chromium'` for full Chromium in headless mode. Branded channels are `chrome`, `chrome-beta`, `chrome-dev`, `chrome-canary`, `msedge`, `msedge-beta`, `msedge-dev`, and `msedge-canary`. A branded channel requires the matching browser installed on a supported OS. Enterprise policies can affect launch. Playwright uses its own Firefox and WebKit builds. Desktop Safari is a WebKit emulation preset.
 
