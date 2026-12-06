@@ -256,7 +256,7 @@ export function resolveDashboardReportInputs(jsonPath = project.artifactPath(pro
   return { reportPath, reportRoot };
 }
 
-async function generate({ variables = process.env, jsonPath, gate = null, run = null } = {}) {
+export async function generate({ variables = process.env, jsonPath, gate = null, run = null } = {}) {
   const mode = variables.REPORT_MODE ?? 'local';
   validateDashboardMode(mode);
   const output = gate ? project.gatePath(gate.run, gate.stage, 'dashboard', mode) : independentDashboardDestination(mode, run);

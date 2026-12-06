@@ -1,12 +1,17 @@
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
+import localReports from '../reporting/local-reports.cjs';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { dashboardFiles, gateDashboardDestination, independentDashboardDestination } from './build-dashboard.mjs';
+import { dashboardFiles, gateDashboardDestination, generate, independentDashboardDestination } from './build-dashboard.mjs';
+import { regularFile } from '../reporting/dashboard-artifacts.mjs';
 
 const mode = process.env.REPORT_MODE ?? 'local';
-const { id, remaining } = runSelection.runArguments(process.argv.slice(2), { allowPositionals: true });
+const args = process.argv.slice(2);
+const open = args[0] === '--open';
+const { id, remaining } = runSelection.runArguments(open ? args.slice(1) : args, { allowPositionals: true });
 if (remaining.length > 1 || (id !== undefined && remaining.length)) throw new Error('Select one independent run or quality gate.');
 const run = remaining.length ? null : runSelection.selectRun(id);
 const root = remaining.length ? gateDashboardDestination(mode, remaining[0]) : independentDashboardDestination(mode, run);
@@ -14,6 +19,33 @@ const port = Number(process.env.DASHBOARD_PORT ?? 8000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');
 project.assertArtifactPath(root);
 const prefix = project.settings.previewPath;
+
+if (open && mode === 'local' && !remaining.length && process.env.GITHUB_ACTIONS !== 'true' &&
+    process.env.QA_CORTEX_HOSTED_REPORT !== '1') {
+  const { paths } = project.defaults.reporting;
+  const json = runSelection.artifact(run, paths.json);
+  project.assertArtifactPath(json, false);
+  if (run || regularFile(json)) {
+    const release = runSelection.lockArtifacts(run);
+    try {
+      const index = runSelection.artifact(run, paths.reports, 'allure', 'index.html');
+      project.assertArtifactPath(index, false);
+      const report = regularFile(index);
+      if ((!report || report.mtimeMs < Date.parse(run?.startedAt)) && localReports.hasAllureResults(run)) {
+        try {
+          const status = localReports.execute('allure-generate', run);
+          if (status !== 0) console.warn('Allure generation exited with code ' + status + '. Check that Java is available.');
+        } catch (error) {
+          console.warn('Allure generation failed: ' + error.message);
+        }
+      }
+      await generate({ run });
+    } finally {
+      release();
+    }
+  }
+}
+
 let context = null;
 if (mode === 'internal' && remaining.length) context = { kind: 'gate', id: remaining[0] };
 if (mode === 'internal' && id !== undefined) {
@@ -152,5 +184,15 @@ function onListenError(error) {
 server.once('error', onListenError);
 server.listen(port, '127.0.0.1', () => {
   server.off('error', onListenError);
-  console.log('Dashboard preview: http://127.0.0.1:' + port + prefix);
+  const url = 'http://127.0.0.1:' + port + prefix;
+  console.log('Dashboard preview: ' + url);
+  if (open) {
+    const command = process.platform === 'win32' ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
+    const browser = spawn(command, args, { stdio: 'ignore' });
+    const launchFailed = () => console.warn('Could not open the browser automatically. Open ' + url);
+    browser.once('error', launchFailed);
+    browser.once('exit', code => { if (code !== 0) launchFailed(); });
+    browser.unref();
+  }
 });
