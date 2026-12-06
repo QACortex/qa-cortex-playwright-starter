@@ -77,12 +77,12 @@ const settings = {
     // Timeouts are in milliseconds.
     timeout: 30_000,
     assertionTimeout: 5_000,
-    localRetries: 0,
+    localRetries: 1,
     ciRetries: 2,
   },
 
   browser: {
-    headless: true,
+    headless: false, // true for headless mode
     testIdAttribute: 'data-test',
     actionTimeout: 10_000,
     navigationTimeout: 30_000,
