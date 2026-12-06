@@ -7,6 +7,7 @@ export function resolvePlaywrightSettings() {
   project.loadLocalEnvironment();
 
   const { execution, browser, evidence, name } = project.settings;
+  const ci = Boolean(process.env.CI);
   const { browserDevices, reporting } = project.defaults;
   const { paths } = reporting;
   for (const output of [paths.html, dirname(paths.json), dirname(paths.junit), paths.testResults, paths.allureResults, paths.runtimeExports]) {
@@ -23,7 +24,12 @@ export function resolvePlaywrightSettings() {
   const suiteSettings = project.resolveSuite(suite);
   const options = process.argv.slice(2);
   const separator = options.indexOf('--');
-  const listing = (separator === -1 ? options : options.slice(0, separator)).includes('--list');
+  const flags = separator === -1 ? options : options.slice(0, separator);
+  const listing = flags.includes('--list');
+  if (ci && (process.env.PWDEBUG === '1' ||
+      flags.some(flag => /^--(?:headed|ui|ui-host|ui-port)(?:=|$)/.test(flag)))) {
+    throw new Error('CI requires headless browsers. Use headed mode, Playwright UI, or the Inspector locally.');
+  }
   const preflight = loadSuitePreflight();
   if (!listing) {
     preflight?.validate(suite, process.env, application?.id);
@@ -46,10 +52,11 @@ export function resolvePlaywrightSettings() {
 
   return {
     execution,
+    ci,
     workers: suiteSettings?.workers ?? execution.workers,
     // Native CLI grep further narrows this configuration filter.
     grep: suiteSettings?.grep,
-    browser,
+    browser: { ...browser, headless: ci || browser.headless },
     evidence,
     baseURL: application ? project.applicationBaseURL(application.id) : baseURL,
     testMatch,
