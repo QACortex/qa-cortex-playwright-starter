@@ -1,7 +1,7 @@
 <div align="center">
   <h1>QA Cortex Playwright Starter</h1>
   <p>A reusable, configuration-driven test automation framework built on Playwright and TypeScript.</p>
-  <p><strong>Framework v1.0.0</strong></p>
+  <p><strong>Framework v1.1.0</strong></p>
   <p>
     <a href="package.json"><img src="https://img.shields.io/badge/Playwright-45ba4b" alt="Built with Playwright"></a>
     <a href="tsconfig.json"><img src="https://img.shields.io/badge/TypeScript-3178c6" alt="Written in TypeScript"></a>
@@ -260,6 +260,6 @@ Keep your application changes in consumer-owned configuration, automation, and w
 
 ## Version, roadmap and licence
 
-**v1.0.0** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
+**v1.1.0** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
 
-[Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)
+[v1.1.0 release notes](docs/release-notes-v1.1.0.md) · [Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)
