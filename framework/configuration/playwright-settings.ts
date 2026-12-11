@@ -56,7 +56,7 @@ export function resolvePlaywrightSettings() {
     workers: suiteSettings?.workers ?? execution.workers,
     // Native CLI grep further narrows this configuration filter.
     grep: suiteSettings?.grep,
-    browser: { ...browser, headless: ci || browser.headless },
+    browser: { ...browser, testIdAttribute: browser.testIdAttribute ?? 'data-testid', headless: ci || browser.headless },
     evidence,
     baseURL: application ? project.applicationBaseURL(application.id) : baseURL,
     testMatch,

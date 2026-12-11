@@ -85,7 +85,7 @@ const settings = {
 
   browser: {
     headless: false, // true for headless mode
-    testIdAttribute: 'data-test',
+    testIdAttribute: 'data-testid',
     actionTimeout: 10_000,
     navigationTimeout: 30_000,
   },

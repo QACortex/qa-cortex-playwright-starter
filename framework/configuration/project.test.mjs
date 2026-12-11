@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
+import { chromium } from '@playwright/test';
 
 const secret = 'synthetic-secret-that-must-not-be-printed';
 
@@ -137,4 +138,30 @@ test('passes consumer Playwright options through to a resolved browser project',
   assert.equal(resolved.fullyParallel, false);
   for (const [key, value] of Object.entries({ ...browser, ...evidence })) assert.equal(resolved.use[key], value, key);
   assert.equal(resolved.use.baseURL, 'https://uat.example.invalid/');
+});
+
+test('getByTestId uses the consumer attribute or the data-testid default', {
+  skip: !existsSync(process.env.QA_DASHBOARD_TEST_BROWSER || chromium.executablePath()),
+}, () => {
+  const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
+  const executable = process.env.QA_DASHBOARD_TEST_BROWSER;
+  for (const setting of ['data-qa', undefined]) {
+    const fixture = syntheticProject({ browser: { ...syntheticSettings.browser, testIdAttribute: setting } });
+    copyFileSync(new URL('../../playwright.config.ts', import.meta.url), join(fixture.root, 'playwright.config.ts'));
+    const spec = join(fixture.root, 'automation', 'tests');
+    mkdirSync(spec);
+    writeFileSync(join(spec, 'locator.spec.ts'), `
+      import { test, expect } from '@playwright/test';
+      ${executable ? 'test.use({ launchOptions: { executablePath: ' + JSON.stringify(executable) + ' } });' : ''}
+      test('resolves the configured attribute', async ({ page }) => {
+        await page.setContent('<button ${setting ?? 'data-testid'}="confirm">Confirm</button>');
+        await expect(page.getByTestId('confirm')).toHaveText('Confirm');
+      });
+    `);
+    const result = spawnSync(process.execPath, [cli, 'test', '--project=chromium', '--reporter=list'], {
+      cwd: fixture.root, encoding: 'utf8', timeout: 90_000, env: { ...process.env, ENV: 'uat', CI: '' },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  }
 });

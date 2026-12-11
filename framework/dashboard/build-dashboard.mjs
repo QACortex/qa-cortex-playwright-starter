@@ -254,17 +254,34 @@ const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
 
-function dashboardHtml(template) {
+function publicDashboardLink(label, url) {
+  if (!url || !publicationPolicy?.approvedHosts.has(new URL(url).hostname)) return false;
+  const urls = profile => [profile.baseURL, ...Object.values(profile.targets ?? {})].map(value => new URL(value).href);
+  const publicEnvironment = project.settings.publication.environment;
+  const approvedUrls = urls(project.settings.environments[publicEnvironment]);
+  const origin = new URL(url).origin;
+  const sharedWithPrivate = Object.entries(project.settings.environments).some(([id, profile]) =>
+    id !== publicEnvironment && urls(profile).some(value => !approvedUrls.includes(value) && new URL(value).origin === origin));
+  if (sharedWithPrivate && !approvedUrls.includes(url)) return false;
+  try { scanJson([label, url]); return true; } catch { return false; }
+}
+
+function dashboardHtml(template, publicMode = false) {
   const { name, brand, brandMark, homeUrl, repositoryUrl, actionsUrl, titleLines, description, links = [] } = project.settings;
-  const home = project.dashboardUrl(homeUrl);
-  const repository = project.dashboardUrl(repositoryUrl);
+  if (publicMode) scanJson([name, brand, brandMark, description, ...titleLines]);
+  const destination = (label, value) => {
+    const url = project.dashboardUrl(value);
+    return !publicMode || publicDashboardLink(label, url) ? url : null;
+  };
+  const home = destination(brand, homeUrl);
+  const repository = destination('Repository', repositoryUrl);
   const link = ({ label, url }) => '<li><a href="' + escapeHtml(url) + '">' + escapeHtml(label)
     + ' <span aria-hidden="true">↗</span></a></li>';
   const quickLinks = [
     { label: 'Repository', url: repository },
-    { label: 'GitHub Actions', url: project.dashboardUrl(actionsUrl) },
+    { label: 'GitHub Actions', url: destination('GitHub Actions', actionsUrl) },
     { label: brand, url: home },
-    ...links.map(({ label, url }) => ({ label, url: project.dashboardUrl(url) })),
+    ...links.map(({ label, url }) => ({ label, url: destination(label, url) })),
   ].filter(item => item.url);
   const sections = {
     QUICK_LINKS: quickLinks.length
@@ -275,15 +292,15 @@ function dashboardHtml(template) {
       ? '<a href="' + escapeHtml(project.repositoryUrl) + '/blob/main/LICENSE">MIT licence</a>' : 'MIT licence',
   };
   const values = { NAME: name, BRAND: brand, MARK: brandMark, HOME: home ?? './index.html', DESCRIPTION: description,
-    TITLE_FIRST: titleLines[0], TITLE_SECOND: titleLines[1], REPOSITORY: project.repositoryUrl ?? '' };
+    TITLE_FIRST: titleLines[0], TITLE_SECOND: titleLines[1], REPOSITORY: destination('Repository', project.repositoryUrl) ?? '' };
   return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => Object.hasOwn(sections, key) ? sections[key]
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
-export function dashboardFiles(showHistory) {
+export function dashboardFiles(showHistory, publicMode = false) {
   const names = showHistory ? [...staticFiles, ...historyFiles] : staticFiles;
   const files = new Map(names.map(name => [name, readFileSync(resolve(source, name))]));
-  let overview = dashboardHtml(files.get('index.html').toString('utf8'));
+  let overview = dashboardHtml(files.get('index.html').toString('utf8'), publicMode);
   if (showHistory) {
     overview = overview.replace('<main class="shell" id="main">', '<main class="shell" id="main">\n' +
       '    <div class="history-tabs" role="navigation" aria-label="Execution views">' +
@@ -419,7 +436,7 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
     name, { state: reportRoot ? 'not-generated' : 'not-applicable', reason: reportRoot
       ? 'No report index was found.' : 'A standalone JSON report supplies statistics only.' },
   ]));
-  const files = dashboardFiles(mode !== 'public' && !gate);
+  const files = dashboardFiles(mode !== 'public' && !gate, mode === 'public');
   if (mode === 'public') {
     const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env, report,
       (name, state, reason) => { summary.reportStatus[name] = { state, reason }; }) : new Map();
@@ -436,7 +453,7 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
     }
     const unavailable = readFileSync(resolve(source, 'report-unavailable.html'), 'utf8');
     for (const [name, title] of [['playwright', 'Playwright HTML Report'], ['allure', 'Allure Report']]) {
-      if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title)));
+      if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title), true));
     }
   } else {
     collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run), report, output,
@@ -555,7 +572,7 @@ export async function buildGateDashboard(gate, mode, decisions) {
       console.warn('Stage dashboard unavailable for ' + suite + '.');
     }
   }
-  for (const [name, bytes] of dashboardFiles(mode !== 'public')) {
+  for (const [name, bytes] of dashboardFiles(mode !== 'public', mode === 'public')) {
     const to = resolve(output, name);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, bytes);

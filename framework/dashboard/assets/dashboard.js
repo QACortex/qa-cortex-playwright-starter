@@ -435,6 +435,8 @@ function exportDetails(file, attempt, summary) {
     ['Full run ID', file.runId], ['Filename', file.name],
     ['File size', Number.isSafeInteger(file.size) && file.size >= 0 ? displayNumber(file.size) + ' bytes' : null],
     ['Environment', environmentName(file.environment, summary)], ['Execution timestamp', formatExportTime(file.executedAt) ? file.executedAt : '—'],
+    ...(summary.mode !== 'public' && file.application && Array.isArray(summary.applications)
+      ? [['Application', summary.applications.find(entry => entry.id === file.application)?.name]] : []),
     ['Attempt', attempt], ['Test ID', file.testId], ['Test title', file.title],
     ['Browser / project', file.browser && (Object.hasOwn(labels, file.browser) ? label(file.browser) : file.browser)],
     ['Attempt outcome', file.attemptOutcome && label(file.attemptOutcome)],
@@ -738,6 +740,7 @@ function artifactDetails(file, summary) {
     ['Exact file size', Number.isSafeInteger(file.size) && file.size >= 0 && displayNumber(file.size) + ' bytes'],
     ...(privateMode ? [
       ['Execution ID', stored(file.runId ?? summary.executionIdentity?.runId)],
+      ['Environment', stored(environmentName(summary.environment, summary))],
       ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate ID', stored(summary.runtimeExecution.gateId)]] : []),
     ] : []),
     ...(privateMode && attemptEvidence ? [

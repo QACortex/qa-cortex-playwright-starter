@@ -48,7 +48,8 @@ export type ProjectConfig = {
     ciRetries: number;
   };
   browser: Pick<PlaywrightWorkerOptions, 'headless'> &
-    Pick<PlaywrightTestOptions, 'testIdAttribute' | 'actionTimeout' | 'navigationTimeout'>;
+    Pick<PlaywrightTestOptions, 'actionTimeout' | 'navigationTimeout'> &
+    Partial<Pick<PlaywrightTestOptions, 'testIdAttribute'>>;
   evidence: { screenshot: ScreenshotMode; video: VideoMode; trace: TraceMode };
   qualityGates?: { failOnFlaky: boolean; failOnSkipped: boolean } & (
     { gates: Readonly<Record<string, readonly string[]>>; quick?: never; release?: never } |

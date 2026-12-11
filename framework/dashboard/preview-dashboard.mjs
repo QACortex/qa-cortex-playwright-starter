@@ -86,7 +86,7 @@ const contentTypes = {
 };
 
 function attachmentName(relative, search, extension) {
-  if (!/^(?:[a-z][a-z0-9-]*\/)?(?:artifacts|runtime)\//.test(relative)) return null;
+  if (!/^(?:(?:stages\/)?[a-z][a-z0-9-]*\/)?(?:artifacts|runtime)\//.test(relative)) return null;
   const names = new URLSearchParams(search).getAll('download');
   if (names.length === 1 && /^[a-z0-9][a-z0-9._-]{0,240}$/i.test(names[0]) &&
       extname(names[0]).toLowerCase() === extension) return names[0];

@@ -194,7 +194,7 @@ test('execution artifacts group the permitted manifest, expose details, and prev
   }
   const details = index => cells(index)[3].children[1].children[1].children.map(item => item.textContent);
   assert.deepEqual(details(0), ['Original filename', 'proof.pdf', 'Relative path', 'artifacts/proof.pdf',
-    'Exact file size', '2,048 bytes', 'Execution ID', 'Unavailable']);
+    'Exact file size', '2,048 bytes', 'Execution ID', 'Unavailable', 'Environment', 'QA']);
 
   const select = node('artifact-category');
   select.value = 'Archives';
@@ -227,7 +227,7 @@ test('error-context Markdown is private, distinguishable by attempt, and display
     name: 'error-context.md', type: 'Error context', title: 'Case <img>', size: 123,
     runId, browser: 'chromium', retry,
   }));
-  const summary = { ...summaryFor([]), artifacts, artifactStatus: 'available' };
+  const summary = { ...summaryFor([]), environmentLabel: 'Integration East', artifacts, artifactStatus: 'available' };
   render(summary);
   const group = node('artifact-groups').children[0];
   assert.equal(group.children[0].textContent, 'Reports and diagnostics (2)');
@@ -244,7 +244,8 @@ test('error-context Markdown is private, distinguishable by attempt, and display
     assert.equal(toggle.textContent, 'Details');
     assert.deepEqual(metadata.children.map(item => item.textContent), [
       'Original filename', 'error-context.md', 'Relative path', artifacts[index].sourcePath,
-      'Exact file size', '123 bytes', 'Execution ID', runId, 'Test case ID', 'Unavailable', 'Test title', 'Case <img>',
+      'Exact file size', '123 bytes', 'Execution ID', runId, 'Environment', 'Integration East',
+      'Test case ID', 'Unavailable', 'Test title', 'Case <img>',
       'Application', 'Unavailable', 'Browser', 'Chromium', 'Execution timestamp', 'Unavailable',
       'Repeat index', 'Unavailable', 'Retry index', String(index), 'Attempt outcome', 'Unavailable', 'Final test outcome', 'Unavailable',
     ]);

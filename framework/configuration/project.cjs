@@ -199,7 +199,11 @@ function validateProject() {
     }
     if (record('browser', browser, ['headless', 'testIdAttribute', 'actionTimeout', 'navigationTimeout'])) {
       expect('browser.headless', browser.headless, typeof browser.headless === 'boolean', 'a boolean');
-      expect('browser.testIdAttribute', browser.testIdAttribute, nonEmpty(browser.testIdAttribute), 'a non-empty string');
+      if (browser.testIdAttribute !== undefined) {
+        expect('browser.testIdAttribute', browser.testIdAttribute, typeof browser.testIdAttribute === 'string' &&
+          browser.testIdAttribute.split(',').every(name => /^[^\s"'<>/=\p{Cc}]+$/u.test(name.trim())),
+        'an HTML attribute name such as data-testid or a comma-separated list of names');
+      }
       integer('browser.actionTimeout', browser.actionTimeout, 0);
       integer('browser.navigationTimeout', browser.navigationTimeout, 0);
     }

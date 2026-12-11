@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/p
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import { createRuntimeRunId } from '../utilities/data-export.mts';
 import suitePreflight from './suite-preflight.cjs';
+import localReports from '../reporting/local-reports.cjs';
 
 const require = createRequire(import.meta.url);
 const { paths } = project.defaults.reporting;
@@ -193,10 +194,32 @@ try {
           stage.durationMs = Date.now() - started;
           save();
           const raw = resolve(stagePath, paths.allureResults);
-          if (!interrupted && existsSync(raw) && readdirSync(raw).some(name => name.endsWith('-result.json'))) {
-            const cli = resolve(dirname(require.resolve('allure-commandline/package.json')), 'bin/allure');
-            const result = await runNode(cli, ['generate', raw, '--output', resolve(stagePath, allureReport)], env);
-            if (result.code !== 0) console.warn('Allure report unavailable for ' + stage.suite + '.');
+          if (!interrupted) {
+            let staging;
+            let generated = false;
+            try {
+              runSelection.assertArtifactTree(raw);
+              if (existsSync(raw) && readdirSync(raw).some(name => name.endsWith('-result.json'))) {
+                const output = project.gatePath(runId, stage.suite, allureReport);
+                runSelection.assertArtifactTree(output);
+                staging = mkdtempSync(resolve(stagePath, '.allure-staging-'));
+                const cli = resolve(dirname(require.resolve('allure-commandline/package.json')), 'bin/allure');
+                const result = await runNode(cli, ['generate', raw, '--output', staging], env);
+                if (result.code !== 0) throw new Error('Check Java and the CLI output.');
+                runSelection.assertArtifactFile(resolve(staging, 'index.html'));
+                runSelection.assertArtifactTree(staging);
+                generated = true;
+                localReports.publishAllure(staging, output);
+              }
+            } catch (error) {
+              console.warn('Allure report unavailable for ' + stage.suite + '.' +
+                (!hosted || privateDiagnostics ? ' ' + error.message : ' Check Java and report storage.'));
+            } finally {
+              if (staging && !generated) {
+                try { rmSync(staging, { recursive: true, force: true, maxRetries: 3 }); }
+                catch { console.warn('Could not clean temporary Allure files for ' + stage.suite + '.'); }
+              }
+            }
           }
           for (const [key, path] of Object.entries({
             playwright: paths.html + '/index.html', allure: allureReport + '/index.html', allureResults: paths.allureResults,

@@ -120,6 +120,8 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   instance.build('local', ['--run=' + earlier.id]);
   instance.build('local', ['--run=' + current.id]);
   instance.gate('local');
+  const nestedTrace = 'stages/assets/artifacts/evidence/' + 'a'.repeat(24) + '.zip';
+  write(join(instance.root, 'artifacts/quality-gates', gateId, 'dashboard/local', nestedTrace), 'Nested stage trace');
   const prior = join(earlier.folder, 'dashboard/local');
   const trace = 'artifacts/evidence/' + 'a'.repeat(24) + '.zip';
   write(join(prior, trace), 'Archived trace');
@@ -162,6 +164,9 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   assert.deepEqual(gates.records[0].stages.map(stage => stage.status), ['passed', 'blocked', 'not-executed']);
   assert.equal(gates.records[0].dashboardHref, prefix + gateURL);
   assert.equal((await server.get(gateURL)).status, 200);
+  const nested = await server.get(gateURL + nestedTrace);
+  assert.equal(nested.headers.get('content-disposition'), 'attachment; filename="trace.zip"');
+  assert.equal(await nested.text(), 'Nested stage trace');
 
   for (const path of [runURL(earlier.id), runURL(earlier.id) + 'history.html', runURL(earlier.id) + 'assets/dashboard.js',
     runURL(earlier.id) + 'playwright/index.html', runURL(earlier.id) + 'artifacts/test-results/download.pdf']) {
@@ -386,10 +391,11 @@ test('consumer dashboards and history survive changed and removed selectors with
 });
 
 test('Public builds and serves its existing overview without loading the history engine', async t => {
-  const local = fixture(t);
+  const noLinks = { homeUrl: undefined, repository: undefined };
+  const local = fixture(t, noLinks);
   const execution = local.run(1);
   local.build('local', ['--run=' + execution.id]);
-  const instance = fixture(t);
+  const instance = fixture(t, noLinks);
   const engine = join(instance.root, 'framework/reporting/execution-history.mjs');
   renameSync(engine, engine + '.unavailable');
   instance.build('public');
@@ -406,6 +412,33 @@ test('Public builds and serves its existing overview without loading the history
   const server = await preview(instance, 'public');
   for (const path of ['history-data.json', 'history-data.json?view=flaky', 'history.html', 'assets/history.css', 'assets/history.js',
     'History.html', runURL(execution.id)]) assert.equal((await server.get(path)).status, 404);
+});
+
+test('Public output withholds private URLs while keeping approved links', async t => {
+  const privateHome = 'https://private.example.invalid/console';
+  const privateTarget = 'https://shared.example.invalid/private';
+  const publicHome = 'https://shared.example.invalid/docs';
+  const instance = fixture(t, {
+    publication: syntheticSettings.publication,
+    environments: { qa: { baseURL: publicHome }, sit: { baseURL: privateTarget } },
+    homeUrl: privateHome,
+    repositoryUrl: privateHome,
+    actionsUrl: privateHome,
+    links: [{ url: privateTarget + '/admin', label: 'Private administration' }, { url: publicHome, label: 'Documentation' }],
+  });
+  const policy = join(instance.root, 'automation/synthetic-policy.mjs');
+  writeFileSync(policy, readFileSync(policy, 'utf8').replace('approvedHosts: new Set()', "approvedHosts: new Set(['shared.example.invalid'])"));
+  instance.build('public');
+  const output = join(instance.root, 'artifacts/dashboard/public');
+  for (const name of ['index.html', 'playwright/index.html', 'allure/index.html']) {
+    const html = readFileSync(join(output, name), 'utf8');
+    assert.doesNotMatch(html, /private\.example\.invalid|shared\.example\.invalid\/private|Private administration/);
+  }
+  assert.match(readFileSync(join(output, 'index.html'), 'utf8'), /href="https:\/\/shared\.example\.invalid\/docs"/);
+  const { scanText } = await instance.load('security/public-content-validation.mjs');
+  assert.doesNotThrow(() => scanText(publicHome));
+  assert.throws(() => scanText('Report opened (' + privateTarget + '/admin).'), /private environment URL/);
+  assert.throws(() => scanText(privateTarget.replace('/private', '/%70rivate') + '/admin'), /private environment URL/);
 });
 
 test('flaky history scopes filters, redacts sensitive labels and serves only authorized dashboard links', async t => {
