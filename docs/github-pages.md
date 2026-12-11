@@ -27,7 +27,9 @@ node framework/dashboard/build-dashboard.mjs "--run=$run"
 node framework/dashboard/preview-dashboard.mjs "--run=$run"
 ```
 
-Open [the loopback dashboard](http://127.0.0.1:8000/qa-cortex-playwright-starter/). Its history and flaky analytics query retained execution artifacts. A downloaded Internal dashboard can show its saved overview and included evidence. An [explicitly selected Internal preview](reporting.md#execution-history) with the underlying artifacts is required for Internal analytics. Public dashboards exclude execution history and flaky analytics. Previewing a dashboard does not publish it. Press Ctrl+C to stop the server.
+Open the loopback URL printed by the preview. If port 8000 is occupied, it tries ports 8001 through 8010. To choose a specific port in PowerShell, set `$env:DASHBOARD_PORT = '8015'` before launching the preview. If that port is occupied, select a free port or run `Remove-Item Env:DASHBOARD_PORT` to restore automatic selection. Its history and flaky analytics query retained execution artifacts. A downloaded Internal dashboard can show its saved overview and included evidence. An [explicitly selected Internal preview](reporting.md#execution-history) with the underlying artifacts is required for Internal analytics. Public dashboards exclude execution history and flaky analytics. Previewing a dashboard does not publish it. Press Ctrl+C to stop the server.
+
+Public navigation links must pass the publication policy's host and content checks. If a site origin also hosts a distinct configured private environment, links on that origin must match a URL in the approved publication environment. Local and Internal dashboards use valid configured links.
 
 ## Data and safety
 

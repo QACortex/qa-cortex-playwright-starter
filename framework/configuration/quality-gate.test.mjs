@@ -86,7 +86,9 @@ import { stageRuntimeData } from '../../framework/utilities/data-export.mts';
 test('smoke case', { tag: ['@smoke', '@regression'] }, async ({}, info) => {
   await stageRuntimeData(info, { ref: 'synthetic' }, 'CASE-1');
 });
-test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
+test('sanity case', { tag: ['@sanity', '@regression'] }, async ({}, info) => {
+  await stageRuntimeData(info, { differentSchema: [1, 2] }, 'CASE-2');
+});
 `);
   const run = execute(fixture.root, 'release');
   assert.equal(run.code, 0, run.output);
@@ -102,6 +104,10 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
   assert.equal(summary.attempts, 8);
   assert.deepEqual(summary.stages.map(stage => stage.planned), [1, 1, 6]);
   assert.deepEqual(summary.stages.map(stage => stage.status), ['passed', 'passed', 'passed']);
+  assert.equal(dashboard.runId, summary.runId);
+  assert.equal(new Set(summary.stages.map(stage => stage.runId)).size, 3);
+  assert.deepEqual(dashboard.stages[2].browsers, ['chromium', 'firefox', 'webkit']);
+  assert.deepEqual(dashboard.stages[2].reportedBrowsers, ['chromium', 'firefox', 'webkit']);
   for (const stage of summary.stages) {
     for (const kind of ['playwright', 'json', 'junit', 'allureResults']) assert.ok(existsSync(join(run.root, stage.artifacts[kind])), kind);
     const report = JSON.parse(readFileSync(join(run.root, stage.artifacts.json), 'utf8'));
@@ -109,12 +115,43 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
     assert.equal(metadata.frameworkVersion, version.version);
     assert.equal(metadata.configurationSchemaVersion, version.configurationSchemaVersion);
     assert.equal(stage.plannedPopulationFingerprint, fingerprintTestPopulation(readTestInstances(report)));
+    assert.match(stage.runId, /^run-/);
+    const stageView = JSON.parse(readFileSync(join(run.root, 'dashboard/local', stage.suite, 'data/execution-summary.json')));
+    assert.equal(stageView.executionIdentity.runId, stage.runId);
+    assert.equal(stageView.gateParent, '../');
+    assert.ok(stageView.runtime.length > 0 && stageView.runtime.every(file => file.runId === stage.runId));
+    assert.equal(stageView.runtimeExecution.gateId, summary.runId);
+    assert.equal(stageView.runtimeExecution.gateOutcome, 'passed');
   }
   assert.ok(existsSync(join(run.root, summary.stages[0].artifacts.runtime)));
   assert.ok(existsSync(join(run.root, summary.stages[2].artifacts.runtime)));
   assert.equal(dashboard.stages[0].reports.playwright, './smoke/playwright/');
   assert.equal(dashboard.stages[0].downloads, './smoke/#runtime');
+  assert.equal(dashboard.stages[0].evidence, './smoke/#artifacts');
   assert.ok(!existsSync(join(fixture.root, 'artifacts', 'reports')));
+});
+
+test('gate overview preserves the primary reason and shows only configured additional violations', async () => {
+  const fixture = syntheticProject({ publication: undefined }, { linkDependencies: false });
+  const { buildGateDashboard } = await fixture.load('dashboard/build-dashboard.mjs');
+  const reason = 'failed-tests';
+  const stage = { suite: 'regression', status: 'blocked', reason, exitCode: null,
+    counts: { passed: 1, failed: 1, flaky: 1, skipped: 3 }, unexpectedSkipped: 1 };
+  for (const [index, policy, expected] of [
+    [1, { failOnFlaky: true, failOnSkipped: true }, ['flaky-tests', 'unexpected-skips']],
+    [2, { failOnFlaky: false, failOnSkipped: true }, ['unexpected-skips']],
+    [3, { failOnFlaky: true, failOnSkipped: false }, ['flaky-tests']],
+    [4, { failOnFlaky: true, failOnSkipped: true }, ['flaky-tests']],
+  ]) {
+    const output = await buildGateDashboard({
+      runId: 'gate-' + String(index).repeat(32), strategy: 'release', environment: 'qa',
+      status: 'blocked', reason, blockingStage: stage.suite, policy,
+      stages: [{ ...stage, unexpectedSkipped: index === 4 ? 0 : stage.unexpectedSkipped }],
+    }, 'internal', new Map());
+    const { qualityGate } = JSON.parse(readFileSync(join(output, 'data/execution-summary.json')));
+    assert.equal(qualityGate.reason, reason);
+    assert.deepEqual(qualityGate.stages[0].additionalViolations, expected);
+  }
 });
 
 test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
@@ -175,7 +212,8 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
     assert.equal(summary.blockingStage, suite);
     assert.equal(summary.stages[index].exitCode, 17);
     assert.equal(summary.stages[index].reason, 'failed-tests');
-    assert.ok(summary.stages.slice(index + 1).every(stage => stage.status === 'not-executed' && !existsSync(join(run.root, stage.suite))));
+    assert.ok(summary.stages.slice(index + 1).every(stage => stage.status === 'not-executed' && !stage.runId && !existsSync(join(run.root, stage.suite))));
+    assert.ok(dashboard.stages.slice(index + 1).every(stage => !stage.runId && !stage.dashboard && !stage.evidence));
     assert.equal(dashboard.stages[index].reports.playwright, `./${suite}/playwright/`);
   }
   for (const [overrides, reason] of [
@@ -208,12 +246,14 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
     EXPECT_PUBLIC_INPUT: 'true', QA_PUBLIC_TOKEN: '' });
   assert.equal(publicQa.code, 0, publicQa.output);
   const { dashboard } = readRun(publicQa, 'public');
-  assert.ok(dashboard.stages.every(stage => !stage.reports.playwright && !stage.reports.allure));
+  assert.equal(dashboard.runId, undefined);
+  assert.ok(dashboard.stages.every(stage => !stage.runId && !stage.evidence && !stage.reports.playwright && !stage.reports.allure));
   for (const suite of ['smoke', 'sanity']) {
     const site = join(publicQa.root, 'dashboard', 'public', suite);
     assert.doesNotMatch(readFileSync(join(site, 'playwright', 'index.html'), 'utf8'), /UNAPPROVED_RAW_REPORT/);
     const stage = JSON.parse(readFileSync(join(site, 'data', 'execution-summary.json'), 'utf8'));
     assert.equal(stage.reportStatus.playwright.state, 'failed-validation');
+    assert.equal(stage.executionIdentity, undefined);
     assert.doesNotMatch(JSON.stringify(stage), /applicationSnapshot|testDir/);
     assert.equal(existsSync(join(site, 'history.html')), false);
   }

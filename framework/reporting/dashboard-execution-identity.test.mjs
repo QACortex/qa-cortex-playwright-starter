@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -18,12 +19,12 @@ function write(path, value) {
   writeFileSync(path, value);
 }
 
-function fixture(t) {
+function fixture(t, config = {}) {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-identity-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const env = validationEnvironment({ ENV: 'qa' });
   cpSync(new URL('../', import.meta.url), join(root, 'framework'), { recursive: true });
-  write(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({ ...syntheticSettings, publication: undefined }));
+  write(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({ ...syntheticSettings, publication: undefined, ...config }));
 
   function execution(n, suite, outcome, sourceRunId) {
     const id = 'run-20260101T100' + n + '00000Z-' + String(n).padStart(32, '0');
@@ -67,9 +68,9 @@ function render(directory, summary) {
   const elements = new Map();
   function node() {
     return {
-      dataset: {}, children: [], add() {}, setAttribute() {},
+      dataset: {}, children: [], add() {}, setAttribute() {}, classList: { add() {} },
       append(...children) { this.children.push(...children); },
-      replaceChildren() { this.children.length = 0; },
+      replaceChildren(...children) { this.children = children; },
       createTHead: node, createTBody: node, insertRow: node, insertCell: node,
     };
   }
@@ -85,12 +86,79 @@ function render(directory, summary) {
         if (id === 'execution-status' && initializing) { initializing = false; return null; }
         return elements.get(id);
       },
-      documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node,
+      documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node, createElementNS: node,
     },
     Option: function (text, value) { this.textContent = text; this.value = value; },
   });
   return elements;
 }
+
+test('quick links are opt-in and reject invalid destinations across dashboard types', t => {
+  const options = {
+    repository: undefined,
+    homeUrl: 'javascript:alert(1)',
+    repositoryUrl: 'https://docs.example.invalid/repository',
+    actionsUrl: 'https://user:secret@actions.example.invalid/',
+    links: [
+      { label: '<Docs>', url: 'https://docs.example.invalid/guides/a&b' },
+      { label: 'Malformed', url: 'https://' },
+      { label: 'Relative', url: '/private' },
+      { label: 'Backslash', url: 'https://docs.example.invalid\\private' },
+      { label: 'Unsafe query', url: 'https://docs.example.invalid/?token=secret' },
+      { label: 'Unsafe fragment', url: 'https://docs.example.invalid/#fragment' },
+      { label: 'Unsafe protocol', url: 'data:text/html,private' },
+      { label: 'Missing' },
+    ],
+  };
+  const { root, env, original, rerun, build } = fixture(t, options);
+  const gateId = 'gate-' + 'a'.repeat(32);
+  const gate = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { buildGateDashboard } from './framework/dashboard/build-dashboard.mjs';
+      await buildGateDashboard({ runId: '${gateId}', strategy: 'quick', environment: 'qa',
+        status: 'passed', stages: [] }, 'local', new Map());`],
+  { cwd: root, env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(gate.status, 0, gate.stderr);
+  for (const run of [original, rerun]) {
+    const result = build('local', run.id);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  for (const folder of [original.folder, rerun.folder, join(root, 'artifacts/quality-gates', gateId)]) {
+    const html = readFileSync(join(folder, 'dashboard/local/index.html'), 'utf8');
+    const section = html.match(/<section class="section quick-links"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(section);
+    assert.deepEqual([...section.matchAll(/href="([^"]+)"/g)].map(match => match[1]), [
+      'https://docs.example.invalid/repository', 'https://docs.example.invalid/guides/a&amp;b',
+    ]);
+    assert.match(section, /&lt;Docs&gt;/);
+    assert.doesNotMatch(html, /javascript:alert|token=secret|user:secret|github\.com\/undefined/);
+    assert.match(html, /class="brand" href="\.\/index\.html"/);
+  }
+
+  const local = fixture(t, { repository: undefined, homeUrl: undefined, links: undefined });
+  const result = local.build('local', local.original.id);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(readFileSync(join(local.original.folder, 'dashboard/local/index.html'), 'utf8'), /quick-links|undefined\/actions/);
+});
+
+test('missing private HTML or JSON keeps evidence scoped to the selected run', t => {
+  const { original, rerun, build } = fixture(t);
+  rmSync(join(rerun.folder, 'reports/playwright'), { recursive: true });
+  rmSync(join(rerun.folder, 'reports/json/results.json'));
+  write(join(rerun.folder, 'test-results/case/test-failed.png'), 'retained screenshot');
+  const result = build('local', rerun.id);
+  assert.equal(result.status, 0, result.stderr);
+  const dashboard = join(rerun.folder, 'dashboard/local');
+  const data = JSON.parse(readFileSync(join(dashboard, dataPath)));
+  assert.equal(data.executionIdentity.runId, rerun.id);
+  assert.equal(data.reports.playwright, false);
+  assert.equal(data.reportStatus.playwright.state, 'not-generated');
+  assert.equal(data.reportStatus.allure.state, 'available');
+  assert.equal(readFileSync(join(dashboard, 'allure/index.html'), 'utf8'), rerun.id + ' allure');
+  assert.equal(existsSync(join(dashboard, 'playwright/index.html')), false);
+  assert.equal(readFileSync(join(dashboard, data.artifacts[0].path), 'utf8'), 'retained screenshot');
+  assert.equal(data.artifacts[0].testId, undefined);
+  assert.equal(existsSync(join(original.folder, 'reports/playwright/index.html')), true);
+});
 
 test('explicit rerun builds private overviews and reports from its own execution', t => {
   const { original, rerun, latest, build } = fixture(t);
@@ -142,6 +210,89 @@ test('explicit rerun builds private overviews and reports from its own execution
   assert.match(build('public', rerun.id).stderr, /requires a matching authorized hosted execution/);
 });
 
+test('presentation uses saved consumer names and browser configuration for mixed and missing evidence', t => {
+  const { original, build } = fixture(t);
+  const summaryPath = join(original.folder, 'summary.json');
+  const reportPath = join(original.folder, 'reports/json/results.json');
+  const saved = JSON.parse(readFileSync(summaryPath));
+  const report = JSON.parse(readFileSync(reportPath));
+  saved.environment = 'sit';
+  saved.environmentLabel = 'Integration East';
+  saved.configuredBrowsers = ['chromium'];
+  saved.git = { workspace: 'non-git' };
+  saved.applicationSnapshot = { ledger: { name: 'Original Ledger', testDir: 'automation/tests/ledger' } };
+  report.config.metadata.environment = 'sit';
+  const spec = report.suites[0].specs[0];
+  spec.file = 'automation/tests/ledger/fixture.spec.ts';
+  spec.tests = ['expected', 'unexpected', 'flaky', 'skipped'].map(status => ({
+    projectName: 'chromium', status, results: [{ duration: 100 }],
+  }));
+  Object.assign(report.stats, { expected: 1, unexpected: 1, flaky: 1, skipped: 1 });
+  const directory = join(original.folder, 'dashboard/local');
+  function rebuild() {
+    write(summaryPath, JSON.stringify(saved));
+    write(reportPath, JSON.stringify(report));
+    const result = build('local', original.id);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(readFileSync(join(directory, dataPath)));
+  }
+  let data = rebuild();
+  let elements = render(directory, data);
+  assert.equal(elements.get('environment').textContent, 'Integration East');
+  assert.equal(elements.get('commit').textContent, 'Non-Git workspace');
+  assert.equal(elements.get('application-filter').hidden, true);
+  assert.match(elements.get('application-scope').textContent, /Original Ledger/);
+  assert.equal(elements.get('chromium-row').hidden, false);
+  assert.equal(elements.get('firefox-row').hidden, true);
+  for (const outcome of ['passed', 'failed', 'flaky', 'skipped']) {
+    assert.equal(elements.get(outcome).textContent, '1');
+    assert.equal(elements.get(outcome).dataset.state, outcome);
+  }
+
+  saved.applicationSnapshot.audit = { name: 'Audit', testDir: 'automation/tests/audit' };
+  saved.configuredBrowsers.push('firefox', 'webkit');
+  saved.browsers.push('firefox');
+  data = rebuild();
+  elements = render(directory, data);
+  assert.equal(elements.get('application-filter').hidden, false);
+  assert.equal(elements.get('firefox-status').textContent, 'Unavailable');
+  assert.equal(elements.get('webkit-status').textContent, 'Not Run');
+  assert.equal(elements.get('firefox-counts').textContent, '—');
+  const select = elements.get('application-filter');
+  select.value = 'audit';
+  select.onchange();
+  assert.equal(elements.get('passed').textContent, '—');
+
+  saved.browsers = ['chromium'];
+  saved.applicationSnapshot = {};
+  spec.tests = spec.tests.filter(test => test.status === 'expected');
+  Object.assign(report.stats, { unexpected: 0, flaky: 0, skipped: 0 });
+  elements = render(directory, rebuild());
+  assert.equal(elements.get('application-controls').hidden, true);
+  assert.equal(elements.get('failed').textContent, '0');
+  assert.equal(elements.get('failed').dataset.state, '');
+  assert.equal(elements.get('pass-percentage').dataset.state, 'passed');
+  elements = render(directory, { ...data, statistics: { total: 1, passed: 0, failed: 1, flaky: 0, skipped: 0, passPercentage: 0 } });
+  assert.equal(elements.get('pass-percentage').textContent, '0%');
+  assert.equal(elements.get('pass-percentage').dataset.state, 'failed');
+  elements = render(directory, { schemaVersion: 1, mode: 'local', qualityGate: {
+    runId: 'gate-' + 'a'.repeat(32), status: 'blocked', strategy: 'quick', counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
+    stages: [{ suite: 'smoke', status: 'blocked', browsers: ['chromium'], reportedBrowsers: ['chromium'],
+      additionalViolations: ['unexpected-skips'], evidence: './smoke/#artifacts' }, { suite: 'sanity', status: 'not-executed' }],
+  } });
+  assert.equal(elements.get('execution-status').dataset.state, 'blocked');
+  assert.equal(elements.get('execution-statistics').hidden, true);
+  assert.equal(elements.get('overview-title').textContent, 'Selected execution');
+  assert.equal(elements.get('browser').textContent, 'Chromium (partial selection)');
+  assert.equal(elements.get('gate-identity').hidden, false);
+  assert.equal(elements.get('artifacts').hidden, true);
+  const cards = elements.get('gate-stages').children;
+  assert.deepEqual(cards.map(card => card.children[1].textContent), ['Blocked', 'Not executed']);
+  assert.ok(cards[0].children.some(node => node.textContent === 'Additional policy violations: Unexpected skips.'));
+  assert.ok(cards[0].children.some(node => node.textContent === 'Run ID unavailable.'));
+  assert.equal(elements.get('gate-evidence-links').children[0].children[0].href, './smoke/#artifacts');
+});
+
 test('restarting preview on the same port changes the selected execution after the old server stops', async t => {
   const probe = createServer((_request, response) => response.end('ok')).listen(0, '127.0.0.1');
   await once(probe, 'listening');
@@ -186,7 +337,8 @@ test('restarting preview on the same port changes the selected execution after t
     assert.deepEqual(await readIdentity(), { runId: original.id });
     const collision = await preview(rerun.id).closed;
     assert.equal(collision.code, 1);
-    assert.match(collision.errors, /EADDRINUSE/);
+    assert.match(collision.errors, /EADDRINUSE.*DASHBOARD_PORT/);
+    assert.ok(existsSync(join(rerun.folder, 'dashboard/local/index.html')));
     assert.deepEqual(await readIdentity(), { runId: original.id });
     await before.stop();
 
@@ -195,6 +347,176 @@ test('restarting preview on the same port changes the selected execution after t
     assert.deepEqual(await readIdentity(), { runId: rerun.id, rerun: true, sourceRunId: original.id });
   } finally {
     await Promise.all(children.map(stop => stop()));
+  }
+});
+
+test('implicit preview retries occupied ports and stops at the end of the allowed range', async t => {
+  const { root, env, original, build } = fixture(t);
+  assert.equal(build('local', original.id).status, 0);
+  const previewEnv = Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== 'DASHBOARD_PORT'));
+  const servers = new Map();
+  t.after(async () => {
+    await Promise.all([...servers.values()].map(server => new Promise(resolve => server.close(resolve))));
+  });
+  for (let port = 8000; port <= 8010; port++) {
+    const server = createServer((_request, response) => response.end('reserved'));
+    server.listen(port, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      servers.set(port, server);
+    } catch (error) {
+      if (['EACCES', 'EPERM'].includes(error.code)) {
+        t.skip('Loopback listeners are blocked by sandbox permissions.');
+        return;
+      }
+      if (error.code !== 'EADDRINUSE') throw error;
+    }
+  }
+  const args = ['framework/dashboard/preview-dashboard.mjs', '--run=' + original.id];
+  const options = { cwd: root, env: { ...previewEnv, REPORT_MODE: 'local' } };
+  const exhausted = spawnSync(process.execPath, args, { ...options, encoding: 'utf8', timeout: 10000 });
+  assert.equal(exhausted.status, 1, exhausted.error?.message);
+  assert.match(exhausted.stderr, /8000–8010 are occupied.*DASHBOARD_PORT/);
+  if (!servers.has(8010)) {
+    t.diagnostic('The last candidate is already occupied by another process.');
+    return;
+  }
+  const last = servers.get(8010);
+  await new Promise(resolve => last.close(resolve));
+  servers.delete(8010);
+  const child = spawn(process.execPath, args, options);
+  const closed = once(child, 'close');
+  try {
+    const [message] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+    assert.match(String(message), /Dashboard preview: http:\/\/127\.0\.0\.1:8010\//);
+    const response = await fetch('http://127.0.0.1:8010' + prefix + dataPath, { signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).executionIdentity, { runId: original.id });
+    if (servers.has(8000)) assert.equal(await (await fetch('http://127.0.0.1:8000')).text(), 'reserved');
+  } finally {
+    child.kill();
+    await closed;
+  }
+});
+
+test('dashboard layout and navigation work across widths and themes', {
+  skip: !process.env.QA_DASHBOARD_TEST_BROWSER && 'Set QA_DASHBOARD_TEST_BROWSER to a Chromium executable.',
+}, async t => {
+  const destinations = {
+    Repository: 'https://links.example.invalid/repository',
+    'GitHub Actions': 'https://links.example.invalid/workflows',
+    Synthetic: 'https://links.example.invalid/home',
+  };
+  const { original, build } = fixture(t, { repositoryUrl: destinations.Repository,
+    actionsUrl: destinations['GitHub Actions'], homeUrl: destinations.Synthetic });
+  const result = build('local', original.id);
+  assert.equal(result.status, 0, result.stderr);
+  const directory = join(original.folder, 'dashboard/local');
+  const summary = JSON.parse(readFileSync(join(directory, dataPath)));
+  summary.artifactStatus = 'available';
+  summary.artifacts = [{ path: 'artifacts/report.pdf', name: 'report.pdf', size: 20 }];
+  summary.runtimeExecution = { type: 'independent' };
+  const exported = '  ' + JSON.stringify({ schemaVersion: 1, data: { custom: '<script>alert(1)</script>' } }) + '\n';
+  summary.runtime = ['chromium', 'firefox'].map(browser => ({
+    browser, runId: original.id, title: 'Records from an arbitrary consumer', testId: 'FIXTURE',
+    type: 'Receipt JSON', path: 'runtime/' + browser + '.json', name: browser + '.json',
+    retry: 0, repeatIndex: 0, size: Buffer.byteLength(exported),
+  }));
+  summary.runtimeStatus = { state: 'available' };
+  summary.runtimeZip = 'runtime/exports.zip';
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.QA_DASHBOARD_TEST_BROWSER });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('http://dashboard.test/**', route => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    if (file === dataPath) return route.fulfill({ json: summary });
+    if (summary.runtime.some(item => item.path === file)) return route.fulfill({ contentType: 'application/json', body: exported });
+    if (/^(?:index\.html|history\.html|assets\/[a-z.-]+)$/.test(file)) {
+      return route.fulfill({ path: join(directory, file) });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.route('https://links.example.invalid/**', route => route.fulfill({ status: 200, body: 'Configured destination' }));
+  for (const [caption, href] of Object.entries(destinations)) {
+    await page.goto('http://dashboard.test/index.html');
+    const response = page.waitForResponse(item => item.url() === href && item.request().isNavigationRequest());
+    await page.locator('.quick-links').getByRole('link', { name: caption, exact: true }).click();
+    assert.equal((await response).status(), 200);
+    assert.equal(page.url(), href);
+  }
+
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('http://dashboard.test/index.html');
+    const actions = page.locator('.artifact-actions a');
+    await actions.first().waitFor();
+    for (const theme of ['dark', 'light']) {
+      const themeButton = page.locator('#theme');
+      if (await page.locator('html').getAttribute('data-theme') !== theme) {
+        await themeButton.focus();
+        await page.keyboard.press('Enter');
+      }
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+      assert.equal(await themeButton.getAttribute('aria-pressed'), String(theme === 'light'));
+      assert.equal(await page.locator('html').evaluate(element => element.scrollWidth), width);
+      if (width > 390) assert.equal((await actions.nth(0).boundingBox()).y, (await actions.nth(1).boundingBox()).y);
+    }
+    assert.match(await page.locator('#runtime-kpis').textContent(), /Finalised exports 2 · Distinct test cases 1 · Distinct browsers 2/);
+    await page.locator('#filter-browser').selectOption('firefox');
+    assert.equal(await page.locator('#runtime-count').textContent(), 'Showing 1 of 2 exports');
+    assert.equal(await page.locator('#runtime-zip').getAttribute('href'), './runtime/exports.zip?download=exports.zip');
+    const exportRow = page.locator('#runtime-rows tr').first();
+    await exportRow.getByRole('button', { name: /View JSON/ }).click();
+    await page.locator('#json-content .json-string').first().waitFor();
+    assert.equal(await page.locator('#json-dialog script').count(), 0);
+    await page.getByRole('button', { name: 'Show envelope' }).click();
+    assert.equal(await page.locator('#json-content').textContent(), exported);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    if (width === 390) {
+      const downloaded = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download filtered ZIP' }).click();
+      const file = await downloaded;
+      assert.equal(file.suggestedFilename(), 'filtered-exports.zip');
+      const save = page.getByRole('link', { name: 'Save filtered exports (ZIP)' });
+      assert.equal(await save.isVisible(), true);
+      const [manual] = await Promise.all([page.waitForEvent('download'), save.click()]);
+      assert.equal(manual.suggestedFilename(), 'filtered-exports.zip');
+      assert.deepEqual(readFileSync(await manual.path()), readFileSync(await file.path()));
+      const { yauzl } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle');
+      const archive = readFileSync(await file.path());
+      await new Promise((resolve, reject) => {
+        yauzl.fromBuffer(archive, (error, zip) => {
+          if (error) { reject(error); return; }
+          try { assert.equal(zip.entryCount, 1); } catch (failure) { reject(failure); return; }
+          zip.on('error', reject);
+          zip.on('entry', entry => {
+            try { assert.equal(entry.fileName, 'firefox.json'); } catch (failure) { reject(failure); return; }
+            zip.openReadStream(entry, async (err, stream) => {
+              if (err) { reject(err); return; }
+              try {
+                const chunks = [];
+                for await (const chunk of stream) chunks.push(chunk);
+                assert.equal(Buffer.concat(chunks).toString(), exported);
+                resolve();
+              } catch (failure) { reject(failure); }
+            });
+          });
+        });
+      });
+    }
+    await page.getByRole('button', { name: 'Reset filters' }).click();
+    assert.equal(await page.locator('#runtime-filtered-save').isVisible(), false);
+    assert.equal(await page.locator('#runtime-rows tr:not(.evidence-detail-row)').count(), 2);
+    const overviewThemeRight = await page.locator('#theme').evaluate(button => button.getBoundingClientRect().right);
+    const historyLink = page.getByRole('link', { name: 'Execution History' });
+    await historyLink.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/history.html');
+    assert.equal(await page.getByRole('link', { name: 'Execution History' }).getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('#history-theme').evaluate(button => button.getBoundingClientRect().right), overviewThemeRight);
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
   }
 });
 

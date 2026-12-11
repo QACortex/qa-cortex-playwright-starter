@@ -37,8 +37,13 @@ const gitAvailable = spawnSync('git', ['--version'], { env }).status === 0;
 
 test('local Git capture handles clean, dirty, unborn, and ZIP checkouts', { skip: !gitAvailable }, t => {
   const root = temporary(t);
-  assert.equal(captureExecutionGit(root, env), null);
+  const describe = { describeWorkspace: true };
+  assert.deepEqual(captureExecutionGit(root, env, describe), { workspace: 'non-git' });
+  writeFileSync(join(root, '.git'), 'invalid metadata');
+  assert.equal(captureExecutionGit(root, env, describe), null);
+  rmSync(join(root, '.git'));
   git(root, 'init', '-q');
+  assert.equal(captureExecutionGit(root, env, describe), null);
   assert.equal(captureExecutionGit(root, env), null);
   const first = commit(root, 'First');
   assert.deepEqual(captureExecutionGit(root, env), { commit: first, dirty: false });
@@ -59,7 +64,7 @@ test('missing Git and misleading local SHA stay unavailable, while validated hos
     git(root, 'init', '-q');
     commit(root, 'First');
   }
-  assert.equal(captureExecutionGit(root, pathless), null);
+  assert.equal(captureExecutionGit(root, pathless, { describeWorkspace: true }), null);
   assert.equal(captureExecutionGit(root, { ...pathless, ...hosted, GITHUB_RUN_ATTEMPT: '' }), null);
   assert.deepEqual(captureExecutionGit(root, { ...pathless, ...hosted }), { commit: sha, dirty: null });
 });

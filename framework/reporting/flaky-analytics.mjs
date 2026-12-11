@@ -13,10 +13,15 @@ function rates(counts) {
   return { eligibleInstances, flakyRate: eligibleInstances ? counts.flaky / eligibleInstances * 100 : null };
 }
 
+function addEligible(target, eligible) {
+  for (const [identity, count] of eligible) target.set(identity, (target.get(identity) ?? 0) + count);
+}
+
 function measure(units) {
   const counts = emptyCounts();
   const browsers = new Map();
   const flaky = [];
+  const eligibleByTest = new Map();
   let available = 0, missing = 0, unknownApplicationInstances = 0;
   for (const { data, suite, completedAt } of units) {
     if (!data) {
@@ -32,19 +37,21 @@ function measure(units) {
     }
     available++;
     addCounts(counts, data.counts);
+    addEligible(eligibleByTest, data.eligibleByTest);
     for (const [browser, result] of data.browsers) {
       if (!browsers.has(browser)) browsers.set(browser, emptyCounts());
       addCounts(browsers.get(browser), result);
     }
     for (const occurrence of data.flaky) flaky.push({ ...occurrence, suite, completedAt });
   }
-  return { counts: available ? counts : null, browsers, flaky, unknownApplicationInstances,
+  return { counts: available ? counts : null, browsers, flaky, eligibleByTest, unknownApplicationInstances,
     coverage: !available ? 'unavailable' : missing || unknownApplicationInstances ? 'partial' : 'complete' };
 }
 
 function summarize(entries) {
   const counts = emptyCounts();
   const ranked = new Map();
+  const eligibleByTest = new Map();
   const browserCounts = new Map();
   const coverage = { complete: 0, partial: 0, unavailable: 0, unknownApplicationInstances: 0 };
   let lastFlakyAt = null;
@@ -52,6 +59,7 @@ function summarize(entries) {
     coverage[measurement.coverage]++;
     coverage.unknownApplicationInstances += measurement.unknownApplicationInstances;
     if (measurement.counts) addCounts(counts, measurement.counts);
+    addEligible(eligibleByTest, measurement.eligibleByTest);
     for (const [browser, result] of measurement.browsers) {
       if (!browserCounts.has(browser)) browserCounts.set(browser, emptyCounts());
       addCounts(browserCounts.get(browser), result);
@@ -79,20 +87,26 @@ function summarize(entries) {
       .map(([browser, counts]) => ({ browser, counts, ...rates(counts) })),
     ranking: [...ranked.values()].sort((a, b) => b.occurrences - a.occurrences ||
       compare(b.lastFlakyAt, a.lastFlakyAt) || compare(a.identity, b.identity))
-      .map(({ file, titlePath, applications, occurrences, browsers, lastFlakyAt, executions }) => ({
-        file, titlePath, application: applications.size === 1 ? [...applications][0] : null, occurrences, lastFlakyAt,
-        browsers: [...browsers].sort(([a], [b]) => compare(a, b)).map(([browser, occurrences]) => ({ browser, occurrences })),
-        executions: [...executions.values()].map(({ id, dashboardAvailable, stages }) => ({ id, dashboardAvailable, stages: [...stages] })),
-      })),
+      .map(({ identity, file, titlePath, applications, occurrences, browsers, lastFlakyAt, executions }) => {
+        const eligibleInstances = eligibleByTest.get(identity);
+        return {
+          file, titlePath, application: applications.size === 1 ? [...applications][0] : null, occurrences, lastFlakyAt,
+          eligibleInstances, flakyRate: occurrences / eligibleInstances * 100,
+          browsers: [...browsers].sort(([a], [b]) => compare(a, b)).map(([browser, occurrences]) => ({ browser, occurrences })),
+          executions: [...executions.values()].map(({ id, dashboardAvailable, stages }) => ({ id, dashboardAvailable, stages: [...stages] })),
+        };
+      }),
   };
 }
 
 export function collectFlakyAnalytics(options) {
   const { details, totals, groups } = collectHistoryTestDetails(options);
   const categories = { independent: [], qualityGate: [], failedTestRerun: [] };
+  const browserScoped = Boolean(options?.filters?.browsers);
   const records = details.map(({ record, testLevel, testStages }) => {
     const measurement = measure(testStages
-      ? testStages.filter(stage => stage.status !== 'not-executed')
+      ? testStages.filter(stage => stage.status !== 'not-executed' &&
+        (!browserScoped || !stage.data || stage.data.matchedBrowser))
       : [{ data: testLevel, completedAt: record.completedAt }]);
     const category = record.kind === 'gate' ? 'qualityGate' :
       record.executionType === 'failed-test-rerun' ? 'failedTestRerun' : 'independent';
@@ -100,6 +114,7 @@ export function collectFlakyAnalytics(options) {
     return {
       id: record.id, kind: record.kind, executionType: record.executionType, sourceRunId: record.sourceRunId,
       completedAt: record.completedAt, selection: record.selection, dashboardAvailable: record.dashboardAvailable,
+      environmentLabel: record.environmentLabel, applicationName: record.applicationName,
       status: record.status, outcome: record.outcome, metricsStatus: record.metricsStatus, passRate: record.passRate,
       frameworkVersion: record.frameworkVersion, configurationSchemaVersion: record.configurationSchemaVersion,
       comparison: record.comparison, coverage: measurement.coverage,

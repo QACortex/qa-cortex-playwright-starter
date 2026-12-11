@@ -81,6 +81,14 @@ Managed independent runs reuse their execution ID. Quality Gate stages and direc
 
 Each finalized file contains a versioned envelope with `runId`, `testId`, `testTitle`, `project`, `environment`, `repeatIndex`, `retry`, `executedAt`, `status`, and the business object under `data`. Finalization writes the file atomically using a hard link that fails if the destination already exists. A persistence error can fail the Playwright command. An abrupt termination can leave a hidden `.staging` directory.
 
+## Dashboard exports
+
+The runtime section shows the saved execution context and counts of finalised exports, distinct tests and browsers. Browser, test case and attempt filters narrow the table and its counts. **Download all exports (ZIP)** keeps its original scope. **Download filtered ZIP** packages the matching rows and is limited to 32 MiB of file content. Individual and ZIP downloads preserve the file bytes served by the dashboard. Public downloads use the reviewed export approved by the publication policy.
+
+**View** shows the business payload as highlighted JSON text. Use **Show envelope** to inspect the validated metadata and **Copy payload** or **Copy envelope** to copy the active view. Details show the passing attempt, its final logical test outcome and, for a gate stage, the parent gate outcome when recorded. A successful retry can therefore show Passed, Flaky and Blocked together.
+
+Playwright JSON can omit the native repeat ID. When multiple attempts cannot be distinguished by test title, project, start time and retry in the saved report, the dashboard avoids assigning a guessed logical outcome or listing duplicate evidence.
+
 ## Security and cleanup
 
 Pass an explicit allowlist of reusable business fields. Keep credentials, tokens, cookies, card data, personal details, headers, browser state and raw responses out of payloads and test titles. Git ignores generated files and staging, which remain readable locally.

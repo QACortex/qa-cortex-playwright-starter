@@ -8,7 +8,15 @@ This reference covers the 22 configuration topics from the original Playwright 1
 
 ### Environment Configuration
 
-Set `ENV` to a configured profile in the shell or `.env`. The framework defaults to QA when the selector is unset and rejects an explicit unknown selector. Each profile requires a primary `baseURL` for Playwright. Use optional `targets` for named URLs your tests resolve explicitly. The bundled Lab uses `targets.lab`. A single-application profile can be as simple as `qa: { baseURL: 'http://localhost:3000/' }`. See [test data management](test-data-management.md) for credential selection.
+Set `ENV` to a configured profile in the shell or `.env`. The runner uses `defaultEnvironment` when the selector is unset and rejects an explicit unknown selector. Each profile requires a primary `baseURL`. Use `label` for its display name and `targets` for other application URLs. See the [multi-application guide](multi-application.md) and [credential selection guide](test-data-management.md).
+
+```ts
+// Fields in config/project.config.ts
+defaultEnvironment: 'sit',
+environments: {
+  sit: { label: 'SIT', baseURL: 'http://127.0.0.1:3000/', targets: { ledger: 'http://127.0.0.1:3001/' } },
+},
+```
 
 ### Configure execution suites
 
@@ -359,10 +367,11 @@ The native context type also accepts the earlier device, region, appearance, net
 
 The active `baseURL` comes from the selected environment. Use `page.goto('/')` to visit the origin root or `page.goto('./')` to open the configured QA Cortex Shop under `/shop/`. Playwright resolves relative URLs with the standard URL constructor. With a base of `https://example.com/app/`, `./checkout` resolves to `/app/checkout`. Without the trailing slash on `/app`, it resolves to `/checkout`. A leading slash always starts at the origin root.
 
-The shared setting is `testIdAttribute: 'data-test'`. The shop flow mostly uses role and label locators. Where the rendered order details use `data-testid`, [OrderDetailsComponent](../automation/components/shop/order-details.component.ts) selects the attribute explicitly. Playwright 1.65.1 accepts a comma-separated attribute setting for migrations. Align any override with the target application's markup.
+Set `browser.testIdAttribute` in `config/project.config.ts` to match the attributes in your application. It defaults to `data-testid` when omitted. Existing explicit settings such as `data-test` still work. The supported Playwright version accepts a comma-separated list of attribute names for migrations.
 
 ```ts
-this.orderId = root.locator('[data-testid="order-id"]');
+// Add testIdAttribute: 'data-qa' to the existing browser settings.
+await page.getByTestId('order-id').textContent(); // Matches data-qa="order-id".
 ```
 
 
@@ -512,7 +521,7 @@ All rows describe the installed Playwright 1.65.1 public configuration. Properti
 | `proxy`, `offline`, `extraHTTPHeaders`, `ignoreHTTPSErrors`, `clientCertificates`, `serviceWorkers` | Use | Yes | Optional | 14 Network and Proxy | TLS validation remains on. |
 | `storageState`, `httpCredentials` | Use | Yes | Optional | 15 Authentication and Session | Saved state can contain credentials. |
 | `acceptDownloads`, `javaScriptEnabled`, `bypassCSP`, `contextOptions` | Use | Yes | Optional | 16 Browser Context | Dedicated runner properties take precedence. |
-| `baseURL`, `testIdAttribute` | Use | Yes | Enabled | 17 Application and Locator | Simulated shop URL and shared `data-test` default. |
+| `baseURL`, `testIdAttribute` | Use | Yes | Enabled | 17 Application and Locator | Configured environment URL and `data-testid` default. |
 | `globalSetup`, `globalTeardown` | Root | Yes | Runtime export setup active; standalone teardown optional | 18 Global Setup and Teardown | Single module or array. |
 | `projects`, `use`, `name`, `default`, `dependencies`, `teardown` | Root projects; root/project use and name; other keys project | Yes | Three desktop projects active; optional dependencies | 19 Project Configuration and Dependencies | See Project Configuration and Dependencies above. |
 | `webServer` | Root | Yes | Optional | 20 Web Server | One server or array in 1.65.1. |
@@ -530,8 +539,8 @@ Edit [`config/project.config.ts`](../config/project.config.ts) to adapt the dash
 | `name` | Project name used in report and dashboard titles |
 | `brand`, `brandMark` | Dashboard brand label and short mark |
 | `titleLines`, `description` | Dashboard heading and introduction |
-| `homeUrl`, `links` | HTTPS dashboard links without embedded credentials, query strings, or fragments |
-| `repository` | GitHub owner and repository used for repository and run links |
+| `homeUrl`, `repositoryUrl`, `actionsUrl`, `links` | Optional HTTPS dashboard destinations without embedded credentials, query strings, or fragments. Missing or invalid destinations are omitted. |
+| `repository` | Optional GitHub owner/repository slug used for hosted provenance and run links |
 | `previewPath` | Project-relative loopback prefix, such as `/my-project/` |
 | `defaultEnvironment`, `environments` | Default selector and target URLs for both applications |
 | `publication` | Optional, explicit repository and environment binding and reviewed policy module path under `automation/` |
@@ -540,5 +549,7 @@ Edit [`config/project.config.ts`](../config/project.config.ts) to adapt the dash
 | `evidence` | Native string modes for screenshots, videos, and traces |
 
 Browser device mappings, artifact paths, and reporter defaults live in [framework defaults](../framework/configuration/defaults.ts). A new application can use local and internal reports with no publication policy. Update the project repository identity separately from the trusted publication repository. Enable public publishing only after supplying and reviewing a policy for that repository. The framework validates path containment and hosted provenance and retains its mandatory content checks. Node loads the typed config directly under the version pinned in `.nvmrc`.
+
+Set `repositoryUrl` and `actionsUrl` explicitly to show those Quick Links. The separate optional `repository` owner/repository slug is used for hosted provenance and must match the approved publication repository when publishing. Local workspaces can omit the slug and all dashboard destinations. Keep fixture-only application URLs in the environment profile. The dashboard validates link syntax without checking endpoint reachability.
 
 Suite commands and direct Playwright runs validate the configuration before test discovery. Fix the reported properties in `config/project.config.ts` and run your command again. Environment profiles are numbered in file order in error messages. The validator reports expected types and allowed keys while withholding supplied values and unknown key names. Application URLs must use HTTP or HTTPS without embedded credentials. If you set `publication`, point it at an existing policy file under `automation/`.

@@ -68,7 +68,7 @@ function fixture(t, overrides = {}) {
       schemaVersion: 1, runId: gateId, strategy: 'release', environment: 'qa', startedAt, endedAt: stamp(9),
       durationMs: 9000, status: 'blocked', policy: { failOnFlaky: true, failOnSkipped: true },
       sequence: ['smoke', 'sanity', 'regression'], stages: [
-        { suite: 'smoke', status: 'passed', startedAt, endedAt: stamp(2), durationMs: 2000,
+        { suite: 'smoke', status: 'passed', browsers: ['chromium'], startedAt, endedAt: stamp(2), durationMs: 2000,
           planned: 1, executed: 1, counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 } },
         { suite: 'sanity', status: 'blocked', startedAt: stamp(2), endedAt: stamp(3) },
         { suite: 'regression', status: 'not-executed' },
@@ -97,7 +97,7 @@ async function preview(fixture, mode, args = [], env = {}) {
   ]);
   const origin = 'http://127.0.0.1:' + port;
   return {
-    get: path => fetch(origin + prefix + path, { signal: AbortSignal.timeout(5000) }),
+    get: (path, method = 'GET') => fetch(origin + prefix + path, { method, signal: AbortSignal.timeout(5000) }),
     raw: path => new Promise((resolve, reject) => {
       const request = httpRequest(origin, { path: prefix + path }, response => {
         response.resume();
@@ -120,7 +120,11 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   instance.build('local', ['--run=' + earlier.id]);
   instance.build('local', ['--run=' + current.id]);
   instance.gate('local');
+  const nestedTrace = 'stages/assets/artifacts/evidence/' + 'a'.repeat(24) + '.zip';
+  write(join(instance.root, 'artifacts/quality-gates', gateId, 'dashboard/local', nestedTrace), 'Nested stage trace');
   const prior = join(earlier.folder, 'dashboard/local');
+  const trace = 'artifacts/evidence/' + 'a'.repeat(24) + '.zip';
+  write(join(prior, trace), 'Archived trace');
   const outside = join(instance.root, 'outside');
   write(join(outside, 'index.html'), 'Unrelated fixture');
   symlinkSync(outside, join(prior, 'unsafe'), 'junction');
@@ -160,12 +164,30 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   assert.deepEqual(gates.records[0].stages.map(stage => stage.status), ['passed', 'blocked', 'not-executed']);
   assert.equal(gates.records[0].dashboardHref, prefix + gateURL);
   assert.equal((await server.get(gateURL)).status, 200);
+  const nested = await server.get(gateURL + nestedTrace);
+  assert.equal(nested.headers.get('content-disposition'), 'attachment; filename="trace.zip"');
+  assert.equal(await nested.text(), 'Nested stage trace');
 
   for (const path of [runURL(earlier.id), runURL(earlier.id) + 'history.html', runURL(earlier.id) + 'assets/dashboard.js',
     runURL(earlier.id) + 'playwright/index.html', runURL(earlier.id) + 'artifacts/test-results/download.pdf']) {
     assert.equal((await server.get(path)).status, 200, path);
   }
   assert.equal((await server.get(runURL(earlier.id) + 'history-data.json?suite=smoke')).status, 200);
+  const document = runURL(earlier.id) + 'artifacts/test-results/download.pdf';
+  const inline = await server.get(document);
+  assert.equal(inline.headers.get('content-disposition'), null);
+  const download = await server.get(document + '?download=download.pdf', 'HEAD');
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-disposition'), 'attachment; filename="download.pdf"');
+  assert.equal(Number(download.headers.get('content-length')), (await inline.arrayBuffer()).byteLength);
+  for (const query of ['download=evil%0D%0A.pdf', 'download=..%2Ffile.pdf', 'download=one.pdf&download=two.pdf', 'download=file.zip']) {
+    assert.equal((await server.get(document + '?' + query)).headers.get('content-disposition'), null);
+  }
+  const archivedTrace = await server.get(runURL(earlier.id) + trace);
+  assert.equal(archivedTrace.headers.get('content-disposition'), 'attachment; filename="trace.zip"');
+  assert.equal(archivedTrace.headers.get('content-type'), 'application/zip');
+  assert.equal(await archivedTrace.text(), 'Archived trace');
+  assert.equal((await server.get('index.html?download=index.html')).headers.get('content-disposition'), null);
   for (const path of [runURL(earlier.id) + '%2e%2e/index.html', runURL(earlier.id) + 'assets%2Fdashboard.js',
     runURL(earlier.id) + 'unsafe/index.html', runURL(earlier.id) + 'index.html::$DATA.json', runURL(cleaned.id),
     '_executions/independent/not-valid/', runURL(earlier.id) + 'dashboard/internal/index.html']) {
@@ -231,7 +253,8 @@ test('consumer dashboards and history survive changed and removed selectors with
     execution: { ...syntheticSettings.execution, suites, defaultSuite: 'complete' }, qualityGates: { gates, ...policy } });
   const { root } = instance;
   for (const { testDir } of Object.values(applications)) mkdirSync(join(root, testDir), { recursive: true });
-  const original = { suite: 'critical', environment: 'sit', application: 'payments', applicationSnapshot: applications };
+  const original = { suite: 'critical', environment: 'sit', environmentLabel: 'Integration East',
+    application: 'payments', applicationSnapshot: applications };
   const first = instance.run(21, { ...original, selectionFingerprint: 'a'.repeat(64) });
   const second = instance.run(22, { ...original, selectionFingerprint: 'b'.repeat(64) });
   const legacy = instance.run(23, { suite: 'functional', environment: 'preprod', application: null });
@@ -285,6 +308,8 @@ test('consumer dashboards and history survive changed and removed selectors with
   assert.deepEqual(options.applications, [null, 'payments']);
   const rows = await (await server.get('history-data.json?suite=critical&environment=sit&application=payments')).json();
   assert.deepEqual(rows.records.map(row => row.id), [second.id, first.id]);
+  assert.deepEqual(rows.records.map(row => [row.environmentLabel, row.applicationName]),
+    [['Integration East', '<b>Payments</b>'], ['Integration East', '<b>Payments</b>']]);
   assert.deepEqual(rows.groups[0].series.map(series => series.breakBefore), [null, 'execution-settings-changed']);
   assert.doesNotMatch(JSON.stringify(rows), /selectionFingerprint|applicationSnapshot|a{64}|b{64}/);
   assert.equal((await server.get(runURL(first.id))).status, 200);
@@ -326,11 +351,11 @@ test('consumer dashboards and history survive changed and removed selectors with
   assert.equal(oldDashboard.applications, undefined);
 
   const dom = new Map();
-  const node = () => ({ children: [], dataset: {}, childrenOptions: [],
+  const node = () => ({ children: [], dataset: {}, childrenOptions: [], classList: { add() {} },
     add(option) { this.childrenOptions.push(option); },
     setAttribute(name, value) { this[name] = String(value); },
     append(...children) { this.children.push(...children); },
-    replaceChildren() { this.children.length = 0; },
+    replaceChildren(...children) { this.children = children; },
     createTHead() { return this.insertRow(); },
     createTBody() { return this.insertRow(); },
     insertRow() { const child = node(); this.append(child); return child; },
@@ -347,12 +372,13 @@ test('consumer dashboards and history survive changed and removed selectors with
       if (id === 'execution-status' && initializing) { initializing = false; return null; }
       if (!dom.has(id)) dom.set(id, node());
       return dom.get(id);
-    }, documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node },
+    }, documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node, createElementNS: node },
     Option: function (name, value) { this.textContent = name; this.value = value; },
   });
   assert.equal(dom.get('application-filter').childrenOptions.find(item => item.value === 'payments').textContent, '<b>Payments</b>');
   assert.equal(dom.get('suite').textContent, 'Certification Gate');
-  assert.deepEqual(dom.get('gate-stages').children.map(panel => panel.children[0].textContent),
+  assert.equal(dom.get('browser').textContent, 'Unavailable');
+  assert.deepEqual(dom.get('gate-stages').children.map(panel => panel.children.slice(0, 2).map(item => item.textContent).join(' · ')),
     ['Critical · Passed', 'Functional · Blocked', 'End-to-end · Not executed', 'Complete · Not executed']);
   assert.deepEqual(hashes(protectedFiles), before);
 
@@ -365,10 +391,11 @@ test('consumer dashboards and history survive changed and removed selectors with
 });
 
 test('Public builds and serves its existing overview without loading the history engine', async t => {
-  const local = fixture(t);
+  const noLinks = { homeUrl: undefined, repository: undefined };
+  const local = fixture(t, noLinks);
   const execution = local.run(1);
   local.build('local', ['--run=' + execution.id]);
-  const instance = fixture(t);
+  const instance = fixture(t, noLinks);
   const engine = join(instance.root, 'framework/reporting/execution-history.mjs');
   renameSync(engine, engine + '.unavailable');
   instance.build('public');
@@ -385,6 +412,33 @@ test('Public builds and serves its existing overview without loading the history
   const server = await preview(instance, 'public');
   for (const path of ['history-data.json', 'history-data.json?view=flaky', 'history.html', 'assets/history.css', 'assets/history.js',
     'History.html', runURL(execution.id)]) assert.equal((await server.get(path)).status, 404);
+});
+
+test('Public output withholds private URLs while keeping approved links', async t => {
+  const privateHome = 'https://private.example.invalid/console';
+  const privateTarget = 'https://shared.example.invalid/private';
+  const publicHome = 'https://shared.example.invalid/docs';
+  const instance = fixture(t, {
+    publication: syntheticSettings.publication,
+    environments: { qa: { baseURL: publicHome }, sit: { baseURL: privateTarget } },
+    homeUrl: privateHome,
+    repositoryUrl: privateHome,
+    actionsUrl: privateHome,
+    links: [{ url: privateTarget + '/admin', label: 'Private administration' }, { url: publicHome, label: 'Documentation' }],
+  });
+  const policy = join(instance.root, 'automation/synthetic-policy.mjs');
+  writeFileSync(policy, readFileSync(policy, 'utf8').replace('approvedHosts: new Set()', "approvedHosts: new Set(['shared.example.invalid'])"));
+  instance.build('public');
+  const output = join(instance.root, 'artifacts/dashboard/public');
+  for (const name of ['index.html', 'playwright/index.html', 'allure/index.html']) {
+    const html = readFileSync(join(output, name), 'utf8');
+    assert.doesNotMatch(html, /private\.example\.invalid|shared\.example\.invalid\/private|Private administration/);
+  }
+  assert.match(readFileSync(join(output, 'index.html'), 'utf8'), /href="https:\/\/shared\.example\.invalid\/docs"/);
+  const { scanText } = await instance.load('security/public-content-validation.mjs');
+  assert.doesNotThrow(() => scanText(publicHome));
+  assert.throws(() => scanText('Report opened (' + privateTarget + '/admin).'), /private environment URL/);
+  assert.throws(() => scanText(privateTarget.replace('/private', '/%70rivate') + '/admin'), /private environment URL/);
 });
 
 test('flaky history scopes filters, redacts sensitive labels and serves only authorized dashboard links', async t => {
@@ -427,6 +481,10 @@ test('flaky history scopes filters, redacts sensitive labels and serves only aut
   assert.deepEqual(metrics.ranking.map(item => item.executions[0].dashboardHref), [null, prefix + runURL(earlier.id)]);
   assert.doesNotMatch(JSON.stringify(body), /synthetic-history-password|C:\/private|selectionFingerprint|independentRunId/);
   assert.equal((await local.get(runURL(earlier.id) + query)).status, 200);
+  const gateOptions = await (await local.get(query + '&kind=gate&options=1')).json();
+  assert.deepEqual(gateOptions.options.browsers, ['chromium']);
+  assert.equal((await local.get(query + '&kind=gate&browsers=chromium')).status, 200);
+  assert.equal((await local.get('history-data.json?kind=gate&browsers=chromium')).status, 400);
   const gateData = await (await local.get(query + '&kind=gate')).json();
   assert.equal(gateData.records[0].stages[2].status, 'not-executed');
   assert.equal(gateData.records[0].stages[2].counts, null);

@@ -43,12 +43,18 @@ function usesLegacySuites(execution) {
       !Object.hasOwn(suites[id], 'tag') && !Object.hasOwn(suites[id], 'matchAll'));
 }
 
-function validUrl(value, dashboard = false) {
+function validUrl(value) {
   const url = typeof value === 'string' ? URL.parse(value) : null;
   if (!url || url.username || url.password) return false;
-  return dashboard
-    ? url.protocol === 'https:' && !url.search && !url.hash
-    : ['https:', 'http:'].includes(url.protocol);
+  return ['https:', 'http:'].includes(url.protocol);
+}
+
+function dashboardUrl(value) {
+  if (!nonEmpty(value)) return null;
+  const text = value.trim();
+  if (!/^https:\/\//i.test(text) || /[\\?#]/.test(text) ||
+      [...text].some(character => character < ' ' || character === '\x7f') || !validUrl(text)) return null;
+  return URL.parse(text).href;
 }
 
 function allowedEnvironmentName(name) {
@@ -95,22 +101,24 @@ function validateProject() {
   }
 
   const identity = ['name', 'brand', 'brandMark', 'description'];
-  if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'previewPath',
+  if (record('project', settings, [...identity, 'titleLines', 'homeUrl', 'repository', 'repositoryUrl', 'actionsUrl', 'previewPath',
     'links', 'configurationSchemaVersion', 'defaultEnvironment', 'environments', 'applications', 'suitePreflight', 'authentication', 'reporting', 'publication', 'execution', 'browser', 'evidence', 'qualityGates'])) {
     for (const key of identity) expect(key, settings[key], nonEmpty(settings[key]), 'a non-empty string');
-    const { titleLines, homeUrl, repository, previewPath, links, defaultEnvironment, environments, execution,
+    const { titleLines, repository, previewPath, links, defaultEnvironment, environments, execution,
       publication, browser, evidence, qualityGates } = settings;
     expect('titleLines', titleLines, Array.isArray(titleLines) && titleLines.length === 2 &&
       nonEmpty(titleLines[0]) && nonEmpty(titleLines[1]), 'two non-empty strings');
-    expect('homeUrl', homeUrl, validUrl(homeUrl, true), 'an HTTPS URL without credentials, query or fragment');
-    expect('repository', repository, matches(repository, repositoryPattern), 'a GitHub owner/repository');
+    for (const key of ['homeUrl', 'repositoryUrl', 'actionsUrl']) {
+      if (settings[key] !== undefined) expect(key, settings[key], typeof settings[key] === 'string', 'a URL string');
+    }
+    if (repository !== undefined) expect('repository', repository, matches(repository, repositoryPattern), 'a GitHub owner/repository');
     expect('previewPath', previewPath, matches(previewPath, /^\/[a-z0-9_-]+\/$/), 'a path like /my-project/');
-    if (expect('links', links, Array.isArray(links), 'an array of dashboard links')) {
+    if (links !== undefined && expect('links', links, Array.isArray(links), 'an array of dashboard links')) {
       for (const [index, link] of links.entries()) {
         const path = `links[${index}]`;
         if (!record(path, link, ['label', 'url'])) continue;
         expect(`${path}.label`, link.label, nonEmpty(link.label), 'a non-empty string');
-        expect(`${path}.url`, link.url, validUrl(link.url, true), 'an HTTPS URL without credentials, query or fragment');
+        if (link.url !== undefined) expect(`${path}.url`, link.url, typeof link.url === 'string', 'a URL string');
       }
     }
     if (record('environments', environments)) {
@@ -118,7 +126,8 @@ function validateProject() {
       for (const [index, [name, targets]] of Object.entries(environments).entries()) {
         const path = `environments[profile #${index + 1}]`;
         expect(`${path} name`, name, allowedEnvironmentName(name), 'a lowercase non-production selector using letters, digits, hyphens or underscores');
-        if (!record(path, targets, ['baseURL', 'targets'])) continue;
+        if (!record(path, targets, ['baseURL', 'targets', 'label'])) continue;
+        if (targets.label !== undefined) expect(`${path}.label`, targets.label, validDisplayLabel(targets.label), 'a display label of 1–80 characters');
         const urlExpectation = 'an absolute HTTP or HTTPS URL without embedded credentials';
         expect(`${path}.baseURL`, targets.baseURL, validUrl(targets.baseURL), urlExpectation);
         if (targets.targets !== undefined && record(`${path}.targets`, targets.targets)) {
@@ -190,7 +199,11 @@ function validateProject() {
     }
     if (record('browser', browser, ['headless', 'testIdAttribute', 'actionTimeout', 'navigationTimeout'])) {
       expect('browser.headless', browser.headless, typeof browser.headless === 'boolean', 'a boolean');
-      expect('browser.testIdAttribute', browser.testIdAttribute, nonEmpty(browser.testIdAttribute), 'a non-empty string');
+      if (browser.testIdAttribute !== undefined) {
+        expect('browser.testIdAttribute', browser.testIdAttribute, typeof browser.testIdAttribute === 'string' &&
+          browser.testIdAttribute.split(',').every(name => /^[^\s"'<>/=\p{Cc}]+$/u.test(name.trim())),
+        'an HTML attribute name such as data-testid or a comma-separated list of names');
+      }
       integer('browser.actionTimeout', browser.actionTimeout, 0);
       integer('browser.navigationTimeout', browser.navigationTimeout, 0);
     }
@@ -292,13 +305,17 @@ function resolveSuite(id) {
   return { ...suite, grep };
 }
 
-const repositoryUrl = 'https://github.com/' + settings.repository;
+const repositoryUrl = settings.repository ? 'https://github.com/' + settings.repository : null;
 const artifactRoot = resolve(root, 'artifacts');
 const artifactPath = (...parts) => {
   const path = resolve(artifactRoot, ...parts);
   if (path !== artifactRoot && !path.startsWith(artifactRoot + sep)) throw new Error('Artifact path escapes its root.');
   return path;
 };
+
+function validDisplayLabel(value) {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 80 && [...value].every(character => character >= ' ' && character !== '\x7f');
+}
 
 function resolveEnvironment(env = process.env) {
   const { defaultEnvironment, environments } = settings;
@@ -453,10 +470,10 @@ function cleanExecution() {
 }
 
 module.exports = {
-  settings, defaults, root, repositoryUrl, frameworkVersion, configurationSchemaVersion, artifactPath, assertArtifactPath, resolveEnvironment,
+  settings, defaults, root, repositoryUrl, dashboardUrl, frameworkVersion, configurationSchemaVersion, artifactPath, assertArtifactPath, resolveEnvironment,
   isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
   resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution, runPath,
   gatePath, gateStage, executionArtifactPath, loadLocalEnvironment, defaultSuite, resolveSuite, qualityGates, resolveGate,
-  isSuiteId, allowedEnvironmentName,
+  isSuiteId, allowedEnvironmentName, validDisplayLabel,
 };
 

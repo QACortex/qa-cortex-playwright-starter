@@ -198,7 +198,7 @@ test('preserves cleaned and zero-test records while rejecting malformed, unsafe 
   const unverified = run(15);
   json(unverified.resultPath, report({ id: unverified.id, forbidOnly: false }));
   const incomplete = run(16);
-  json(incomplete.resultPath, report({ id: incomplete.id, selectedProjects: ['chromium', 'firefox'] }));
+  json(incomplete.resultPath, report({ id: incomplete.id, forbidOnly: false, selectedProjects: ['chromium', 'firefox'] }));
   const brokenSummary = run(8);
   writeFileSync(brokenSummary.summaryPath, '{"runId":');
   const largeSummary = run(9);
@@ -230,6 +230,8 @@ test('preserves cleaned and zero-test records while rejecting malformed, unsafe 
   assert.equal(byId.get(unknown.id).comparison.seriesId, null);
   assert.equal(byId.get(unverified.id).comparison.coverageVerified, false);
   assert.equal(byId.get(unverified.id).comparison.seriesId, null);
+  assert.equal(byId.get(unverified.id).comparison.reason, 'forbid-only-unverified');
+  assert.equal(byId.get(incomplete.id).comparison.reason, undefined);
   assert.equal(byId.get(incomplete.id).metricsStatus, 'partial');
   assert.equal(byId.get(incomplete.id).comparison.seriesId, null);
   assert.doesNotMatch(JSON.stringify(records), /fixture-private-history-value/);
@@ -488,8 +490,10 @@ test('suite launcher records only conservative selection scope and discovery wri
   assert.equal(invoke('--list').status, 0);
   assert.equal(existsSync(join(root, 'artifacts/runs')), false);
   let fullRunId;
+  let unguardedRunId;
   for (const [scope, args] of [
     ['suite', ['--project=chromium', '--workers=1', '--forbid-only']],
+    ['suite', ['--project=chromium', '--workers=1']],
     ['filtered', ['example.spec.ts', '--project=chromium']],
     ['filtered', ['--grep', 'Example']],
     ['filtered', ['--grep-invert', secret]],
@@ -505,12 +509,21 @@ test('suite launcher records only conservative selection scope and discovery wri
     assert.ok(id);
     if (scope === 'suite') {
       assert.equal(result.status, 0, result.error?.message ?? result.stderr);
-      fullRunId = id;
+      if (args.includes('--forbid-only')) fullRunId = id;
+      else unguardedRunId = id;
     }
     const summary = JSON.parse(readFileSync(join(root, 'artifacts/runs', id, 'summary.json')));
     assert.equal(summary.selectionScope, scope);
     assert.doesNotMatch(JSON.stringify(summary), new RegExp(secret));
   }
-  const fullRun = collect().records.find(row => row.id === fullRunId);
+  const { records } = collect();
+  const fullRun = records.find(row => row.id === fullRunId);
   assert.equal(fullRun?.comparison.eligibility, 'comparable', JSON.stringify(fullRun));
+  assert.equal(fullRun.comparison.reason, undefined);
+  const unguarded = records.find(row => row.id === unguardedRunId);
+  assert.deepEqual(unguarded.counts, fullRun.counts);
+  assert.equal(unguarded.metricsStatus, 'complete');
+  assert.equal(unguarded.comparison.eligibility, 'unavailable');
+  assert.equal(unguarded.comparison.seriesId, null);
+  assert.equal(unguarded.comparison.reason, 'forbid-only-unverified');
 });

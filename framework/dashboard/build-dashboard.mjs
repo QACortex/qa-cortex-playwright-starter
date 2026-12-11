@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, rea
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
+import { isRunId } from '../utilities/data-export.mts';
 import executionGit from '../configuration/execution-git.cjs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { publicationPolicy } from '../security/publication-policy.mjs';
@@ -44,11 +45,38 @@ function dashboardVersion(metadata, mode) {
   return version;
 }
 
-function dashboardGit(git) {
-  return { commit: git?.commit.slice(0, 7) ?? null, workingTreeDirty: git?.dirty ?? null };
+const reservedStagePaths = new Set(['assets', 'data', 'stages']);
+const stageDashboardPath = suite => reservedStagePaths.has(suite) ? 'stages/' + suite : suite;
+
+function recordedStageBrowsers(stage) {
+  const devices = Object.keys(project.defaults.browserDevices);
+  return Array.isArray(stage.browsers) && stage.browsers.length &&
+    stage.browsers.every(browser => devices.includes(browser)) ? [...new Set(stage.browsers)] : undefined;
 }
 
-export function createSummary(report, env = {}, now = new Date(), recordedBrowsers, applicationMappings = project.settings.applications) {
+function gateViolations(stage, policy) {
+  const violations = [];
+  if (stage.counts?.failed > 0) violations.push('failed-tests');
+  if (policy?.failOnFlaky === true && stage.counts?.flaky > 0) violations.push('flaky-tests');
+  if (policy?.failOnSkipped === true && stage.unexpectedSkipped > 0) violations.push('unexpected-skips');
+  return violations.filter(reason => reason !== stage.reason);
+}
+
+function dashboardGit(git, execution, mode) {
+  return { commit: git?.commit.slice(0, 7) ?? null, workingTreeDirty: git?.dirty ?? null,
+    ...(mode !== 'public' && !git && !execution?.hosted && execution?.git?.workspace === 'non-git' && { gitWorkspace: 'non-git' }),
+  };
+}
+
+function dashboardEnvironmentLabel(value, mode) {
+  if (!project.validDisplayLabel(value)) return undefined;
+  if (mode === 'public') {
+    try { scanJson(value); } catch { return undefined; }
+  }
+  return value.trim();
+}
+
+export function createSummary(report, env = {}, now = new Date(), recordedBrowsers, applicationMappings = project.settings.applications, configuredBrowsers) {
   const browsers = recordedBrowsers && env.REPORT_MODE !== 'public'
     ? Object.keys(project.defaults.browserDevices) : project.settings.execution.browsers;
   const browser = ['all', ...browsers].includes(env.SELECTED_BROWSER) ? env.SELECTED_BROWSER : null;
@@ -128,7 +156,10 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
   const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
   const runId = /^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '') ? env.GITHUB_RUN_ID : null;
   const recordedApplication = report?.config?.metadata?.application;
-  const browserResults = entries => browsers.map(project => {
+  const visibleBrowsers = Array.isArray(configuredBrowsers)
+    ? browsers.filter(name => configuredBrowsers.includes(name) || recordedBrowsers?.includes(name) ||
+      browser === name || total(projects[name].counts)) : browsers;
+  const browserResults = entries => visibleBrowsers.map(project => {
     const entry = entries[project];
     return {
       name: project,
@@ -151,7 +182,7 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
     suite: /^[a-z][a-z0-9-]{0,39}$/.test(env.SELECTED_SUITE ?? '') ? env.SELECTED_SUITE : null,
     startedAt,
     durationSeconds,
-    runUrl: runId ? `${project.repositoryUrl}/actions/runs/${runId}` : null,
+    runUrl: runId && project.repositoryUrl ? `${project.repositoryUrl}/actions/runs/${runId}` : null,
     updatedAt: now.toISOString(),
     statistics: statistics(counts),
     browsers: browserResults(projects),
@@ -159,7 +190,7 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
       runSelection.isRecordedApplication(recordedApplication))) && { executionApplication: recordedApplication }),
     ...(applicationMappings === null && { applicationOwnership: 'unavailable' }),
     ...(applications.size && { applications: [...applications.values()].map(({ id, name, counts, projects }) => ({
-      id, name, statistics: statistics(counts) ?? { ...emptyCounts(), total: 0, passPercentage: null },
+      id, name, statistics: statistics(counts) ?? (complete ? { ...emptyCounts(), total: 0, passPercentage: null } : null),
       browsers: browserResults(projects),
     })) }),
     reports: { playwright: false, allure: false },
@@ -204,37 +235,72 @@ function selectBrowser(report, selection, supported = browsers) {
   if (selection) return selection;
   const names = new Set();
   function walk(suites) {
-    for (const suite of suites ?? []) {
-      for (const spec of suite.specs ?? []) {
-        for (const test of spec.tests ?? []) if (supported.includes(test.projectName)) names.add(test.projectName);
+    if (!Array.isArray(suites)) return;
+    for (const suite of suites) {
+      for (const spec of Array.isArray(suite?.specs) ? suite.specs : []) {
+        for (const test of Array.isArray(spec?.tests) ? spec.tests : []) {
+          if (supported.includes(test?.projectName)) names.add(test.projectName);
+        }
       }
-      walk(suite.suites);
+      walk(suite?.suites);
     }
   }
-  if (Array.isArray(report?.suites)) walk(report.suites);
+  walk(report?.suites);
   return names.size === 1 ? [...names][0] : 'all';
 }
-const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js'];
+const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js', 'assets/icons.svg'];
 const historyFiles = ['history.html', 'assets/history.css', 'assets/history.js'];
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
 
-function dashboardHtml(template) {
-  const { name, brand, brandMark, homeUrl, titleLines, description, links } = project.settings;
+function publicDashboardLink(label, url) {
+  if (!url || !publicationPolicy?.approvedHosts.has(new URL(url).hostname)) return false;
+  const urls = profile => [profile.baseURL, ...Object.values(profile.targets ?? {})].map(value => new URL(value).href);
+  const publicEnvironment = project.settings.publication.environment;
+  const approvedUrls = urls(project.settings.environments[publicEnvironment]);
+  const origin = new URL(url).origin;
+  const sharedWithPrivate = Object.entries(project.settings.environments).some(([id, profile]) =>
+    id !== publicEnvironment && urls(profile).some(value => !approvedUrls.includes(value) && new URL(value).origin === origin));
+  if (sharedWithPrivate && !approvedUrls.includes(url)) return false;
+  try { scanJson([label, url]); return true; } catch { return false; }
+}
+
+function dashboardHtml(template, publicMode = false) {
+  const { name, brand, brandMark, homeUrl, repositoryUrl, actionsUrl, titleLines, description, links = [] } = project.settings;
+  if (publicMode) scanJson([name, brand, brandMark, description, ...titleLines]);
+  const destination = (label, value) => {
+    const url = project.dashboardUrl(value);
+    return !publicMode || publicDashboardLink(label, url) ? url : null;
+  };
+  const home = destination(brand, homeUrl);
+  const repository = destination('Repository', repositoryUrl);
   const link = ({ label, url }) => '<li><a href="' + escapeHtml(url) + '">' + escapeHtml(label)
     + ' <span aria-hidden="true">↗</span></a></li>';
-  const values = { NAME: name, BRAND: brand, MARK: brandMark, HOME: homeUrl, DESCRIPTION: description,
-    TITLE_FIRST: titleLines[0], TITLE_SECOND: titleLines[1], REPOSITORY: project.repositoryUrl };
-  return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => key === 'PROJECT_LINKS'
-    ? [{ label: brand, url: homeUrl }, ...links].map(link).join('\n')
+  const quickLinks = [
+    { label: 'Repository', url: repository },
+    { label: 'GitHub Actions', url: destination('GitHub Actions', actionsUrl) },
+    { label: brand, url: home },
+    ...links.map(({ label, url }) => ({ label, url: destination(label, url) })),
+  ].filter(item => item.url);
+  const sections = {
+    QUICK_LINKS: quickLinks.length
+      ? '<section class="section quick-links" aria-labelledby="links-title"><h2 id="links-title">Quick links</h2><ul>\n' +
+        quickLinks.map(link).join('\n') + '\n</ul></section>'
+      : '',
+    LICENCE: repository && repository.replace(/\/$/, '') === project.repositoryUrl
+      ? '<a href="' + escapeHtml(project.repositoryUrl) + '/blob/main/LICENSE">MIT licence</a>' : 'MIT licence',
+  };
+  const values = { NAME: name, BRAND: brand, MARK: brandMark, HOME: home ?? './index.html', DESCRIPTION: description,
+    TITLE_FIRST: titleLines[0], TITLE_SECOND: titleLines[1], REPOSITORY: destination('Repository', project.repositoryUrl) ?? '' };
+  return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => Object.hasOwn(sections, key) ? sections[key]
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
-export function dashboardFiles(showHistory) {
+export function dashboardFiles(showHistory, publicMode = false) {
   const names = showHistory ? [...staticFiles, ...historyFiles] : staticFiles;
   const files = new Map(names.map(name => [name, readFileSync(resolve(source, name))]));
-  let overview = dashboardHtml(files.get('index.html').toString('utf8'));
+  let overview = dashboardHtml(files.get('index.html').toString('utf8'), publicMode);
   if (showHistory) {
     overview = overview.replace('<main class="shell" id="main">', '<main class="shell" id="main">\n' +
       '    <div class="history-tabs" role="navigation" aria-label="Execution views">' +
@@ -269,15 +335,14 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   project.assertArtifactPath(output);
   const paths = project.defaults.reporting.paths;
   const { reportPath, reportRoot } = resolveDashboardReportInputs(run ? runSelection.artifact(run, paths.json) : jsonPath);
-  if (run) {
+  if (run || gate) {
     try {
       runSelection.assertArtifactFile(reportPath);
     } catch (error) {
-      if (error.code === 'ENOENT') throw new Error('Playwright JSON report unavailable for the selected run.', { cause: error });
-      throw error;
+      if (error.code !== 'ENOENT' || mode === 'public' || run?.hosted) throw error;
     }
     for (const dir of [paths.reports, paths.testResults, paths.runtimeExports]) {
-      project.assertArtifactPath(runSelection.artifact(run, dir));
+      project.assertArtifactPath(gate ? project.gatePath(gate.run, gate.stage, dir) : runSelection.artifact(run, dir));
     }
   }
   let report;
@@ -294,11 +359,16 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   const reportedEnvironment = report?.config?.metadata?.environment;
   const reportedRunId = report?.config?.metadata?.independentRunId;
   const reportedStart = timestamp(report?.stats?.startTime);
-  if (run && (reportedEnvironment !== run.environment ||
+  if (run && report && (reportedEnvironment !== run.environment ||
       (reportedRunId === undefined ? !reportedStart || reportedStart < run.startedAt || reportedStart > run.completedAt
         : reportedRunId !== run.runId) ||
       (report?.config?.metadata?.application ?? null) !== run.application)) {
     throw new Error('Playwright JSON does not match the selected run metadata.');
+  }
+  if (gate && report && (reportedEnvironment !== gate.execution.environment || reportedRunId !== undefined ||
+      report.config?.metadata?.application != null || (gate.startedAt && (!reportedStart || reportedStart < gate.startedAt)) ||
+      (gate.endedAt && (!reportedStart || reportedStart > gate.endedAt)))) {
+    throw new Error('Playwright JSON does not match the selected gate stage.');
   }
   const filteredApplication = Object.hasOwn(report?.config?.metadata ?? {}, 'application');
   const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: project.defaultSuite, ...variables,
@@ -312,17 +382,23 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   const publicationEnvironmentMatches = env.ENV === project.settings.publication?.environment &&
     (reportedEnvironment === undefined || reportedEnvironment === env.ENV);
   if (mode === 'public' && (!publicationEnvironmentMatches || filteredApplication)) env.PUBLIC_DEMO_APPROVED = 'false';
-  const recordedBrowsers = run && mode !== 'public' ? run.browsers ?? [] : run?.browsers;
-  const browserSelection = run && mode !== 'public' && recordedBrowsers.length
+  const privateExecution = mode !== 'public' && (run || gate);
+  const recordedBrowsers = privateExecution ? run?.browsers ?? gate?.browsers ?? [] : run?.browsers;
+  const browserSelection = mode !== 'public' && recordedBrowsers?.length
     ? recordedBrowsers.length === 1 ? recordedBrowsers[0] : 'all'
-    : run ? undefined : variables.SELECTED_BROWSER;
+    : run || privateExecution ? undefined : variables.SELECTED_BROWSER;
   env.SELECTED_BROWSER = selectBrowser(report, browserSelection,
     recordedBrowsers ? Object.keys(project.defaults.browserDevices) : undefined);
   const execution = run ?? gate?.execution;
   const applicationMappings = execution && mode !== 'public' ? execution.applicationSnapshot ?? null : project.settings.applications;
-  const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings);
+  const configuredBrowsers = privateExecution
+    ? execution.configuredBrowsers ?? [] : project.settings.execution.browsers;
+  const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings, configuredBrowsers);
+  const environmentLabel = dashboardEnvironmentLabel(execution ? execution.environmentLabel
+    : project.settings.environments[summary.environment]?.label, mode);
+  if (environmentLabel) summary.environmentLabel = environmentLabel;
   const git = executionGit.recordedExecutionGit(execution);
-  Object.assign(summary, dashboardGit(git));
+  Object.assign(summary, dashboardGit(git, execution, mode));
   if (run && (mode === 'local' || mode === 'internal')) {
     const rerun = run.executionType === 'failed-test-rerun';
     summary.executionIdentity = {
@@ -330,6 +406,14 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
       ...(rerun && { rerun: true, ...(run.sourceRunId && { sourceRunId: run.sourceRunId }) }),
     };
   }
+  if (gate) {
+    summary.gateParent = reservedStagePaths.has(gate.stage) ? '../../' : '../';
+    if (mode !== 'public') {
+      summary.runtimeExecution = { type: 'gate-stage', gateId: gate.run, gateOutcome: gate.execution.status };
+      if (isRunId(gate.runId)) summary.executionIdentity = { runId: gate.runId };
+    }
+  }
+  if (run && mode !== 'public') summary.runtimeExecution = { type: run.executionType };
   if (mode === 'public') scanJson(summary.suite);
   if (run) Object.assign(summary, dashboardVersion(run, mode));
   if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (
@@ -352,7 +436,7 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
     name, { state: reportRoot ? 'not-generated' : 'not-applicable', reason: reportRoot
       ? 'No report index was found.' : 'A standalone JSON report supplies statistics only.' },
   ]));
-  const files = dashboardFiles(mode !== 'public' && !gate);
+  const files = dashboardFiles(mode !== 'public' && !gate, mode === 'public');
   if (mode === 'public') {
     const reports = reportRoot ? await preparePublicReports(reportRoot, summary, env, report,
       (name, state, reason) => { summary.reportStatus[name] = { state, reason }; }) : new Map();
@@ -369,16 +453,18 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
     }
     const unavailable = readFileSync(resolve(source, 'report-unavailable.html'), 'utf8');
     for (const [name, title] of [['playwright', 'Playwright HTML Report'], ['allure', 'Allure Report']]) {
-      if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title)));
+      if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title), true));
     }
   } else {
-    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run) });
+    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run), report, output,
+      managed: Boolean(run || gate), startedAt: run?.startedAt ?? gate?.startedAt ?? summary.startedAt,
+      runId: run?.runId ?? gate?.runId, applicationMappings });
   }
   const runtimePath = gate ? project.gatePath(gate.run, gate.stage, project.defaults.reporting.paths.runtimeExports)
     : runSelection.artifact(run, paths.runtimeExports);
   await collectRuntimeData(runtimePath, report, mode,
     env.PUBLIC_DEMO_APPROVED === 'true' && project.isHostedPublication(env) &&
-      env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary, run?.runId, applicationMappings);
+      env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary, run?.runId ?? gate?.runId, applicationMappings);
   summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
   if (mode !== 'public' && !gate) {
     if (run) runSelection.assertArtifactTree(output);
@@ -449,34 +535,44 @@ export async function buildGateDashboard(gate, mode, decisions) {
   const stages = [];
   for (const stage of gate.stages) {
     const { suite, status, reason, durationMs, planned, executed, counts, retries } = stage;
-    const view = { suite, status, reason, durationMs, planned, executed, counts, retries, reports: {} };
+    const browsers = recordedStageBrowsers(stage);
+    const stageRunId = status !== 'not-executed' && isRunId(stage.runId) ? stage.runId : undefined;
+    const view = { suite, status, reason, durationMs, planned, executed, counts, retries, browsers,
+      ...(mode !== 'public' && stageRunId && { runId: stageRunId }),
+      additionalViolations: gateViolations(stage, gate.policy), reports: {} };
     stages.push(view);
-    if (stage.exitCode === null) continue;
+    if (status === 'not-executed' || stage.exitCode === null) continue;
     try {
       const result = await generate({
         variables: {
           ...process.env, ENV: gate.environment, REPORT_MODE: mode, SELECTED_SUITE: suite,
-          SELECTED_BROWSER: project.settings.execution.suites[suite].browsers.length === 1
-            ? project.settings.execution.suites[suite].browsers[0] : 'all',
+          ...(mode === 'public' && { SELECTED_BROWSER: project.settings.execution.suites[suite].browsers.length === 1
+            ? project.settings.execution.suites[suite].browsers[0] : 'all' }),
           TEST_OUTCOME: stage.status === 'interrupted' ? 'interrupted' : stage.exitCode === 0 ? 'success' : 'failure',
           PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
         },
         jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
-        gate: { run: gate.runId, stage: suite, execution: gate },
+        gate: { run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId,
+          startedAt: stage.startedAt, endedAt: stage.endedAt },
       });
       // Only a completed, validated stage tree enters the publishable dashboard.
-      const stagePath = ['assets', 'data', 'stages'].includes(suite) ? 'stages/' + suite : suite;
+      const stagePath = stageDashboardPath(suite);
       const destination = resolve(output, stagePath);
       project.assertArtifactPath(destination);
       mkdirSync(dirname(destination), { recursive: true });
       renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
       for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${stagePath}/${name}/`;
+      view.dashboard = `./${stagePath}/`;
+      view.reportStatus = result.reportStatus;
+      view.reportedBrowsers = result.browsers.filter(browser => total(browser.counts) > 0).map(browser => browser.name);
+      if (result.artifacts.length) view.evidence = `./${stagePath}/#artifacts`;
+      if (result.runtime.length) view.runtime = `./${stagePath}/#runtime`;
       if (result.runtime.length || result.artifacts.length) view.downloads = `./${stagePath}/#runtime`;
     } catch {
       console.warn('Stage dashboard unavailable for ' + suite + '.');
     }
   }
-  for (const [name, bytes] of dashboardFiles(mode !== 'public')) {
+  for (const [name, bytes] of dashboardFiles(mode !== 'public', mode === 'public')) {
     const to = resolve(output, name);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, bytes);
@@ -484,8 +580,8 @@ export async function buildGateDashboard(gate, mode, decisions) {
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
   writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
-    schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate)),
-    qualityGate: { strategy, environment, status, startedAt, endedAt, durationMs,
+    schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate), gate, mode),
+    qualityGate: { ...(mode !== 'public' && { runId: gate.runId }), strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
   }, null, 2) + '\n');
   return output;

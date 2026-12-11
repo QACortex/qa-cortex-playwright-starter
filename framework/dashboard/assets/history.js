@@ -21,20 +21,21 @@ const labels = {
 };
 const label = value => Object.hasOwn(labels, value) ? labels[value] :
   typeof value === 'string' && value ? value[0].toUpperCase() + value.slice(1) : missing;
-const recordedLabel = value => {
-  const starter = { qa: 'QA', uat: 'UAT' };
-  return Object.hasOwn(starter, value) ? starter[value] :
-    typeof value === 'string' && value ? value.split(/[-_]/).map(label).join(' ') : missing;
-};
+const recordedLabel = value => typeof value === 'string' && value ? value.split(/[-_]/).map(label).join(' ') : missing;
+const environmentLabel = value => typeof value === 'string' && value ? value.toUpperCase() : missing;
 const number = value => Number.isFinite(value) ? numberFormat.format(value) : missing;
 const percent = value => Number.isFinite(value) ? percentFormat.format(value) : missing;
 const duration = value => Number.isFinite(value) ? number(value / 1000) + ' s' : missing;
 const date = value => Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) + ' UTC' : missing;
+const executionDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const executionTimeFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', hourCycle: 'h23', timeZone: 'UTC' });
 const browserNames = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
 const browserName = value => typeof value === 'string' && value.trim()
   ? Object.hasOwn(browserNames, value) ? browserNames[value] : value : missing;
 const browserSet = values => Array.isArray(values) && values.length ? values.map(browserName).join(' + ') : missing;
 const application = id => id === null ? 'All applications' : recordedLabel(id);
+const executionEnvironment = row => row.environmentLabel ?? environmentLabel(row.selection.environment);
+const executionApplication = row => row.applicationName ?? application(row.selection.application);
 const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
 let kind = 'independent';
 let view = 'trends';
@@ -76,7 +77,7 @@ function populate(options, preserve) {
   const definitions = {
     suite: options.suites.map(value => [value, recordedLabel(value)]),
     strategy: options.strategies.map(value => [value, recordedLabel(value) + ' Gate']),
-    environment: options.environments.map(value => [value, recordedLabel(value)]),
+    environment: options.environments.map(value => [value, environmentLabel(value)]),
     application: options.applications.map(value => [value ?? 'all', application(value)]),
     browsers: options.browsers.map(value => [value, browserSet(value.split(','))]),
   };
@@ -90,27 +91,51 @@ function populate(options, preserve) {
     select.value = selected;
   }
   for (const name of ['suite', 'strategy', 'application', 'browsers']) {
-    const visible = name === 'strategy' ? kind === 'gate' : kind === 'independent';
+    const visible = name === 'strategy' ? kind === 'gate' : kind === 'independent' ||
+      (name === 'browsers' && view === 'flaky' && options.browsers.length > 0);
     element(name + '-field').hidden = !visible;
     form.elements.namedItem(name).disabled = !visible;
   }
 }
 
-function dashboardLink(record) {
+function dashboardLink(record, compact = false) {
   if (typeof record.dashboardHref !== 'string') return html('span', missing);
   const url = new URL(record.dashboardHref, location.href);
   if (url.origin !== location.origin || !/^\/[a-z0-9_-]+\/_executions\/(?:independent|gate)\/(?:run-[A-Za-z0-9-]+|gate-[a-f0-9]{32})\/$/.test(url.pathname)) {
     return html('span', missing);
   }
-  const link = html('a', 'Open dashboard');
+  const link = html('a', compact ? undefined : 'Open dashboard');
   link.href = url.pathname;
   link.setAttribute('aria-label', 'Open dashboard for ' + record.id);
+  if (compact) {
+    link.className = 'icon-action';
+    link.setAttribute('title', 'Open dashboard for ' + record.id);
+    link.append(historyIcon('open'));
+  }
   return link;
+}
+
+function outcomeBadge(outcome) {
+  const badge = html('span', label(outcome));
+  badge.className = 'status history-outcome';
+  if (typeof outcome === 'string') badge.setAttribute('data-state', outcome);
+  return badge;
+}
+
+function executionTimestamp(value, stacked = false) {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return html('span', missing);
+  const time = html('time');
+  time.dateTime = value;
+  if (stacked) time.className = 'history-stacked-time';
+  time.append(html('span', executionDateFormat.format(timestamp)), ' ',
+    html('span', executionTimeFormat.format(timestamp) + ' UTC'));
+  return time;
 }
 
 function applicationCell(record) {
   const selected = record.selection.application;
-  const cell = html('div', application(selected));
+  const cell = html('div', executionApplication(record));
   if (selected !== null) return cell;
   if (!record.applicationResults) {
     const note = html('p', 'Application breakdown unavailable');
@@ -148,6 +173,9 @@ function comparisonReason(record) {
   if (stages?.some(stage => stage.populationVerification === 'legacy')) return 'A legacy gate stage has no discovery fingerprint.';
   if (stages?.some(stage => stage.populationVerification === 'unavailable')) return 'Stage population could not be verified.';
   if (comparison?.population === 'unknown') return 'The test population could not be confirmed.';
+  if (comparison?.reason === 'forbid-only-unverified') {
+    return 'Playwright did not verify that focused tests were forbidden. For a comparable Regression run, use npm run test:regression -- --forbid-only.';
+  }
   if (comparison?.coverageVerified === false) return 'Full execution coverage could not be verified.';
   if (record.passRate === null && record.metricsStatus === 'complete') return 'No test instances contribute to a pass rate.';
   if (record.frameworkVersion === null || record.configurationSchemaVersion === null) return 'Framework or schema version was not recorded.';
@@ -168,7 +196,7 @@ function comparisonNote(record) {
   if (seriesId) {
     const reason = record.coverage && (record.coverage !== 'complete' || record.eligibleInstances === 0)
       ? unavailableMetricReason(record) : 'Results and execution coverage were verified.';
-    note.append(html('span', 'Eligible · Series ' + seriesId), html('small', reason));
+    note.append(html('span', 'Eligible for trends'), html('small', reason));
   } else {
     const state = record.comparison?.eligibility === 'excluded' ? 'Excluded from trends' : 'Comparison unavailable';
     note.append(html('span', state), html('small', comparisonReason(record)));
@@ -178,6 +206,7 @@ function comparisonNote(record) {
 
 function table(records) {
   const gate = kind === 'gate';
+  element('results-table').dataset.kind = kind;
   const headers = gate ? ['Completed (UTC)', 'Execution ID', 'Strategy', 'Environment', 'Outcome', 'Final counts', 'Duration', 'Stages', 'Dashboard']
     : ['Completed (UTC)', 'Execution ID', 'Suite', 'Environment', 'Application', 'Browsers', 'Execution type and scope',
       'Outcome', 'Final counts', 'Pass rate', 'Duration', 'Framework', 'Dashboard'];
@@ -196,10 +225,13 @@ function table(records) {
   for (const record of records) {
     const row = html('tr');
     const selection = record.selection;
-    const cells = [date(record.completedAt), html('code', record.id)];
+    const cells = [executionTimestamp(record.completedAt, true), executionIdentifier(record.id)];
     if (gate) {
       const stages = html('details');
-      stages.append(html('summary', record.stages.length + ' stages'));
+      stages.className = 'history-compact-disclosure';
+      const toggle = html('summary');
+      toggle.append(historyIcon('chevron'), html('span', record.stages.length + ' stages'));
+      stages.append(toggle);
       const list = html('ol');
       for (const stage of record.stages) {
         const note = gatePopulationNotes[stage.populationVerification];
@@ -208,23 +240,25 @@ function table(records) {
         list.append(html('li', details.join(' · ')));
       }
       stages.append(list);
-      const gateDetails = html('div');
-      gateDetails.append(comparisonNote(record), stages);
-      cells.push(recordedLabel(record.strategy) + ' Gate', recordedLabel(selection.environment), label(record.outcome), countText(record.counts),
-        duration(record.durationMs), gateDetails);
+      stages.append(comparisonNote(record));
+      cells.push(recordedLabel(record.strategy) + ' Gate', executionEnvironment(record), outcomeBadge(record.outcome), countText(record.counts),
+        duration(record.durationMs), stages);
     } else {
-      const execution = html('div', [label(record.executionType), label(selection.scope)].join(' · '));
-      execution.append(comparisonNote(record));
-      cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), applicationCell(record),
+      const execution = html('details');
+      execution.className = 'history-compact-disclosure';
+      const toggle = html('summary');
+      toggle.append(historyIcon('chevron'), html('span', [label(record.executionType), label(selection.scope)].join(' · ')));
+      execution.append(toggle, comparisonNote(record));
+      cells.push(recordedLabel(selection.suite), executionEnvironment(record), applicationCell(record),
         browserSet(selection.browsers), execution,
-        label(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
+        outcomeBadge(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
         countText(record.counts), percent(record.passRate), duration(record.durationMs), record.frameworkVersion ?? missing);
     }
     if (record.metricsStatus === 'partial') {
       const index = gate ? 5 : 8;
       cells[index] += ' · Partial results';
     }
-    cells.push(dashboardLink(record));
+    cells.push(dashboardLink(record, true));
     for (const value of cells) {
       const cell = html('td');
       cell.append(value);
@@ -244,13 +278,16 @@ function svg(tag, attributes, text) {
 
 const chartRedraw = new Map();
 
-function axis(target, count, max, format, title, units) {
+function axis(target, count, max, format, title, units, bars = false) {
   const ticks = Array.from({ length: 5 }, (_, index) => max * index / 4);
   const left = Math.max(46, ...ticks.map(value => format(value).length * 8 + 14));
   const availableWidth = Math.floor(target.clientWidth || 0);
-  const width = Math.max(268, left + count * 22 + 18, availableWidth);
+  const width = Math.max(240, left + count * 26 + 18, availableWidth || 268);
   const right = width - 18, top = 14, bottom = 166;
-  const x = index => left + (index + .5) * (right - left) / count;
+  const barWidth = Math.min(112, (right - left) / count * .66);
+  const inset = bars ? barWidth / 2 + 4 : 10;
+  const span = right - left - 2 * inset;
+  const x = index => count === 1 ? (left + right) / 2 : left + inset + index * span / (count - 1);
   const y = value => bottom - value / max * (bottom - top);
   const chart = svg('svg', { viewBox: '0 0 ' + width + ' 196', width, height: 196, role: 'group', 'aria-label': title });
   const viewport = html('div');
@@ -264,7 +301,7 @@ function axis(target, count, max, format, title, units) {
     chart.append(svg('line', { x1: left, x2: right, y1: y(value), y2: y(value), class: 'axis' }),
       svg('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, format(value)));
   }
-  const step = Math.max(1, Math.ceil(48 * count / (right - left)));
+  const step = Math.max(1, Math.ceil(42 * (count - 1) / span));
   for (let index = 0; index < count; index += step) {
     chart.append(svg('text', { x: x(index), y: bottom + 22, 'text-anchor': 'middle' }, number(index + 1)));
   }
@@ -278,7 +315,7 @@ function axis(target, count, max, format, title, units) {
     return caption;
   };
   target.replaceChildren(axisLabel(units), viewport, axisLabel('Execution order · oldest to newest'), readout);
-  return { chart, x, y, top, bottom, readout, barWidth: Math.min(30, (right - left) / count * .64) };
+  return { chart, x, y, top, bottom, readout, barWidth };
 }
 
 function describeMark(plot, node, detail) {
@@ -288,6 +325,10 @@ function describeMark(plot, node, detail) {
   node.append(svg('title', {}, detail));
   node.addEventListener('focus', () => { plot.readout.textContent = detail; });
   node.addEventListener('blur', () => { plot.readout.textContent = ''; });
+  node.addEventListener('pointerenter', () => { plot.readout.textContent = detail; });
+  node.addEventListener('pointerleave', () => {
+    if (document.activeElement !== node) plot.readout.textContent = '';
+  });
   plot.chart.append(node);
 }
 
@@ -330,7 +371,7 @@ function resultChart(records) {
   }
   const max = records.reduce((maximum, record) =>
     Math.max(maximum, record.counts ? outcomes.reduce((sum, key) => sum + record.counts[key], 0) : 0), 1);
-  const plot = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Test instances');
+  const plot = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Test instances', true);
   const { x, y, barWidth } = plot;
   let unavailable = false;
   let zero = false;
@@ -429,10 +470,19 @@ function card(name, value) {
 
 function renderMetricCards(target, metrics) {
   const cards = [];
+  const outcomeCards = [];
   const unavailable = new Map();
-  for (const [name, value, format = number, reason] of metrics) {
+  for (const [name, value, format = number, reason, placement] of metrics) {
     if (Number.isFinite(value)) {
-      cards.push(card(name, format(value)));
+      const metric = card(name, format(value));
+      if (placement === 'latest') {
+        element('latest-pass-rate').textContent = name + ' ' + format(value);
+      } else if (placement) {
+        metric.setAttribute('data-outcome', placement);
+        outcomeCards.push(metric);
+      } else {
+        cards.push(metric);
+      }
       continue;
     }
     const key = reason ?? Symbol(name);
@@ -441,6 +491,10 @@ function renderMetricCards(target, metrics) {
   }
   element(target).replaceChildren(...cards);
   element(target).hidden = cards.length === 0;
+  if (target === 'stats') {
+    element('outcome-stats').replaceChildren(...outcomeCards);
+    element('outcome-stats').hidden = !outcomeCards.length;
+  }
   const reasons = [...unavailable.values()].map(({ names, reason }) => {
     const item = html('div');
     item.append(html('dt', names.join(', ')), html('dd', reason));
@@ -448,6 +502,13 @@ function renderMetricCards(target, metrics) {
   });
   element(target + '-reasons').replaceChildren(...reasons);
   element(target + '-unavailable').hidden = reasons.length === 0;
+}
+
+function durationAxisMax(values) {
+  const secondsPerTick = values.reduce((max, row) => Math.max(max, row.durationMs), 1000) / 4000;
+  const magnitude = 10 ** Math.floor(Math.log10(secondsPerTick));
+  const step = [1, 2, 2.5, 5, 10].find(value => value >= secondsPerTick / magnitude);
+  return step * magnitude * 4000;
 }
 
 function renderComparison() {
@@ -461,25 +522,30 @@ function renderComparison() {
     : 'No comparable series is available in the selected range. See the execution table for exclusion reasons.';
   const latestReason = series && newestSeries && latest === null
     ? 'The newest matching execution has unavailable metrics.' : missingSeries;
+  element('latest-pass-rate').textContent = '';
   renderMetricCards('stats', [
     ['Matching executions', matching],
-    ['Latest pass rate', latest, percent, latestReason],
-    ['Average pass rate', series?.averagePassRate, percent, missingSeries],
     ['Comparable executions in series', series?.contributingExecutions, number, missingSeries],
-    ...outcomes.map(key => [label(key), series?.counts?.[key], number, missingSeries]),
+    ['Average pass rate', series?.averagePassRate, percent, missingSeries],
+    ['Latest pass rate', latest, percent, latestReason, 'latest'],
+    ...outcomes.map(key => [label(key), series?.counts?.[key], number, missingSeries, key]),
   ]);
   const notes = series ? [
     'Cards summarize the selected series. Charts connect eligible points within each series. See the execution table for exclusion reasons.',
     ...(series.breakBefore ? [label(series.breakBefore) + '.'] : []),
   ] : [];
   element('series-note').textContent = notes.join(' ');
+  const indexes = new Map(records.map(row => [row.id, row]));
+  const first = indexes.get(series?.runIds[0]);
+  const last = indexes.get(series?.runIds.at(-1));
+  renderSelectionDetails('series-details', first, last, series?.contributingExecutions);
   const chronological = records.filter(record => group && record.comparison.groupId === group.id).reverse();
   trend(element('pass-rate'), chronological, group, {
     field: 'passRate', max: () => 1, format: percent, title: 'Pass rate for the selected comparison group', units: 'Pass rate',
     matching: totals[kind].matchingExecutions,
   });
   trend(element('duration'), chronological, group, {
-    field: 'durationMs', max: values => Math.ceil(values.reduce((m, row) => Math.max(m, row.durationMs), 1000) / 1000) * 1000,
+    field: 'durationMs', max: durationAxisMax,
     format: duration, tickFormat: value => number(value / 1000), title: 'Wall-clock duration for the selected comparison group',
     units: 'Duration (seconds)', matching: totals[kind].matchingExecutions,
   });
@@ -490,12 +556,10 @@ function render(data) {
   const { records, groups } = data;
   const indexes = new Map(records.map(row => [row.id, row]));
   const previous = seriesSelect.value;
-  const choices = groups.flatMap(group => group.series.map((series, index) => {
-    const row = indexes.get(series.runIds.at(-1));
-    const scope = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate · ' + recordedLabel(row.selection.environment)
-      : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment), application(row.selection.application),
-        browserSet(row.selection.browsers)].join(' · ');
-    return new Option(scope + ' · Group ' + group.id + ', series ' + (index + 1), series.id);
+  const choices = groups.flatMap(group => group.series.map(series => {
+    const first = indexes.get(series.runIds[0]);
+    const last = indexes.get(series.runIds.at(-1));
+    return new Option(selectionCaption(first, last), series.id);
   }));
   seriesSelect.replaceChildren(...(choices.length ? choices : [new Option(missing, '')]));
   if (choices.some(option => option.value === previous)) seriesSelect.value = previous;
@@ -514,7 +578,9 @@ function showMatching(data) {
   const { totals } = data;
   const { returnedExecutions, matchingExecutions } = totals[kind];
   element('message').textContent = matchingExecutions
-    ? 'Showing ' + number(returnedExecutions) + ' of ' + number(matchingExecutions) + ' matching executions.'
+    ? 'Showing ' + number(returnedExecutions) + ' of ' + number(matchingExecutions) + ' matching executions.' +
+      (Number.isFinite(totals[kind].contributingExecutions) ? ' ' + number(totals[kind].contributingExecutions) +
+        ' eligible for comparison in this range.' : '')
     : Array.from(new FormData(form)).some(([key, value]) => key !== 'limit' && value)
       ? 'No executions match these filters.' : 'No historical executions are available in this context.';
 }
@@ -531,54 +597,112 @@ function rows(target, values, columns, empty, emptyClass) {
     target.append(row);
     return;
   }
-  for (const cells of values) {
-    const row = html('tr');
-    for (const value of cells) {
-      const cell = html('td');
-      cell.append(value);
-      row.append(cell);
-    }
-    target.append(row);
+  for (const cells of values) target.append(dataRow(cells));
+}
+
+function dataRow(cells) {
+  const row = html('tr');
+  for (const value of cells) {
+    const cell = html('td');
+    cell.append(value);
+    row.append(cell);
   }
+  return row;
 }
 
 const flakyPercent = value => Number.isFinite(value) ? percent(value / 100) : missing;
 const comparableLabel = row => row.kind === 'gate'
-  ? recordedLabel(row.strategy) + ' Gate · ' + recordedLabel(row.selection.environment)
-  : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment),
-    application(row.selection.application), browserSet(row.selection.browsers)].join(' · ');
+  ? recordedLabel(row.strategy) + ' Gate · ' + executionEnvironment(row)
+  : [recordedLabel(row.selection.suite), executionEnvironment(row),
+    executionApplication(row), browserSet(row.selection.browsers)].join(' · ');
 
-function coverageExecution(row) {
-  const execution = html('div');
-  const kindLabel = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType);
+const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+function selectionCaption(first, last) {
+  const scope = last.kind === 'gate' ? recordedLabel(last.strategy) + ' Gate' : recordedLabel(last.selection.suite);
+  const start = Date.parse(first.completedAt);
+  const end = Date.parse(last.completedAt);
+  const period = Number.isFinite(end)
+    ? (Number.isFinite(start) && start <= end ? shortDate.formatRange(start, end) : shortDate.format(end)) : missing;
+  const app = last.selection.application && executionApplication(last);
+  return [scope, executionEnvironment(last), app, period, '…' + last.id.slice(-8)].filter(Boolean).join(' · ');
+}
+
+function renderSelectionDetails(target, first, last, count) {
+  const details = element(target);
+  details.hidden = !last;
+  if (!last) {
+    details.replaceChildren();
+    return;
+  }
+  const period = first.id === last.id ? date(last.completedAt) : date(first.completedAt) + ' → ' + date(last.completedAt);
+  const context = html('p', comparableLabel(last));
+  context.className = 'history-selection-context';
+  const boundaries = html('details');
+  const toggle = html('summary');
+  toggle.append(historyIcon('chevron'), html('strong', 'Comparison details'),
+    html('span', period + ' · ' + number(count) + ' comparable executions'));
+  const ids = html('div');
+  ids.className = 'history-boundary-ids';
+  ids.append(executionIdentifier(first.id, first.id === last.id ? 'First and latest execution' : 'First execution'));
+  if (first.id !== last.id) ids.append(executionIdentifier(last.id, 'Latest execution'));
+  boundaries.append(toggle, ids);
+  details.replaceChildren(context, boundaries);
+}
+
+function historyIcon(name) {
+  const icon = svg('svg', { class: 'ui-icon', 'aria-hidden': 'true' });
+  icon.append(svg('use', { href: './assets/icons.svg#' + name }));
+  return icon;
+}
+
+function executionIdentifier(id, caption) {
+  if (typeof id !== 'string' || !id) return html('span', missing);
   const details = html('details');
   details.className = 'history-execution-details';
-  const shortId = row.id.length > 20 ? row.id.slice(0, row.id.indexOf('-') + 1) + '…' + row.id.slice(-12) : row.id;
+  const shortId = id.length > 20 ? id.slice(0, id.indexOf('-') + 1) + '…' + id.slice(-12) : id;
   const toggle = html('summary');
-  toggle.append(html('code', shortId), html('span', 'Details'));
+  toggle.setAttribute('aria-label', 'Details for ' + shortId);
+  toggle.append(historyIcon('chevron'), html('code', shortId));
   const identifier = html('p');
   identifier.className = 'history-full-id';
-  identifier.append(html('code', row.id));
-  const copy = html('button', 'Copy full ID');
+  identifier.append(html('code', id));
+  const copy = html('button');
   copy.type = 'button';
+  copy.className = 'icon-action';
+  copy.setAttribute('aria-label', 'Copy full ID');
+  copy.setAttribute('title', 'Copy full ID');
+  copy.append(historyIcon('copy'));
   const feedback = html('p');
   feedback.className = 'hint';
   feedback.setAttribute('role', 'status');
   copy.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(row.id);
+      await navigator.clipboard.writeText(id);
       feedback.textContent = 'Execution ID copied.';
     } catch {
+      details.open = true;
       feedback.textContent = 'Clipboard unavailable. Select and copy the full ID above.';
     }
   });
-  details.append(toggle, identifier, copy, feedback);
+  details.append(toggle, identifier);
+  const reference = html('div');
+  reference.className = 'history-id-reference';
+  if (caption) reference.append(html('strong', caption));
+  reference.append(details, copy, feedback);
+  return reference;
+}
+
+function coverageExecution(row) {
+  const execution = html('div');
+  const kindLabel = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate' : label(row.executionType);
+  const reference = executionIdentifier(row.id);
+  const details = reference.children[0];
   const metadata = html('dl');
   for (const [name, value] of [
     ['Source run ID', row.sourceRunId],
     ['Suite', row.selection.suite && recordedLabel(row.selection.suite)],
-    ['Environment', row.selection.environment && recordedLabel(row.selection.environment)],
-    ['Application', application(row.selection.application)],
+    ['Environment', row.selection.environment && executionEnvironment(row)],
+    ['Application', executionApplication(row)],
     ['Browsers', browserSet(row.selection.browsers)],
     ['Outcome', row.outcome && label(row.outcome)],
     ['Scope', row.selection.scope && label(row.selection.scope)],
@@ -593,7 +717,7 @@ function coverageExecution(row) {
         ' · ' + (stage.counts ? number(stage.counts.flaky) + ' flaky' : missing))));
     details.append(html('p', 'Stages'), list);
   }
-  execution.append(details, html('small', date(row.completedAt) + ' · ' + kindLabel), comparisonNote(row));
+  execution.append(reference, html('small', date(row.completedAt) + ' · ' + kindLabel), comparisonNote(row));
   return execution;
 }
 
@@ -603,6 +727,8 @@ function renderFlakyTrend() {
   const records = flakyHistory.records.filter(row => row.comparison.groupId === group?.groupId).reverse()
     .map(row => ({ ...row, flakyRate: selected.get(row.id)?.flakyRate,
       occurrences: selected.get(row.id)?.flakyRate != null ? row.counts?.flaky : null }));
+  const eligible = records.filter(row => selected?.get(row.id));
+  renderSelectionDetails('flaky-group-details', eligible[0], eligible.at(-1), eligible.length);
   const series = group && { series: group.series.map(item => ({ ...item, runIds: item.points.map(point => point.id) })) };
   trend(element('flaky-rate'), records, series, {
     field: 'flakyRate', max: () => 100, format: flakyPercent, title: 'Flaky rate for the selected comparison group',
@@ -613,6 +739,115 @@ function renderFlakyTrend() {
     format: number, title: 'Confirmed flaky occurrences for the selected comparison group',
     units: 'Flaky test instances', matching: flakyHistory.totals[kind]?.matchingExecutions,
   });
+}
+
+function browserOccurrences(browsers) {
+  const list = html('ul');
+  list.className = 'history-browser-occurrences';
+  for (const { browser, occurrences } of browsers) {
+    list.append(html('li', browserName(browser) + ' (' + number(occurrences) + ')'));
+  }
+  return list;
+}
+
+let rankingDetailSequence = 0;
+function rankingDetails(item, records, testTitle) {
+  const references = item.executions;
+  const count = references.length;
+  const toggle = html('button', number(count) + (count === 1 ? ' execution' : ' executions'));
+  toggle.type = 'button';
+  toggle.className = 'history-ranking-toggle';
+  toggle.setAttribute('aria-label', toggle.textContent + ' for ' + testTitle);
+  toggle.setAttribute('title', 'Show or hide execution references for ' + testTitle);
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.append(historyIcon('chevron'));
+  const row = html('tr');
+  row.hidden = true;
+  row.className = 'history-ranking-details-row';
+  const cell = html('td');
+  cell.colSpan = 5;
+  const panel = html('div');
+  panel.className = 'history-ranking-details';
+  panel.id = 'history-ranking-details-' + ++rankingDetailSequence;
+  toggle.setAttribute('aria-controls', panel.id);
+  row.append(cell);
+  cell.append(panel);
+
+  const list = html('ul');
+  list.className = 'history-execution-references';
+  const more = html('button');
+  more.type = 'button';
+  more.className = 'history-ranking-toggle';
+  let rendered = 0;
+  function reveal(limit) {
+    const end = Math.min(count, rendered + limit);
+    const previous = rendered;
+    for (; rendered < end; rendered++) {
+      const reference = references[rendered];
+      const record = records.get(reference.id);
+      const entry = html('li');
+      entry.append(executionIdentifier(reference.id), executionTimestamp(record?.completedAt),
+        outcomeBadge(record?.outcome), dashboardLink(reference, true));
+      if (reference.stages?.length) entry.append(html('small', reference.stages.map(recordedLabel).join(' · ')));
+      list.append(entry);
+    }
+    const remaining = count - rendered;
+    more.textContent = remaining <= 12 ? 'Show ' + number(remaining) + ' more ' + (remaining === 1 ? 'execution' : 'executions')
+      : 'Show 12 more (' + number(remaining) + ' remaining)';
+    more.hidden = !remaining;
+    return list.children[previous];
+  }
+  more.addEventListener('click', () => {
+    const first = reveal(12);
+    first?.querySelector('summary')?.focus();
+  });
+  toggle.addEventListener('click', () => {
+    row.hidden = !row.hidden;
+    toggle.setAttribute('aria-expanded', String(!row.hidden));
+    if (row.hidden || panel.children.length) return;
+    const facts = html('div');
+    facts.className = 'history-ranking-facts';
+    const last = html('div');
+    last.append(html('strong', 'Last confirmed occurrence'), html('div', date(item.lastFlakyAt)));
+    const browsers = html('div');
+    browsers.append(html('strong', 'Occurrences by browser'), browserOccurrences(item.browsers));
+    facts.append(last, browsers);
+    panel.append(html('h3', 'Execution details'), facts, list, more);
+    if (count) reveal(3);
+    else {
+      more.hidden = true;
+      panel.append(html('p', 'Execution references unavailable.'));
+    }
+  });
+  return { toggle, row };
+}
+
+function renderRanking(target, ranking, records, empty, emptyClass) {
+  if (!ranking.length) {
+    rows(target, [], 5, empty, emptyClass);
+    return;
+  }
+  target.replaceChildren();
+  const byId = new Map(records.map(record => [record.id, record]));
+  const applications = new Map(records.filter(record => record.applicationName)
+    .map(record => [record.selection.application, record.applicationName]));
+  for (const item of ranking) {
+    const file = item.file?.replaceAll('\\', '/');
+    const first = item.titlePath[0]?.replaceAll('\\', '/');
+    const path = item.titlePath.length > 1 && (first === file || first === file?.split('/').at(-1))
+      ? item.titlePath.slice(1) : item.titlePath;
+    const title = path.join(' › ');
+    const test = html('div', title);
+    test.className = 'history-test-title';
+    if (item.file) test.append(html('small', item.file));
+    const ownership = html('div');
+    ownership.className = 'history-ranking-ownership';
+    ownership.append(html('span', item.application ? applications.get(item.application) ?? application(item.application) : missing),
+      browserOccurrences(item.browsers));
+    test.append(ownership);
+    const { toggle, row } = rankingDetails(item, byId, title);
+    target.append(dataRow([test, number(item.occurrences), number(item.eligibleInstances), flakyPercent(item.flakyRate), toggle]), row);
+  }
 }
 
 function renderFlaky(data) {
@@ -643,20 +878,7 @@ function renderFlaky(data) {
   rows(element('flaky-browsers'), metrics.browserBreakdown.map(item => [
     browserSet([item.browser]), number(item.counts.flaky), number(item.eligibleInstances), flakyPercent(item.flakyRate),
   ]), 4, noMatches ? 'No matching executions.' : 'Browser metrics are unavailable for this selection.');
-  rows(element('flaky-ranking'), metrics.ranking.map(item => {
-    const test = html('div', item.titlePath.join(' › '));
-    test.append(html('small', item.file));
-    const executions = html('ul');
-    for (const execution of item.executions) {
-      const entry = html('li');
-      entry.append(html('code', execution.id), ' ', dashboardLink(execution));
-      if (execution.stages.length) entry.append(' · ' + execution.stages.map(recordedLabel).join(', '));
-      executions.append(entry);
-    }
-    return [test, item.application ? application(item.application) : missing,
-      item.browsers.map(({ browser, occurrences }) => browserName(browser) + ' (' + number(occurrences) + ')').join(' · '),
-      number(item.occurrences), date(item.lastFlakyAt), executions];
-  }), 6, confirmedZero ? 'No confirmed flaky tests.' :
+  renderRanking(element('flaky-ranking'), metrics.ranking, data.records, confirmedZero ? 'No confirmed flaky tests.' :
     metrics.eligibleInstances === 0 ? 'No eligible test instances.' :
       noMatches ? 'No matching executions.' : 'Flaky test rankings are unavailable.',
   confirmedZero ? 'flaky-empty-confirmed' : undefined);
@@ -673,8 +895,11 @@ function renderFlaky(data) {
   const groupSelect = element('flaky-group');
   const previous = groupSelect.value;
   const records = new Map(data.records.map(record => [record.id, record]));
-  const choices = data.trend.filter(group => group.series.length).map(group =>
-    new Option(comparableLabel(records.get(group.series.at(-1).points.at(-1).id)) + ' · Group ' + group.groupId, group.groupId));
+  const choices = data.trend.filter(group => group.series.length).map(group => {
+    const last = records.get(group.series.at(-1).points.at(-1).id);
+    const first = records.get(group.series[0].points[0].id);
+    return new Option(selectionCaption(first, last), group.groupId);
+  });
   groupSelect.replaceChildren(...(choices.length ? choices : [new Option(missing, '')]));
   if (choices.some(option => option.value === previous)) groupSelect.value = previous;
   groupSelect.disabled = !choices.length;
@@ -709,12 +934,13 @@ async function refresh(reset, preserve = false, quiet = false) {
       onboardingRefresh = setTimeout(() => void refresh(true, true, true), 5000);
       return;
     }
-    (view === 'flaky' ? renderFlaky : render)(data);
     element(view + '-panel').hidden = false;
     element('content').hidden = false;
+    (view === 'flaky' ? renderFlaky : render)(data);
   } catch {
     if (controller.signal.aborted) return;
     element('onboarding').hidden = true;
+    element(view + '-panel').hidden = true;
     element('message').textContent = (view === 'flaky' ? 'Flaky analytics unavailable.' : 'History unavailable.') +
       ' Use the Local preview or start Internal preview with an explicitly selected execution.';
   }

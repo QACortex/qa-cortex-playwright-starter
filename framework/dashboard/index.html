@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="shell topbar-inner">
       <a class="brand" href="{{HOME}}"><span class="brand-mark" aria-hidden="true">{{MARK}}</span> {{BRAND}}</a>
-      <nav aria-label="Dashboard">
+      <nav class="dashboard-nav" aria-label="Dashboard">
         <a href="#overview">Overview</a>
         <a href="#browsers">Browsers</a>
         <a href="#reports">Reports</a>
@@ -37,7 +37,9 @@
       <dl class="execution-grid">
         <div><dt>Reporting mode</dt><dd id="report-mode">—</dd></div>
         <div><dt>Environment</dt><dd id="environment">—</dd></div>
-        <div><dt>Browser selection</dt><dd id="browser">—</dd></div>
+        <div><dt>Browser selection</dt><dd id="browser">—</dd><dd class="hint" id="gate-browser-coverage" hidden></dd></div>
+        <div id="gate-identity" hidden><dt>Gate ID</dt><dd id="gate-id"></dd></div>
+        <div id="gate-parent" hidden><dt>Quality gate</dt><dd><a id="gate-parent-link">Back to gate overview</a></dd></div>
         <div><dt id="suite-label">Test suite</dt><dd id="suite">—</dd></div>
         <div><dt>Execution time (UTC)</dt><dd id="started-at">—</dd></div>
         <div><dt>Duration</dt><dd id="duration">—</dd></div>
@@ -63,23 +65,28 @@
     <section id="gate" class="section" aria-labelledby="gate-title" hidden>
       <h2 id="gate-title">Quality gate stages</h2>
       <p id="gate-blocker" class="hint" hidden></p>
-      <div id="gate-stages" class="report-grid"></div>
+      <div id="gate-stages" class="gate-grid"></div>
+      <section class="section panel gate-evidence" aria-labelledby="gate-evidence-title">
+        <h3 id="gate-evidence-title">Stage evidence</h3>
+        <p id="gate-evidence-note"></p>
+        <ul id="gate-evidence-links"></ul>
+      </section>
     </section>
 
     <section id="execution-statistics" class="section" aria-labelledby="stats-title">
       <h2 id="stats-title">Execution statistics</h2>
       <div id="application-controls" hidden>
-        <label for="application-filter">Application</label>
+        <label id="application-label" for="application-filter">Application</label>
         <select id="application-filter"><option value="">All applications</option></select>
         <p id="application-scope" class="hint"></p>
       </div>
       <dl class="stat-grid">
         <div class="stat"><dt>Total tests</dt><dd id="total">—</dd></div>
-        <div class="stat good"><dt>Passed</dt><dd id="passed">—</dd></div>
-        <div class="stat bad"><dt>Failed</dt><dd id="failed">—</dd></div>
-        <div class="stat caution"><dt>Flaky</dt><dd id="flaky">—</dd></div>
+        <div class="stat"><dt>Passed</dt><dd id="passed">—</dd></div>
+        <div class="stat"><dt>Failed</dt><dd id="failed">—</dd></div>
+        <div class="stat"><dt>Flaky</dt><dd id="flaky">—</dd></div>
         <div class="stat"><dt>Skipped</dt><dd id="skipped">—</dd></div>
-        <div class="stat accent"><dt>Pass rate</dt><dd id="pass-percentage">—</dd></div>
+        <div class="stat"><dt>Pass rate</dt><dd id="pass-percentage">—</dd></div>
       </dl>
       <p class="hint">Pass rate is the share of executed tests that passed without a flaky outcome. Skipped tests are excluded.</p>
     </section>
@@ -87,13 +94,14 @@
     <div id="execution-details" class="detail-grid">
       <section class="section" id="browsers" aria-labelledby="browser-title">
         <h2 id="browser-title">Cross-browser results</h2>
-        <div class="panel browser-panel">
+        <p class="hint" id="browser-evidence" hidden>Browser evidence is unavailable.</p>
+        <div class="panel browser-panel" id="browser-results" hidden>
           <table aria-label="Browser execution results">
             <thead><tr><th scope="col">Browser</th><th scope="col">Result</th><th scope="col">Time</th><th scope="col">Counts</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td><td id="chromium-counts">—</td></tr>
-              <tr><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td><td id="firefox-counts">—</td></tr>
-              <tr><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td><td id="webkit-counts">—</td></tr>
+              <tr id="chromium-row" hidden><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td><td id="chromium-counts">—</td></tr>
+              <tr id="firefox-row" hidden><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td><td id="firefox-counts">—</td></tr>
+              <tr id="webkit-row" hidden><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td><td id="webkit-counts">—</td></tr>
             </tbody>
           </table>
         </div>
@@ -121,15 +129,21 @@
     <section class="section" id="runtime" aria-labelledby="runtime-title">
       <h2 id="runtime-title">Runtime Data Exports</h2>
       <div class="panel exports">
+        <div id="runtime-identity" class="runtime-identity" hidden></div>
         <p id="runtime-status" role="status">Not generated</p>
         <div id="runtime-controls" hidden>
           <label>Browser <select id="filter-browser"><option value="">All</option></select></label>
           <label>Test case <select id="filter-testId"><option value="">All</option></select></label>
           <label>Attempt <select id="filter-attempt"><option value="">All</option></select></label>
+          <button type="button" id="runtime-reset" disabled>Reset filters</button>
           <a id="runtime-zip" download hidden>Download all exports (ZIP)</a>
+          <button type="button" id="runtime-filtered-zip" hidden>Download filtered ZIP</button>
+          <p id="runtime-zip-feedback" role="status"></p>
+          <a id="runtime-filtered-save" download="filtered-exports.zip" hidden>Save filtered exports (ZIP)</a>
         </div>
         <div class="runtime-table-caption">
           <p id="runtime-context" class="hint" hidden></p>
+          <p id="runtime-kpis" class="hint" hidden></p>
           <p id="runtime-count" class="hint" role="status" hidden></p>
         </div>
         <div class="export-table" id="runtime-table" role="region" aria-label="Runtime data exports" tabindex="0" hidden>
@@ -141,6 +155,7 @@
         <dialog id="json-dialog" aria-labelledby="json-title">
           <h3 id="json-title">Runtime JSON</h3>
           <pre id="json-content"></pre>
+          <button type="button" id="json-toggle" hidden>Show envelope</button>
           <button type="button" id="json-copy" disabled>Copy JSON</button>
           <form method="dialog"><button>Close</button></form>
           <p id="json-feedback" role="status"></p>
@@ -153,22 +168,16 @@
         <p id="artifact-status" role="status">Not generated</p>
         <div id="artifact-controls" hidden>
           <label>Category <select id="artifact-category"><option value="">All categories</option></select></label>
+          <button type="button" id="artifact-reset" disabled>Reset category</button>
           <p id="artifact-count" class="hint" role="status"></p>
         </div>
         <div id="artifact-groups" hidden></div>
       </div>
     </section>
-    <section class="section quick-links" aria-labelledby="links-title">
-      <h2 id="links-title">Quick links</h2>
-      <ul>
-        <li><a href="{{REPOSITORY}}">Repository <span aria-hidden="true">↗</span></a></li>
-        <li><a href="{{REPOSITORY}}/actions">GitHub Actions <span aria-hidden="true">↗</span></a></li>
-        {{PROJECT_LINKS}}
-      </ul>
-    </section>
+    {{QUICK_LINKS}}
   </main>
   <footer class="shell footer">
-    <p>Powered by {{BRAND}} <span aria-hidden="true">·</span> <a href="{{REPOSITORY}}/blob/main/LICENSE">MIT licence</a></p>
+    <p>Powered by {{BRAND}} <span aria-hidden="true">·</span> {{LICENCE}}</p>
     <p>Framework version <span id="framework-version">Unavailable</span> · Dashboard updated <time id="updated-at">—</time></p>
   </footer>
 </body>

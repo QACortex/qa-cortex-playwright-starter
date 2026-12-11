@@ -141,8 +141,27 @@ test('repeatEach instances remain distinct, combined filters constrain instances
   assert.equal(metrics.flakyOccurrences, 2);
   assert.deepEqual(metrics.coverage, { complete: 2, partial: 0, unavailable: 1, unknownApplicationInstances: 1 });
   assert.deepEqual(metrics.ranking[0].browsers, [{ browser: 'firefox', occurrences: 2 }]);
+  assert.equal(metrics.ranking[0].eligibleInstances, 2);
+  assert.equal(metrics.ranking[0].flakyRate, 100);
   assert.equal(collect().metrics.independent.ranking.find(item => item.file.startsWith('banking') &&
     item.titlePath.at(-1) === 'Repeated').application, null);
+});
+
+test('per-test rates include prior passes and failures but exclude skips and unrelated tests', async () => {
+  const { run, collect } = await fixture();
+  const example = outcome => spec('banking/balance.spec.ts', 'Balance', instance(outcome));
+  run(1, [example('flaky')]);
+  run(2, [example('expected')]);
+  run(3, [example('unexpected')]);
+  run(4, [example('skipped')]);
+  run(5, [spec('banking/other.spec.ts', 'Other', instance('expected'))]);
+  const metrics = collect({ filters: { kind: 'independent', browsers: ['chromium'] } }).metrics.independent;
+  assert.equal(metrics.eligibleInstances, 4);
+  assert.equal(metrics.flakyRate, 25);
+  assert.equal(metrics.ranking[0].eligibleInstances, 3);
+  assert.equal(metrics.ranking[0].flakyRate, 1 / 3 * 100);
+  const latest = collect({ filters: { kind: 'independent' }, limit: 5 }).metrics.independent;
+  assert.equal(latest.browserBreakdown[0].flakyRate, 25);
 });
 
 test('trends keep compatible series, settings breaks, missing gaps and failed-test reruns separate', async () => {
@@ -217,6 +236,11 @@ test('gates count intentional repeated stages once each and keep partial stage c
   assert.equal(metrics.lastFlakyAt, stamp(3));
   assert.deepEqual(metrics.ranking[0].executions[0].stages, ['critical', 'functional']);
   assert.equal(metrics.ranking[0].application, null);
+  assert.equal(metrics.ranking[0].eligibleInstances, 2);
+  assert.equal(collect({ filters: { kind: 'gate', browsers: ['chromium'] } }).metrics.qualityGate.eligibleInstances, 2);
+  const otherBrowser = collect({ filters: { kind: 'gate', browsers: ['firefox'] } }).metrics.qualityGate;
+  assert.equal(otherBrowser.eligibleInstances, null);
+  assert.equal(otherBrowser.coverage.unavailable, 1);
   assert.equal(collect({ filters: { kind: 'gate', application: 'banking' } }).metrics.qualityGate.flakyRate, null);
 });
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -238,6 +238,34 @@ test('report commands resolve exactly one run and legacy reports remain availabl
     assert.match(basename(calls[0].at(-1)), /^\.allure-staging-/);
     assert.deepEqual(calls[1], ['open', join(runs, second.runId, 'reports/allure')]);
     assert.equal(existsSync(join(runs, first.runId, 'reports/allure')), false);
+    const output = join(runs, second.runId, 'reports/allure');
+    let staging;
+    const generate = (_cli, args) => {
+      staging = args.at(-1);
+      writeFileSync(join(staging, 'index.html'), 'new report');
+      return 0;
+    };
+    const busy = () => Object.assign(new Error('Directory in use'), { code: 'EPERM' });
+    let attempts = 0;
+    assert.throws(() => reports.execute('allure-generate', chosen, generate, (from, to) => {
+      if (from === staging) {
+        attempts++;
+        throw busy();
+      }
+      renameSync(from, to);
+    }), /EPERM.*retained.*retry generation/);
+    assert.equal(attempts, 5);
+    const retained = staging;
+    assert.equal(readFileSync(join(retained, 'index.html'), 'utf8'), 'new report');
+    assert.equal(readFileSync(join(output, 'index.html'), 'utf8'), 'isolated synthetic HTML');
+    attempts = 0;
+    assert.equal(reports.execute('allure-generate', chosen, generate, (from, to) => {
+      if (from === staging && ++attempts < 3) throw busy();
+      renameSync(from, to);
+    }), 0);
+    assert.equal(attempts, 3);
+    assert.notEqual(staging, retained);
+    assert.equal(readFileSync(join(output, 'index.html'), 'utf8'), 'new report');
     assert.match((await report('clean', second.runId)).stderr, /artifacts are locked/);
   } finally {
     release();

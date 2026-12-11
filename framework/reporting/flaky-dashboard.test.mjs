@@ -22,6 +22,7 @@ class Element {
   setAttribute(key, value) { this.attributes.set(key, value); }
   addEventListener(event, handler) { this.handlers.set(event, handler); }
   append(...children) { this.children.push(...children); }
+  querySelector() { return null; }
   add(option) { this.append(option); }
   replaceChildren(...children) { this.children = children; this.value = children[0]?.value ?? ''; }
 }
@@ -148,14 +149,15 @@ test('history renders hostile titles as text and distinguishes partial and unava
   await respond(options);
   const hostile = '<img src=x onerror=alert(1)>';
   await respond(flaky(1, { ...criteria, unavailable: 1 }, [{
-    titlePath: [hostile], file: 'ledger/test.spec.ts', application: null, browsers: [], occurrences: 1,
+    titlePath: ['ledger\\test.spec.ts', hostile], file: 'ledger/test.spec.ts', application: null, browsers: [], occurrences: 1,
     lastFlakyAt: '2026-01-01T00:00:00.000Z', executions: [],
   }]));
   assert.match(field('flaky-coverage').textContent, /Partial historical coverage/);
-  const [testCell, applicationCell] = field('flaky-ranking').children[0].children;
+  const [testCell] = field('flaky-ranking').children[0].children;
   assert.equal(field('flaky-ranking').children[0].className, undefined);
   assert.equal(testCell.children[0].textContent, hostile);
-  assert.equal(applicationCell.children[0], 'Unavailable');
+  assert.equal(testCell.children[0].children[0].textContent, 'ledger/test.spec.ts');
+  assert.equal(testCell.children[0].children[1].children[0].textContent, 'Unavailable');
   field('filters').handlers.get('change')();
   await respond(flaky(null, { ...criteria, complete: 0, unavailable: 1 }));
   assert.match(field('flaky-coverage').textContent, /unavailable or have been cleaned/);
@@ -188,7 +190,7 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
   await respond(trends);
   assert.deepEqual(content('stats'), [['Matching executions', '0']]);
   assert.deepEqual(content('stats-reasons'), [[
-    'Latest pass rate, Average pass rate, Comparable executions in series, Passed, Failed, Flaky, Skipped',
+    'Comparable executions in series, Average pass rate, Latest pass rate, Passed, Failed, Flaky, Skipped',
     'No executions match the selected filters.',
   ]]);
 
@@ -203,14 +205,15 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
   field('filters').handlers.get('change')();
   await respond(selection);
   assert.equal(field('stats-unavailable').hidden, true);
-  assert.equal(content('stats').length, 8);
-  assert.deepEqual(content('stats').slice(1, 3), [['Latest pass rate', '0%'], ['Average pass rate', '0%']]);
+  assert.deepEqual(content('stats').slice(1), [['Comparable executions in series', '1'], ['Average pass rate', '0%']]);
+  assert.deepEqual(content('outcome-stats'), [['Passed', '0'], ['Failed', '1'], ['Flaky', '0'], ['Skipped', '0']]);
+  assert.equal(field('latest-pass-rate').textContent, 'Latest pass rate 0%');
 
   field('filters').handlers.get('change')();
   const newest = { ...row, id: 'missing', counts: null, metricsStatus: 'unavailable', passRate: null,
     comparison: { eligibility: 'unavailable', groupId: '1', seriesId: null } };
   await respond({ ...selection, records: [newest, row], totals: totals(2), groups: [{ ...selection.groups[0], latestPassRate: null }] });
-  assert.equal(content('stats').length, 7);
+  assert.equal(content('stats').length, 3);
   assert.deepEqual(content('stats-reasons'), [['Latest pass rate', 'The newest matching execution has unavailable metrics.']]);
 
   field('flaky-view').handlers.get('click')();
@@ -269,11 +272,14 @@ test('charts render confirmed zero, missing evidence, and disconnected series se
   const svg = id => field(id).children[1].children[0];
   const has = (chart, key, value) => chart.children.filter(mark => mark.attributes.get(key) === value);
   const results = svg('outcomes');
+  assert.ok(field('series').children.every(option => /Settlement · PREVIEW/.test(option.textContent)));
+  assert.ok(field('series').children.every(option => !/Group 1, series/.test(option.textContent)));
   assert.equal(has(results, 'data-history-marker', 'gap').length, 1);
   const zero = results.children.find(mark => mark.children.some(child => child.attributes.get('class') === 'zero'));
   assert.match(zero.attributes.get('aria-label'), /zero.*Passed 0/);
   const passRate = svg('pass-rate');
   const points = has(passRate, 'class', 'point');
+  assert.ok(passRate.children.some(node => node.textContent === '100%'));
   assert.equal(points.length, 2);
   assert.match(points[0].attributes.get('aria-label'), /failed.*Pass rate: 0%/);
   points[0].handlers.get('focus')();
@@ -304,6 +310,35 @@ test('charts render confirmed zero, missing evidence, and disconnected series se
   assert.equal(has(svg('flaky-rate'), 'class', 'trend').length, 1);
 });
 
+test('small charts fill the measured width and dense charts keep a scrollable plot', async () => {
+  const { field, respond } = dashboard();
+  const target = field('outcomes');
+  let width = 900;
+  Object.defineProperty(target, 'clientWidth', { get: () => field('trends-panel').hidden ? 0 : width });
+  const records = Array.from({ length: 30 }, (_, index) => ({
+    id: String(index), kind: 'independent', executionType: 'independent',
+    selection: { suite: 'settlement', environment: 'preview', application: null, browsers: ['chromium'], scope: 'suite' },
+    completedAt: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+    counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
+    comparison: { eligibility: 'unavailable' },
+  }));
+  await respond(options);
+  const show = selected => respond({ records: selected, groups: [], totals: totals(selected.length) });
+  await show(records.slice(0, 2));
+  const chart = () => target.children[1].children[0];
+  assert.equal(chart().attributes.get('width'), 900);
+  const bars = chart().children.filter(mark => mark.attributes.get('role') === 'img').map(mark => mark.children[0]);
+  const [first, last] = bars.map(bar => bar.attributes.get('x'));
+  assert.ok(last - first > 650);
+  assert.ok(bars[0].attributes.get('width') > 30);
+  width = 320;
+  field('filters').handlers.get('change')();
+  await show(records);
+  assert.ok(chart().attributes.get('width') > 320);
+  assert.equal(target.children[1].tabIndex, 0);
+  assert.equal(chart().children.filter(mark => mark.attributes.get('role') === 'img').length, 30);
+});
+
 test('history explains recorded eligibility and presents browser names without changing selectors', async () => {
   const { field, respond } = dashboard();
   const browsers = ['chromium', 'firefox', 'webkit', 'Custom-Preview'];
@@ -313,22 +348,33 @@ test('history explains recorded eligibility and presents browser names without c
     counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 }, passRate: 1, durationMs: 1000,
     comparison: { eligibility: 'comparable', groupId: '1', seriesId: '1/1', coverageVerified: true, population: 'known' } };
   const outside = (id, extra) => ({ ...eligible, id, ...extra, comparison: { eligibility: 'excluded' } });
-  const records = [eligible, outside('filtered', { selection: { ...selection, scope: 'filtered' } }),
+  const unavailable = { eligibility: 'unavailable', groupId: '1', seriesId: null, coverageVerified: false, population: 'known' };
+  const unguarded = { ...eligible, id: 'unguarded', metricsStatus: 'complete',
+    comparison: { ...unavailable, reason: 'forbid-only-unverified' } };
+  const records = [eligible, unguarded, { ...unguarded, id: 'unverified', comparison: unavailable },
+    outside('filtered', { selection: { ...selection, scope: 'filtered' } }),
     outside('rerun', { executionType: 'failed-test-rerun' }),
     outside('missing', { counts: null, metricsStatus: 'unavailable' }),
     outside('partial', { metricsStatus: 'partial' })];
   const namedOptions = { options: { ...options.options, browsers: [browsers.join(',')] } };
   await respond(namedOptions);
-  await respond({ records, totals: totals(5), groups: [{ id: '1', latestPassRate: 1, series: [
+  await respond({ records, totals: totals(records.length), groups: [{ id: '1', latestPassRate: 1, series: [
     { id: '1/1', runIds: ['eligible'], counts: eligible.counts, latestPassRate: 1, averagePassRate: 1, contributingExecutions: 1 },
   ] }] });
   const option = field('browsers').children.at(-1);
   assert.equal(option.value, browsers.join(','));
   assert.equal(option.textContent, 'Chromium + Firefox + WebKit + Custom-Preview');
   assert.equal(field('rows').children[0].children[5].children[0], option.textContent);
-  const labels = field('rows').children.map(row => row.children[6].children[0].children[0].children.map(item => item.textContent));
+  assert.match(field('series').children[0].textContent, /Settlement.*PREVIEW/i);
+  const [context, fullSeries] = field('series-details').children;
+  assert.match(context.textContent, /Chromium \+ Firefox \+ WebKit \+ Custom-Preview/);
+  const firstReference = fullSeries.children[1].children[0];
+  assert.equal(firstReference.children[1].children[1].children[0].textContent, 'eligible');
+  const labels = field('rows').children.map(row => row.children[6].children[0].children[1].children.map(item => item.textContent));
   assert.deepEqual(labels, [
-    ['Eligible · Series 1/1', 'Results and execution coverage were verified.'],
+    ['Eligible for trends', 'Results and execution coverage were verified.'],
+    ['Comparison unavailable', 'Playwright did not verify that focused tests were forbidden. For a comparable Regression run, use npm run test:regression -- --forbid-only.'],
+    ['Comparison unavailable', 'Full execution coverage could not be verified.'],
     ['Excluded from trends', 'The execution used a restricted test scope.'],
     ['Excluded from trends', 'Reruns cover recorded failures only.'],
     ['Excluded from trends', 'Native result evidence is unavailable.'],
@@ -344,7 +390,41 @@ test('history explains recorded eligibility and presents browser names without c
   }]), records: [{ ...eligible, coverage: 'partial' }] });
   const note = field('flaky-executions').children[0].children[0].children[0].children[2];
   assert.equal(note.children[1].textContent, 'Flaky evidence is incomplete for this selection.');
-  assert.equal(field('flaky-ranking').children[0].children[2].children[0], 'WebKit (1)');
+  assert.equal(field('flaky-ranking').children[0].children[0].children[0].children[1].children[1].children[0].textContent, 'WebKit (1)');
+});
+
+test('ranking expands a full-width panel and progressively reveals all saved references', async () => {
+  const { field, respond } = dashboard();
+  await respond(options);
+  await respond(trends);
+  field('flaky-view').handlers.get('click')();
+  await respond(options);
+  const executions = Array.from({ length: 107 }, (_, index) => ({ id: 'gate-' + index.toString(16).padStart(32, '0'),
+    stages: ['regression'], dashboardHref: null }));
+  await respond(flaky(1, criteria, [{
+    titlePath: ['Case'], file: 'case.spec.ts', application: 'ledger', browsers: [{ browser: 'chromium', occurrences: 107 }],
+    executions, occurrences: 107, eligibleInstances: 107, flakyRate: 100, lastFlakyAt: '2026-01-01T10:00:00Z',
+  }]));
+  const [row, detail] = field('flaky-ranking').children;
+  assert.equal(row.children.length, 5);
+  const toggle = row.children[4].children[0];
+  assert.equal(toggle.textContent, '107 executions');
+  assert.equal(detail.hidden, true);
+  assert.equal(detail.children[0].colSpan, 5);
+  const panel = detail.children[0].children[0];
+  assert.equal(panel.children.length, 0);
+  toggle.handlers.get('click')();
+  assert.equal(toggle.attributes.get('aria-expanded'), 'true');
+  const [, , list, more] = panel.children;
+  assert.equal(list.children.length, 3);
+  assert.deepEqual(list.children[0].children.slice(1).map(child => child.textContent),
+    ['Unavailable', 'Unavailable', 'Unavailable', 'Regression']);
+  while (!more.hidden) more.handlers.get('click')();
+  assert.equal(list.children.length, executions.length);
+  assert.equal(list.children.at(-1).children[0].children[0].children[1].children[0].textContent, executions.at(-1).id);
+  toggle.handlers.get('click')();
+  assert.equal(detail.hidden, true);
+  assert.equal(toggle.attributes.get('aria-expanded'), 'false');
 });
 
 test('execution coverage abbreviates display IDs and copies the unchanged execution ID', async () => {
@@ -368,9 +448,10 @@ test('execution coverage abbreviates display IDs and copies the unchanged execut
     comparison: { eligibility: 'excluded' },
   }] });
   const [execution, coverage, occurrences, eligible, link] = field('flaky-executions').children[0].children;
-  const [details, , eligibility] = execution.children[0].children;
-  const [toggle, full, copy, feedback, metadata] = details.children;
-  assert.equal(toggle.children[0].textContent, 'run-…aaaaaaaaaaaa');
+  const [reference, , eligibility] = execution.children[0].children;
+  const [details, copy, feedback] = reference.children;
+  const [toggle, full, metadata] = details.children;
+  assert.equal(toggle.children[1].textContent, 'run-…aaaaaaaaaaaa');
   assert.equal(full.children[0].textContent, id);
   assert.deepEqual(metadata.children.slice(0, 2).map(item => item.textContent), ['Source run ID', sourceRunId]);
   assert.equal(coverage.children[0].textContent, 'Complete');

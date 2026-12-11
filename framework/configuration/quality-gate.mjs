@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,9 @@ import { emptyCounts, evaluateStage, fingerprintTestPopulation, readTestInstance
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
+import { createRuntimeRunId } from '../utilities/data-export.mts';
 import suitePreflight from './suite-preflight.cjs';
+import localReports from '../reporting/local-reports.cjs';
 
 const require = createRequire(import.meta.url);
 const { paths } = project.defaults.reporting;
@@ -34,7 +36,7 @@ project.loadLocalEnvironment();
 if ([process.env.SELECTED_APPLICATION, process.env.QA_TEST_APPLICATION].some(id => id && id !== 'all')) {
   throw new Error('Quality gates require all applications. Use an independent suite for application selection.');
 }
-const { name: environment } = project.resolveEnvironment();
+const { name: environment, label: environmentLabel } = project.resolveEnvironment();
 const runId = 'gate-' + randomUUID().replaceAll('-', '');
 const root = project.gatePath(runId);
 project.assertArtifactPath(root);
@@ -42,15 +44,15 @@ mkdirSync(dirname(root), { recursive: true });
 mkdirSync(root);
 const summaryPath = resolve(root, 'summary.json');
 const summary = {
-  schemaVersion: 1, runId, strategy, environment, startedAt: new Date().toISOString(), endedAt: null,
-  git: executionGit.captureExecutionGit(project.root),
+  schemaVersion: 1, runId, strategy, environment, environmentLabel, configuredBrowsers: project.settings.execution.browsers, startedAt: new Date().toISOString(), endedAt: null,
+  git: executionGit.captureExecutionGit(project.root, process.env, { describeWorkspace: true }),
   applicationSnapshot: runSelection.captureApplicationSnapshot(),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
   policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
   sequence,
   stages: sequence.map(suite => ({
-    suite, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
+    suite, browsers: project.settings.execution.suites[suite].browsers, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
     selectionFingerprint: runSelection.fingerprintSelection(project.resolveSuite(suite)),
     uniqueCases: null, planned: null, executed: 0, attempts: 0, retries: 0, unexpectedSkipped: 0,
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
@@ -103,7 +105,7 @@ function runNode(file, args, env, capture = false) {
 function stageEnvironment(stage) {
   return {
     ...process.env, ...safeCliEnvironment, ENV: environment, SELECTED_SUITE: stage,
-    QA_TEST_SUITE: stage, QA_CORTEX_GATE_RUN: runId, QA_CORTEX_GATE_STAGE: stage,
+    QA_TEST_SUITE: stage, QA_CORTEX_GATE_RUN: runId, QA_CORTEX_GATE_STAGE: stage, QA_CORTEX_GATE_STAGE_RUN_ID: '',
   };
 }
 
@@ -174,6 +176,9 @@ try {
           } catch {
             throw new Error('Public credential approval failed.');
           }
+          stage.runId = createRuntimeRunId();
+          env.QA_CORTEX_GATE_STAGE_RUN_ID = stage.runId;
+          save();
           const result = await runNode(launcher, [stage.suite], env);
           stage.exitCode = result.code;
           try {
@@ -189,10 +194,32 @@ try {
           stage.durationMs = Date.now() - started;
           save();
           const raw = resolve(stagePath, paths.allureResults);
-          if (!interrupted && existsSync(raw) && readdirSync(raw).some(name => name.endsWith('-result.json'))) {
-            const cli = resolve(dirname(require.resolve('allure-commandline/package.json')), 'bin/allure');
-            const result = await runNode(cli, ['generate', raw, '--output', resolve(stagePath, allureReport)], env);
-            if (result.code !== 0) console.warn('Allure report unavailable for ' + stage.suite + '.');
+          if (!interrupted) {
+            let staging;
+            let generated = false;
+            try {
+              runSelection.assertArtifactTree(raw);
+              if (existsSync(raw) && readdirSync(raw).some(name => name.endsWith('-result.json'))) {
+                const output = project.gatePath(runId, stage.suite, allureReport);
+                runSelection.assertArtifactTree(output);
+                staging = mkdtempSync(resolve(stagePath, '.allure-staging-'));
+                const cli = resolve(dirname(require.resolve('allure-commandline/package.json')), 'bin/allure');
+                const result = await runNode(cli, ['generate', raw, '--output', staging], env);
+                if (result.code !== 0) throw new Error('Check Java and the CLI output.');
+                runSelection.assertArtifactFile(resolve(staging, 'index.html'));
+                runSelection.assertArtifactTree(staging);
+                generated = true;
+                localReports.publishAllure(staging, output);
+              }
+            } catch (error) {
+              console.warn('Allure report unavailable for ' + stage.suite + '.' +
+                (!hosted || privateDiagnostics ? ' ' + error.message : ' Check Java and report storage.'));
+            } finally {
+              if (staging && !generated) {
+                try { rmSync(staging, { recursive: true, force: true, maxRetries: 3 }); }
+                catch { console.warn('Could not clean temporary Allure files for ' + stage.suite + '.'); }
+              }
+            }
           }
           for (const [key, path] of Object.entries({
             playwright: paths.html + '/index.html', allure: allureReport + '/index.html', allureResults: paths.allureResults,

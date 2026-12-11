@@ -18,6 +18,8 @@ Setup checks Node.js, runs `npm ci`, loads and validates your project configurat
 
 Java is only needed when you use the Allure CLI.
 
+You can run setup, doctor, suites, gates and Local reports from an extracted copy without Git or a GitHub account. Repository and Actions Quick Links are optional. Configure your test environments and app URLs in `config/project.config.ts` and leave hosted publication unset unless you use an approved hosted workflow. See the [configuration guide](playwright-configuration.md) and [reporting guide](reporting.md).
+
 ## Environment files and repeated setup
 
 Setup copies `.env.example` only when `.env` is absent. Repeating setup runs `npm ci` again, reuses installed browser binaries where available, and preserves your existing `.env`. Follow [local credential setup](test-data-management.md#local-setup) to fill in the keys required by your selection.

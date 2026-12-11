@@ -3,8 +3,8 @@ import runSelection from '../configuration/run-selection.cjs';
 import localReports from '../reporting/local-reports.cjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFile, realpath } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { basename, extname, resolve, sep } from 'node:path';
 import { dashboardFiles, gateDashboardDestination, generate, independentDashboardDestination } from './build-dashboard.mjs';
 import { regularFile } from '../reporting/dashboard-artifacts.mjs';
 
@@ -15,7 +15,10 @@ const { id, remaining } = runSelection.runArguments(open ? args.slice(1) : args,
 if (remaining.length > 1 || (id !== undefined && remaining.length)) throw new Error('Select one independent run or quality gate.');
 const run = remaining.length ? null : runSelection.selectRun(id);
 const root = remaining.length ? gateDashboardDestination(mode, remaining[0]) : independentDashboardDestination(mode, run);
-const port = Number(process.env.DASHBOARD_PORT ?? 8000);
+const explicitPort = process.env.DASHBOARD_PORT !== undefined;
+const defaultPort = 8000;
+const lastDefaultPort = 8010;
+let port = Number(process.env.DASHBOARD_PORT ?? defaultPort);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');
 project.assertArtifactPath(root);
 const prefix = project.settings.previewPath;
@@ -61,6 +64,8 @@ const contentTypes = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.csv': 'text/csv; charset=utf-8',
   '.ico': 'image/x-icon',
   '.zip': 'application/zip',
@@ -79,6 +84,17 @@ const contentTypes = {
   '.dat': 'application/octet-stream',
   '.pdf': 'application/pdf',
 };
+
+function attachmentName(relative, search, extension) {
+  if (!/^(?:(?:stages\/)?[a-z][a-z0-9-]*\/)?(?:artifacts|runtime)\//.test(relative)) return null;
+  const names = new URLSearchParams(search).getAll('download');
+  if (names.length === 1 && /^[a-z0-9][a-z0-9._-]{0,240}$/i.test(names[0]) &&
+      extname(names[0]).toLowerCase() === extension) return names[0];
+  if (extension !== '.zip') return null;
+  if (/\/evidence\/[a-f0-9]{24}\.zip$/.test(relative)) return 'trace.zip';
+  const name = basename(relative);
+  return /^[a-z0-9][a-z0-9._-]{0,240}$/i.test(name) ? name : 'artifact.zip';
+}
 
 const server = createServer(async (request, response) => {
   try {
@@ -143,7 +159,8 @@ const server = createServer(async (request, response) => {
       return;
     }
     const filename = resolve(servingRoot, relative + (pathname.endsWith('/') ? 'index.html' : ''));
-    const type = contentTypes[extname(filename)];
+    const extension = extname(filename).toLowerCase();
+    const type = contentTypes[extension];
     if (!filename.startsWith(servingRoot + sep) || !type) {
       response.writeHead(404).end();
       return;
@@ -155,7 +172,18 @@ const server = createServer(async (request, response) => {
       return;
     }
     const data = request.method === 'HEAD' ? undefined : await readFile(physicalFile);
-    response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(data);
+    const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+    const attachment = attachmentName(relative, search, extension);
+    if (attachment) {
+      const info = data ? null : await stat(physicalFile);
+      if (info && !info.isFile()) {
+        response.writeHead(404).end();
+        return;
+      }
+      headers['Content-Disposition'] = 'attachment; filename="' + attachment + '"';
+      headers['Content-Length'] = data?.length ?? info.size;
+    }
+    response.writeHead(200, headers).end(data);
   } catch {
     response.writeHead(404).end();
   }
@@ -176,13 +204,26 @@ try {
 }
 const physicalRoot = starter ? null : await realpath(root);
 function onListenError(error) {
+  server.off('listening', onListening);
   const address = '127.0.0.1:' + port;
-  const action = error.code === 'EADDRINUSE' ? ' Stop the existing server or choose another DASHBOARD_PORT.' : '';
+  if (error.code === 'EADDRINUSE' && !explicitPort && port < lastDefaultPort) {
+    port++;
+    listen();
+    return;
+  }
+  const action = error.code !== 'EADDRINUSE' ? '' : explicitPort
+    ? ' Set DASHBOARD_PORT to a free port or unset it for automatic selection.'
+    : ` Ports ${defaultPort}–${lastDefaultPort} are occupied. Set DASHBOARD_PORT to a free port.`;
   console.error('Dashboard preview could not listen on ' + address + ': ' + error.message + '.' + action);
   process.exitCode = 1;
 }
-server.once('error', onListenError);
-server.listen(port, '127.0.0.1', () => {
+function listen() {
+  server.once('error', onListenError);
+  server.once('listening', onListening);
+  server.listen(port, '127.0.0.1');
+}
+
+function onListening() {
   server.off('error', onListenError);
   const url = 'http://127.0.0.1:' + port + prefix;
   console.log('Dashboard preview: ' + url);
@@ -195,4 +236,6 @@ server.listen(port, '127.0.0.1', () => {
     browser.once('exit', code => { if (code !== 0) launchFailed(); });
     browser.unref();
   }
-});
+}
+
+listen();

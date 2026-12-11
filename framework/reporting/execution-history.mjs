@@ -104,7 +104,10 @@ function readSummary(kind, id, mode) {
     const identity = selection.hostedIdentity(process.env);
     if (Object.entries(identity).some(([key, value]) => raw.hosted?.[key] !== value)) return null;
   }
+  const applicationName = raw.application && raw.applicationSnapshot?.[raw.application]?.name;
   const record = {
+    ...(project.validDisplayLabel(raw.environmentLabel) && { environmentLabel: raw.environmentLabel.trim() }),
+    ...(typeof applicationName === 'string' && { applicationName }),
     kind, id, executionType: gate ? 'quality-gate' : raw.executionType, sourceRunId: gate ? null : raw.sourceRunId ?? null,
     status: raw.status, outcome: gate ? raw.status : raw.outcome,
     startedAt: raw.startedAt, completedAt,
@@ -150,7 +153,7 @@ function resultMetrics(report, { testScope, application: recordedApplication, ap
       application, { application, name, counts: emptyCounts() },
     ])) : null;
   const unassignedApplicationCounts = applications && emptyCounts();
-  const testLevel = testScope && { counts: emptyCounts(), browsers: new Map(), flaky: [],
+  const testLevel = testScope && { counts: emptyCounts(), browsers: new Map(), eligibleByTest: new Map(), flaky: [],
     unassigned: 0, matchedBrowser: false };
   const logicalTests = testScope && new Set();
   let identifiable = true;
@@ -191,6 +194,7 @@ function resultMetrics(report, { testScope, application: recordedApplication, ap
             if (!testLevel.browsers.has(test.projectName)) testLevel.browsers.set(test.projectName, emptyCounts());
             testLevel.browsers.get(test.projectName)[outcome]++;
             testLevel.counts[outcome]++;
+            if (outcome !== 'skipped') testLevel.eligibleByTest.set(identity, (testLevel.eligibleByTest.get(identity) ?? 0) + 1);
             if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null, browser: test.projectName });
           }
         }
@@ -302,8 +306,10 @@ function independentMetrics(record, raw, scope) {
       !report.counts.failed && !report.counts.flaky &&
       !hasPostTestFailure(raw))
   )) return { status: 'invalid', counts: null };
-  report.coverageVerified = report.coverageVerified && record.selection.scope === 'suite' &&
-    report.status === 'complete' && report.selectedProjects?.length > 0;
+  const selectionVerified = record.selection.scope === 'suite' && report.status === 'complete' &&
+    report.selectedProjects?.length > 0;
+  report.missingFocusGuard = selectionVerified && !report.coverageVerified;
+  report.coverageVerified = selectionVerified && report.coverageVerified;
   return report;
 }
 
@@ -371,7 +377,7 @@ function groupKey(record) {
 
 function comparisons(details) {
   const groups = new Map();
-  for (const { record, population, runner, coverageVerified, selectionFingerprint } of [...details].reverse()) {
+  for (const { record, population, runner, coverageVerified, missingFocusGuard, selectionFingerprint } of [...details].reverse()) {
     const key = groupKey(record);
     record.comparison = { population: population ? 'known' : 'unknown', coverageVerified: Boolean(coverageVerified),
       groupId: null, seriesId: null,
@@ -387,8 +393,10 @@ function comparisons(details) {
     const knownRunner = policy => policy?.workers && policy.configuredWorkers && policy.projects?.length;
     // Playwright JSON does not record whether .only narrowed the run when
     // focused tests were allowed. Gate stages reconcile against discovery.
-    if (!complete || !coverageVerified || !population || !record.frameworkVersion || !record.configurationSchemaVersion ||
-        !(Array.isArray(runner) ? runner.every(knownRunner) : knownRunner(runner))) {
+    const ready = complete && population && record.frameworkVersion && record.configurationSchemaVersion &&
+      (Array.isArray(runner) ? runner.every(knownRunner) : knownRunner(runner));
+    if (!ready || !coverageVerified) {
+      if (ready && missingFocusGuard) record.comparison.reason = 'forbid-only-unverified';
       group.previous = { gap: true };
       continue;
     }
@@ -443,10 +451,13 @@ export function collectHistoryOptions({ mode, authorizedExecutions, kind, testLe
       ? [...new Set([...items.map(record => record.selection.application),
         ...(testLevel ? entries.flatMap(({ raw }) => Object.keys(raw.applicationSnapshot ?? {})) : [])])]
         .sort((a, b) => (a ?? '').localeCompare(b ?? '')) : [],
-    browsers: sortedSet(items.flatMap(({ selection }) => {
-      const selected = selection.browsers;
-      return selected ? [selected.join(','), ...(testLevel ? selected : [])] : [];
-    })),
+    browsers: kind === 'gate' && testLevel
+      ? sortedSet(entries.flatMap(({ raw }) => raw.stages.flatMap(stage =>
+        Array.isArray(stage.browsers) ? stage.browsers.filter(browser => browsers.includes(browser)) : [])))
+      : sortedSet(items.flatMap(({ selection }) => {
+        const selected = selection.browsers;
+        return selected ? [selected.join(','), ...(testLevel ? selected : [])] : [];
+      })),
     strategies: sortedSet(items.map(record => record.strategy).filter(Boolean)),
   };
 }
@@ -515,6 +526,7 @@ function collectHistoryDetails({ mode, authorizedExecutions, filters = {}, limit
       runner: record.kind === 'independent' ? metrics.runner ?? null : null,
     });
     details.push({ record, population: metrics.population, runner: metrics.runner, coverageVerified: metrics.coverageVerified,
+      missingFocusGuard: metrics.missingFocusGuard,
       ...(scope && { testLevel: metrics.status === 'complete' ? metrics.testLevel ?? null : null,
         testStages: metrics.testStages ?? null }),
       selectionFingerprint: record.kind === 'gate' ? raw.stages.map(stage => stage.selectionFingerprint ?? null) : raw.selectionFingerprint ?? null });

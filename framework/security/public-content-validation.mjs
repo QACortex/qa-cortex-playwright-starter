@@ -1,4 +1,25 @@
 import { publicationPolicy } from './publication-policy.mjs';
+import project from '../configuration/project.cjs';
+
+const profileUrls = profile => [profile.baseURL, ...Object.values(profile.targets ?? {})].map(value => new URL(value));
+const publicationEnvironment = project.settings.publication?.environment;
+const approvedUrls = publicationPolicy ? profileUrls(project.settings.environments[publicationEnvironment]) : [];
+const privateUrls = publicationPolicy ? Object.entries(project.settings.environments)
+  .filter(([id]) => id !== publicationEnvironment)
+  .flatMap(([, profile]) => profileUrls(profile))
+  .filter(url => !approvedUrls.some(approved => approved.href === url.href)) : [];
+const urlPath = url => url.pathname.replace(/%[\da-f]{2}/gi, encoded =>
+  String.fromCharCode(Number.parseInt(encoded.slice(1), 16))).replace(/\/$/, '');
+
+function privateEnvironmentUrl(url) {
+  const path = urlPath(url);
+  if (approvedUrls.some(approved => approved.origin === url.origin && urlPath(approved) === path)) return false;
+  return privateUrls.some(target => {
+    if (target.origin !== url.origin) return false;
+    const prefix = urlPath(target);
+    return path === prefix || path.startsWith(prefix + '/');
+  });
+}
 
 export class ReportBlocked extends Error {}
 
@@ -22,8 +43,10 @@ export function scanText(value) {
   }
   check(!/(?:[?&](?:token|session|secret|password|api[_-]?key|auth|signature)=|https?:\/\/[^/\s]+@)/i.test(value),
     'A credential-bearing URL was detected.');
-  for (const url of value.match(/https?:\/\/[A-Za-z0-9.-]+/g) ?? []) {
-    check(publicationPolicy?.approvedHosts.has(new URL(url).hostname), 'A non-approved URL host was detected.');
+  for (const source of value.match(/https?:\/\/[^\s"'<>\\]+/gi) ?? []) {
+    const url = URL.parse(source.replace(/[),.;\]]+$/, ''));
+    check(url && publicationPolicy?.approvedHosts.has(url.hostname), 'A non-approved URL host was detected.');
+    check(!privateEnvironmentUrl(url), 'A private environment URL was detected.');
   }
   for (const phone of value.match(/(?:^|[^\d])(?:\+44\d{10}|07\d{9})(?!\d)/g) ?? []) {
     check(publicationPolicy?.isApprovedPhone(phone), 'A phone number outside the approved demo fixture was detected.');

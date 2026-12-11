@@ -68,8 +68,13 @@
           <h2 id="history-metrics-title">Historical results</h2>
           <div><label for="history-series">Comparison series</label><select id="history-series"><option value="">Unavailable</option></select></div>
         </div>
+        <div class="history-metric-groups">
+          <dl class="stat-grid history-stats history-summary-kpis" id="history-stats" aria-label="Execution summary"></dl>
+          <dl class="stat-grid history-stats history-outcome-kpis" id="history-outcome-stats" aria-label="Test outcomes"></dl>
+        </div>
+        <p class="hint history-latest-rate" id="history-latest-pass-rate"></p>
+        <div id="history-series-details" class="history-selection-details" hidden></div>
         <p class="hint" id="history-series-note"></p>
-        <dl class="stat-grid history-stats" id="history-stats"></dl>
         <section class="history-metric-notice" id="history-stats-unavailable" aria-labelledby="history-unavailable-title" hidden>
           <h3 id="history-unavailable-title">Unavailable metrics</h3>
           <dl id="history-stats-reasons"></dl>
@@ -84,8 +89,8 @@
       </section>
       <section class="section" aria-labelledby="history-table-title">
         <h2 id="history-table-title">Executions</h2>
-        <div class="panel export-table history-table" tabindex="0" role="region" aria-label="Historical execution results">
-          <table><thead id="history-head"></thead><tbody id="history-rows"></tbody></table>
+        <div class="panel export-table history-table history-results-table" tabindex="0" role="region" aria-label="Historical execution results">
+          <table id="history-results-table"><thead id="history-head"></thead><tbody id="history-rows"></tbody></table>
         </div>
       </section>
       </div>
@@ -105,6 +110,7 @@
             <h2 id="history-flaky-trends">Flaky execution trends</h2>
             <div><label for="history-flaky-group">Comparison group</label><select id="history-flaky-group"></select></div>
           </div>
+          <div id="history-flaky-group-details" class="history-selection-details" hidden></div>
           <div class="history-chart-grid history-flaky-charts">
             <figure class="panel history-chart"><h3>Flaky rate</h3><div id="history-flaky-rate"></div></figure>
             <figure class="panel history-chart"><h3>Flaky occurrences</h3><div id="history-flaky-occurrences"></div></figure>
@@ -112,14 +118,14 @@
         </section>
         <section class="section" aria-labelledby="history-flaky-browser-title">
           <h2 id="history-flaky-browser-title">Browser breakdown</h2>
-          <div class="panel export-table history-table" tabindex="0" role="region" aria-label="Flaky outcomes by browser">
+          <div class="panel export-table history-table history-browser-table" tabindex="0" role="region" aria-label="Flaky outcomes by browser">
             <table><thead><tr><th scope="col">Browser</th><th scope="col">Flaky occurrences</th><th scope="col">Eligible instances</th><th scope="col">Flaky rate</th></tr></thead><tbody id="history-flaky-browsers"></tbody></table>
           </div>
         </section>
         <section class="section" aria-labelledby="history-flaky-ranking-title">
           <h2 id="history-flaky-ranking-title">Most frequently flaky tests</h2>
-          <div class="panel export-table history-table" tabindex="0" role="region" aria-label="Ranked flaky tests">
-            <table><thead><tr><th scope="col">Test and file</th><th scope="col">Application</th><th scope="col">Browsers</th><th scope="col">Flaky occurrences</th><th scope="col">Last confirmed occurrence</th><th scope="col">Executions</th></tr></thead><tbody id="history-flaky-ranking"></tbody></table>
+          <div class="panel export-table history-table history-ranking-table" tabindex="0" role="region" aria-label="Ranked flaky tests">
+            <table><thead><tr><th scope="col">Test and application</th><th scope="col">Flaky occurrences</th><th scope="col">Eligible instances</th><th scope="col">Flaky rate</th><th scope="col">Actions</th></tr></thead><tbody id="history-flaky-ranking"></tbody></table>
           </div>
         </section>
         <section class="section" aria-labelledby="history-flaky-executions-title">

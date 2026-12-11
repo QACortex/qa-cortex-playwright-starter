@@ -30,17 +30,18 @@ function writeJson(path, value) {
 
 function allocateRun({ suite, application = null, browsers, sourceRunId, repeatEach, selectionScope, selectionFingerprint, hosted, rerun, env = process.env }) {
   if (sourceRunId !== undefined) project.runPath(sourceRunId);
-  const { name: environment } = project.resolveEnvironment(env);
+  const { name: environment, label: environmentLabel } = project.resolveEnvironment(env);
   const runId = createRuntimeRunId();
   const root = project.runPath(runId);
   mkdirSync(dirname(root), { recursive: true });
   mkdirSync(root);
   const summary = {
-    schemaVersion: 1, runId, suite, environment, application, browsers,
+    schemaVersion: 1, runId, suite, environment, environmentLabel, application, browsers,
+    configuredBrowsers: project.settings.execution.browsers,
     frameworkVersion: project.frameworkVersion.version,
     configurationSchemaVersion: project.configurationSchemaVersion,
     startedAt: new Date().toISOString(), completedAt: null,
-    git: captureExecutionGit(project.root, env),
+    git: captureExecutionGit(project.root, env, { describeWorkspace: true }),
     status: 'running', outcome: null, executionType: rerun || sourceRunId ? 'failed-test-rerun' : 'independent',
     ...(repeatEach !== undefined && { repeatEach }),
     ...(selectionScope !== undefined && { selectionScope }),

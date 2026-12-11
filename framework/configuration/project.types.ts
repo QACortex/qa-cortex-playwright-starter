@@ -10,7 +10,7 @@ export type Suite = { browsers: readonly BrowserName[]; workers: number } & (
   { tag?: never; matchAll?: never } // Earlier schema 1 configurations used implicit selectors.
 );
 
-export type EnvironmentTargets = { baseURL: string; targets?: Readonly<Record<string, string>> };
+export type EnvironmentTargets = { label?: string; baseURL: string; targets?: Readonly<Record<string, string>> };
 
 export type ProjectConfig = {
   configurationSchemaVersion?: number;
@@ -19,10 +19,12 @@ export type ProjectConfig = {
   brandMark: string;
   titleLines: readonly [string, string];
   description: string;
-  homeUrl: string;
-  repository: string;
+  homeUrl?: string;
+  repository?: string;
+  repositoryUrl?: string;
+  actionsUrl?: string;
   previewPath: string;
-  links: readonly { label: string; url: string }[];
+  links?: readonly { label: string; url?: string }[];
   defaultEnvironment: string;
   environments: Readonly<Record<string, EnvironmentTargets>>;
   applications?: Readonly<Record<string, { name: string; testDir: string; target?: string }>>;
@@ -46,7 +48,8 @@ export type ProjectConfig = {
     ciRetries: number;
   };
   browser: Pick<PlaywrightWorkerOptions, 'headless'> &
-    Pick<PlaywrightTestOptions, 'testIdAttribute' | 'actionTimeout' | 'navigationTimeout'>;
+    Pick<PlaywrightTestOptions, 'actionTimeout' | 'navigationTimeout'> &
+    Partial<Pick<PlaywrightTestOptions, 'testIdAttribute'>>;
   evidence: { screenshot: ScreenshotMode; video: VideoMode; trace: TraceMode };
   qualityGates?: { failOnFlaky: boolean; failOnSkipped: boolean } & (
     { gates: Readonly<Record<string, readonly string[]>>; quick?: never; release?: never } |

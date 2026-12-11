@@ -50,6 +50,8 @@ Executed stages preserve their own HTML, JSON and JUnit reports, Allure raw resu
 
 The summary distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
 
+The gate overview shows the recorded stage browser selections and any browsers represented in the available stage results. Local and Internal views show the selected gate ID and Run IDs assigned when stages launch. Older records may have no stage Run ID. Stage cards link to their own reports, runtime data and artifacts when available. The primary blocking reason is retained alongside additional violations supported by the recorded policy and outcome counts.
+
 The dashboard uses the gate ID and ordered stage sequence recorded with the execution. Renaming or removing a gate, including omitting `qualityGates` entirely, leaves its saved dashboards and history readable. See [Execution History](reporting.md#execution-history) for preview access and [comparison eligibility](reporting.md#eligibility-and-coverage) for how blocked stages affect trends.
 
 ```powershell

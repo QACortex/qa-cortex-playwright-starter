@@ -1,5 +1,5 @@
 const { spawnSync } = require('node:child_process');
-const { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
 const project = require('../configuration/project.cjs');
 const { artifact, assertArtifactFile, assertArtifactTree, lockArtifacts, runArguments, selectHostedRun, selectRun } =
@@ -41,7 +41,51 @@ function hasAllureResults(run) {
   }
 }
 
-function execute(operation, run, launchCli = launch) {
+function publishAllure(staging, output, rename = renameSync) {
+  const delays = [50, 100, 200, 400];
+  const timer = new Int32Array(new SharedArrayBuffer(4));
+  function move(from, to) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        rename(from, to);
+        return;
+      } catch (error) {
+        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt === delays.length) throw error;
+        Atomics.wait(timer, 0, 0, delays[attempt]);
+      }
+    }
+  }
+  const backup = staging + '-previous';
+  let backedUp = false;
+  try {
+    mkdirSync(dirname(output), { recursive: true });
+    if (existsSync(output)) {
+      move(output, backup);
+      backedUp = true;
+    }
+    move(staging, output);
+  } catch (error) {
+    let recovery = '';
+    if (backedUp) {
+      try {
+        move(backup, output);
+      } catch {
+        recovery = ` Previous report retained at "${backup}".`;
+      }
+    }
+    throw new Error(`Could not publish Allure report (${error.code ?? 'filesystem error'}). Generated report retained at "${staging}".` +
+      recovery + ' Close programs using the report directory and retry generation for the same execution.', { cause: error });
+  }
+  if (backedUp) {
+    try {
+      rmSync(backup, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      console.warn(`Allure report published. Could not remove previous report at "${backup}".`);
+    }
+  }
+}
+
+function execute(operation, run, launchCli = launch, rename) {
   if (operation === 'clean') return clean(run);
   if (operation === 'html') {
     const html = artifact(run, paths.html);
@@ -62,17 +106,17 @@ function execute(operation, run, launchCli = launch) {
     // cannot change the published report after a later command recovers the lock.
     const staging = mkdtempSync(artifact(run, '.allure-staging-'));
     let status;
+    let generated = false;
     try {
       status = launchCli(cli, ['generate', raw, '--clean', '--output', staging]);
       if (status === 0) {
         reportIndex(staging, 'Allure');
         assertArtifactTree(staging);
-        mkdirSync(dirname(output), { recursive: true });
-        rmSync(output, { recursive: true, force: true });
-        renameSync(staging, output);
+        generated = true;
+        publishAllure(staging, output, rename);
       }
     } finally {
-      rmSync(staging, { recursive: true, force: true });
+      if (!generated) rmSync(staging, { recursive: true, force: true, maxRetries: 3 });
     }
     if (status !== 0 || operation === 'allure-generate') return status;
   }
@@ -81,7 +125,7 @@ function execute(operation, run, launchCli = launch) {
   return launchCli(cli, ['open', output]);
 }
 
-module.exports = { execute, hasAllureResults };
+module.exports = { execute, hasAllureResults, publishAllure };
 
 if (require.main === module) {
   try {
