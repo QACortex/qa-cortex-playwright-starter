@@ -10,9 +10,10 @@ import { parseRuntimeData } from '../utilities/data-export.mts';
 const safeName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}$/;
 const runName = /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/;
 const exportName = /^[a-zA-Z0-9_-]+\.json$/;
-const evidenceType = /(?:^error-context\.md$|\.(?:pdf|png|jpe?g|webm|zip)$)/i;
+const evidenceType = /(?:^error-context\.md$|\.(?:pdf|docx|xlsx|csv|png|jpe?g|webm|zip)$)/i;
 const reportType = /\.(?:html|js|css|json|csv|xml|txt|ico|woff2?|ttf|webmanifest|svg|pdf|png|jpe?g|webm|zip|md|dat)$/i;
-const labels = { '.pdf': project.settings.reporting?.pdfLabel ?? 'PDF attachment', '.png': 'Screenshot', '.jpg': 'Screenshot', '.jpeg': 'Screenshot', '.webm': 'Video', '.zip': 'Trace ZIP' };
+const labels = { '.pdf': project.settings.reporting?.pdfLabel ?? 'PDF attachment', '.docx': 'Word document',
+  '.xlsx': 'Excel workbook', '.csv': 'CSV document', '.png': 'Screenshot', '.jpg': 'Screenshot', '.jpeg': 'Screenshot', '.webm': 'Video', '.zip': 'Trace ZIP' };
 
 export function regularFile(path) {
   try {
@@ -46,25 +47,48 @@ function safeTree(root, pattern) {
 
 const artifact = (path, name, type, bytes) => ({ path, name, type, size: bytes.length });
 
-function attachmentAttempts(report, resultsRoot) {
+const logicalOutcomes = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
+const attemptOutcomes = new Set(['passed', 'failed', 'skipped', 'interrupted', 'timedOut']);
+const attemptIndex = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+function attachmentAttempts(report, resultsRoot, mappings, reportIntegrity, managed) {
   const attempts = new Map();
+  const projects = Array.isArray(report?.config?.projects) ? report.config.projects : [];
+  const singleRepeat = new Set(projects.filter(item => item?.repeatEach === 1).map(item => item.name));
+  const normalizedRoot = resultsRoot.replaceAll('\\', '/');
+  const marker = '/artifacts/';
+  const archivePath = managed && normalizedRoot.includes(marker)
+    ? normalizedRoot.slice(normalizedRoot.lastIndexOf(marker)) : null;
   function visit(suites) {
     for (const suite of Array.isArray(suites) ? suites : []) {
       for (const spec of Array.isArray(suite?.specs) ? suite.specs : []) {
         for (const test of Array.isArray(spec?.tests) ? spec.tests : []) {
+          const output = projects.find(item => item?.name === test?.projectName)?.outputDir;
+          const originalRoot = typeof output === 'string' ? output.replaceAll('\\', '/').replace(/\/$/, '') : '';
           for (const result of Array.isArray(test?.results) ? test.results : []) {
             for (const attachment of Array.isArray(result?.attachments) ? result.attachments : []) {
-              if (attachment?.name !== 'error-context' || typeof attachment.path !== 'string') continue;
+              if (typeof attachment?.path !== 'string') continue;
               const attachmentPath = attachment.path.replaceAll('\\', '/');
               // Match report metadata to retained files. The report never supplies a path to read.
-              for (const base of [project.root, dirname(resultsRoot)]) {
-                const name = relative(resultsRoot, resolve(base, attachmentPath)).replaceAll('\\', '/');
-                if (basename(name).toLowerCase() !== 'error-context.md' || !name.split('/').every(part => safeName.test(part))) continue;
+              const candidates = [project.root, dirname(resultsRoot)].map(base =>
+                relative(resultsRoot, resolve(base, attachmentPath)).replaceAll('\\', '/'));
+              // A relocated archive can still pair its own recorded output directory with the full attachment path.
+              if (archivePath && originalRoot.endsWith(archivePath) && attachmentPath.startsWith(originalRoot + '/')) {
+                candidates.push(attachmentPath.slice(originalRoot.length + 1));
+              }
+              for (const name of candidates) {
+                if (!evidenceType.test(basename(name)) || !name.split('/').every(part => safeName.test(part))) continue;
+                const application = report.config?.metadata?.application ?? project.applicationForTestFile(spec.file, mappings);
                 attempts.set(name, attempts.has(name) ? null : {
                   title: typeof spec.title === 'string' ? spec.title : undefined,
                   testId: typeof spec.id === 'string' ? spec.id : undefined,
                   browser: typeof test.projectName === 'string' ? test.projectName : undefined,
-                  retry: Number.isSafeInteger(result.retry) && result.retry >= 0 ? result.retry : undefined,
+                  application: typeof application === 'string' && Object.hasOwn(mappings ?? {}, application)
+                    ? mappings[application].name : undefined,
+                  repeatIndex: attemptIndex(result.repeatEachIndex ?? test.repeatEachIndex) ?? (singleRepeat.has(test.projectName) ? 0 : undefined),
+                  retry: attemptIndex(result.retry),
+                  attemptOutcome: attemptOutcomes.has(result.status) ? result.status : undefined,
+                  finalOutcome: reportIntegrity && Object.hasOwn(logicalOutcomes, test.status) ? logicalOutcomes[test.status] : undefined,
                   executedAt: typeof result.startTime === 'string' ? result.startTime : undefined,
                 });
                 break;
@@ -90,26 +114,37 @@ function evidencePath(output, name) {
   return 'artifacts/evidence/' + digest + extname(name).toLowerCase();
 }
 
-export function collectPrivateReports(root, files, summary, { runtimeDiagnostics = false, report, output, runId } = {}) {
-  if (!root || !directory(root)) return;
+export function collectPrivateReports(root, files, summary, { runtimeDiagnostics = false, report, output,
+  managed = false, startedAt = summary.startedAt, applicationMappings, runId } = {}) {
+  if (!root || (!managed && !directory(root))) return;
   const manifest = summary.artifacts;
-  const folders = project.companionReports(root);
+  const folders = managed ? { playwright: 'playwright', allure: 'allure', testResults: '../test-results' } : project.companionReports(root);
   for (const kind of ['playwright', 'allure']) {
     const folder = folders[kind];
     const directoryName = join(root, folder);
-    const index = directory(directoryName) && regularFile(join(directoryName, 'index.html'));
-    if (index && index.mtimeMs < Date.parse(summary.startedAt)) {
-      summary.reportStatus[kind] = { state: 'failed-validation', reason: 'The report predates the selected execution.' };
-      continue;
+    try {
+      const folderStat = lstatSync(directoryName, { throwIfNoEntry: false });
+      if (!folderStat) continue;
+      const index = folderStat.isDirectory() && regularFile(join(directoryName, 'index.html'));
+      if (!index || !index.size) {
+        summary.reportStatus[kind] = { state: 'unavailable', reason: 'The report folder has no usable index.' };
+        continue;
+      }
+      if (index.mtimeMs < Date.parse(startedAt)) {
+        summary.reportStatus[kind] = { state: 'failed-validation', reason: 'The report predates the selected execution.' };
+        continue;
+      }
+      const reportFiles = safeTree(directoryName, reportType);
+      if (!reportFiles.get('index.html')?.length) throw new Error('Missing report index.');
+      summary.reports[kind] = true;
+      summary.reportStatus[kind] = { state: 'available' };
+      for (const [name, bytes] of reportFiles) files.set(kind + '/' + name, bytes);
+    } catch {
+      summary.reportStatus[kind] = { state: 'unavailable', reason: 'The selected report could not be read.' };
     }
-    const report = safeTree(directoryName, reportType);
-    if (!report.has('index.html')) continue;
-    summary.reports[kind] = true;
-    summary.reportStatus[kind] = { state: 'available' };
-    for (const [name, bytes] of report) files.set(kind + '/' + name, bytes);
   }
   const resultsRoot = resolve(root, folders.testResults);
-  const attempts = attachmentAttempts(report, resultsRoot);
+  const attempts = attachmentAttempts(report, resultsRoot, applicationMappings, summary.reportIntegrity, managed);
   for (const [name, bytes] of safeTree(resultsRoot, evidenceType)) {
     const filename = basename(name);
     // A generic arbitrary ZIP could contain credentials or state. Only Playwright traces qualify.
@@ -120,8 +155,8 @@ export function collectPrivateReports(root, files, summary, { runtimeDiagnostics
     const path = evidencePath(output, name);
     files.set(path, bytes);
     manifest.push({ ...artifact(path, filename, type, bytes),
-      ...((context || path.startsWith('artifacts/evidence/')) && { sourcePath: 'test-results/' + name }),
-      ...(context && { runId, ...attempts.get(name) }),
+      sourcePath: 'test-results/' + name,
+      ...(runId && { runId }), ...attempts.get(name),
     });
   }
   for (const [name, type] of [['junit/results.xml', 'JUnit XML'], ['json/results.json', 'Playwright JSON']]) {
@@ -151,8 +186,6 @@ function runtimeLabel(id) {
 function attemptKey(title, project, at, retry) {
   return JSON.stringify([title, project, Date.parse(at), retry]);
 }
-
-const logicalOutcomes = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
 
 function collectAttempts(report, applicationMappings) {
   const attempts = new Map();
@@ -246,7 +279,6 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
       attemptOutcome: item.status,
       ...(mode !== 'public' && { finalOutcome: summary.reportIntegrity ? evidence?.finalOutcome : undefined, caseKey: evidence?.caseKey }),
     });
-    summary.artifacts.push(artifact(path, name, type, bytes));
   }
 
   if (!summary.runtime.length) {

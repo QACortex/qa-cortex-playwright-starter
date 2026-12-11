@@ -84,6 +84,46 @@ test('error contexts keep separate attempts and use portable Windows dashboard p
   assert.ok(archived.artifacts.every(item => item.retry === undefined));
 });
 
+test('managed evidence survives missing HTML and pairs relocated saved attachment paths without guessing', t => {
+  const root = rootFor(t);
+  const scope = 'artifacts/runs/' + raw.runId;
+  const run = join(root, scope);
+  const reports = join(run, 'reports');
+  const results = join(run, 'test-results');
+  mkdirSync(join(results, 'case-retry1'), { recursive: true });
+  mkdirSync(join(reports, 'allure'), { recursive: true });
+  writeFileSync(join(results, 'case-retry1/test-failed.png'), 'owned screenshot');
+  writeFileSync(join(results, 'test-failed.png'), 'unpaired screenshot');
+  writeFileSync(join(results, 'consumer.DOCX'), 'document bytes');
+  const recordedRoot = 'C:/original-consumer/' + scope + '/test-results';
+  const report = reportFor();
+  report.config = { projects: [{ name: 'chromium', outputDir: recordedRoot, repeatEach: 2 }] };
+  const spec = report.suites[0].specs[0];
+  spec.id = 'native-case';
+  spec.file = 'records/case.spec.ts';
+  spec.tests[0].status = 'flaky';
+  spec.tests[0].results = [{ retry: 0, status: 'failed', startTime: attemptAt,
+    attachments: [{ path: recordedRoot + '/case-retry1/test-failed.png' }] }, { retry: 1, status: 'passed' }];
+  const summary = { reportIntegrity: true, artifacts: [], reports: {},
+    reportStatus: { playwright: { state: 'not-generated' }, allure: { state: 'not-generated' } } };
+  const files = new Map();
+  collectPrivateReports(reports, files, summary, { managed: true, report, runId: raw.runId,
+    applicationMappings: { records: { name: 'Records Console', testDir: 'automation/tests/records' } },
+  });
+  const owned = summary.artifacts.find(item => item.path.includes('case-retry1'));
+  assert.equal(owned.application, 'Records Console');
+  assert.equal(owned.testId, 'native-case');
+  assert.equal(owned.retry, 0);
+  assert.equal(owned.repeatIndex, undefined);
+  assert.equal(owned.attemptOutcome, 'failed');
+  assert.equal(owned.finalOutcome, 'flaky');
+  assert.equal(summary.artifacts.find(item => item.name === 'consumer.DOCX').type, 'Word document');
+  assert.equal(summary.artifacts.find(item => item.path === 'artifacts/test-results/test-failed.png').testId, undefined);
+  assert.equal(files.get(owned.path).toString(), 'owned screenshot');
+  assert.equal(summary.reportStatus.playwright.state, 'not-generated');
+  assert.equal(summary.reportStatus.allure.state, 'unavailable');
+});
+
 test('public dashboard cannot apply QA approval to a UAT report', t => {
   const reports = rootFor(t);
   const json = join(reports, 'json');
@@ -129,6 +169,7 @@ test('matches finalized exports to a passed attempt and excludes historical and 
       assert.deepEqual([...files.keys()], ['runtime/' + name, 'runtime/exports.zip']);
       assert.deepEqual(JSON.parse(files.get('runtime/' + name)), mode === 'public' ? raw : extended);
       assert.equal(files.get('runtime/exports.zip').subarray(0, 2).toString(), 'PK');
+      assert.deepEqual(summary.artifacts, []);
     } else assert.equal(files.size, 0);
   }
 });

@@ -318,15 +318,14 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   project.assertArtifactPath(output);
   const paths = project.defaults.reporting.paths;
   const { reportPath, reportRoot } = resolveDashboardReportInputs(run ? runSelection.artifact(run, paths.json) : jsonPath);
-  if (run) {
+  if (run || gate) {
     try {
       runSelection.assertArtifactFile(reportPath);
     } catch (error) {
-      if (error.code === 'ENOENT') throw new Error('Playwright JSON report unavailable for the selected run.', { cause: error });
-      throw error;
+      if (error.code !== 'ENOENT' || mode === 'public' || run?.hosted) throw error;
     }
     for (const dir of [paths.reports, paths.testResults, paths.runtimeExports]) {
-      project.assertArtifactPath(runSelection.artifact(run, dir));
+      project.assertArtifactPath(gate ? project.gatePath(gate.run, gate.stage, dir) : runSelection.artifact(run, dir));
     }
   }
   let report;
@@ -343,11 +342,16 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   const reportedEnvironment = report?.config?.metadata?.environment;
   const reportedRunId = report?.config?.metadata?.independentRunId;
   const reportedStart = timestamp(report?.stats?.startTime);
-  if (run && (reportedEnvironment !== run.environment ||
+  if (run && report && (reportedEnvironment !== run.environment ||
       (reportedRunId === undefined ? !reportedStart || reportedStart < run.startedAt || reportedStart > run.completedAt
         : reportedRunId !== run.runId) ||
       (report?.config?.metadata?.application ?? null) !== run.application)) {
     throw new Error('Playwright JSON does not match the selected run metadata.');
+  }
+  if (gate && report && (reportedEnvironment !== gate.execution.environment || reportedRunId !== undefined ||
+      report.config?.metadata?.application != null || (gate.startedAt && (!reportedStart || reportedStart < gate.startedAt)) ||
+      (gate.endedAt && (!reportedStart || reportedStart > gate.endedAt)))) {
+    throw new Error('Playwright JSON does not match the selected gate stage.');
   }
   const filteredApplication = Object.hasOwn(report?.config?.metadata ?? {}, 'application');
   const env = { ENV: reportedEnvironment ?? project.settings.defaultEnvironment, SELECTED_SUITE: project.defaultSuite, ...variables,
@@ -435,7 +439,9 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
       if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title)));
     }
   } else {
-    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run), report, output, runId: run?.runId ?? gate?.runId });
+    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run), report, output,
+      managed: Boolean(run || gate), startedAt: run?.startedAt ?? gate?.startedAt ?? summary.startedAt,
+      runId: run?.runId ?? gate?.runId, applicationMappings });
   }
   const runtimePath = gate ? project.gatePath(gate.run, gate.stage, project.defaults.reporting.paths.runtimeExports)
     : runSelection.artifact(run, paths.runtimeExports);
@@ -529,7 +535,8 @@ export async function buildGateDashboard(gate, mode, decisions) {
           PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
         },
         jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
-        gate: { run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId },
+        gate: { run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId,
+          startedAt: stage.startedAt, endedAt: stage.endedAt },
       });
       // Only a completed, validated stage tree enters the publishable dashboard.
       const stagePath = stageDashboardPath(suite);
@@ -539,6 +546,7 @@ export async function buildGateDashboard(gate, mode, decisions) {
       renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
       for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${stagePath}/${name}/`;
       view.dashboard = `./${stagePath}/`;
+      view.reportStatus = result.reportStatus;
       view.reportedBrowsers = result.browsers.filter(browser => total(browser.counts) > 0).map(browser => browser.name);
       if (result.artifacts.length) view.evidence = `./${stagePath}/#artifacts`;
       if (result.runtime.length) view.runtime = `./${stagePath}/#runtime`;

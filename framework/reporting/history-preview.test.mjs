@@ -97,7 +97,7 @@ async function preview(fixture, mode, args = [], env = {}) {
   ]);
   const origin = 'http://127.0.0.1:' + port;
   return {
-    get: path => fetch(origin + prefix + path, { signal: AbortSignal.timeout(5000) }),
+    get: (path, method = 'GET') => fetch(origin + prefix + path, { method, signal: AbortSignal.timeout(5000) }),
     raw: path => new Promise((resolve, reject) => {
       const request = httpRequest(origin, { path: prefix + path }, response => {
         response.resume();
@@ -121,6 +121,8 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   instance.build('local', ['--run=' + current.id]);
   instance.gate('local');
   const prior = join(earlier.folder, 'dashboard/local');
+  const trace = 'artifacts/evidence/' + 'a'.repeat(24) + '.zip';
+  write(join(prior, trace), 'Archived trace');
   const outside = join(instance.root, 'outside');
   write(join(outside, 'index.html'), 'Unrelated fixture');
   symlinkSync(outside, join(prior, 'unsafe'), 'junction');
@@ -166,6 +168,21 @@ test('Local history filters before limits, keeps groups and gates separate, and 
     assert.equal((await server.get(path)).status, 200, path);
   }
   assert.equal((await server.get(runURL(earlier.id) + 'history-data.json?suite=smoke')).status, 200);
+  const document = runURL(earlier.id) + 'artifacts/test-results/download.pdf';
+  const inline = await server.get(document);
+  assert.equal(inline.headers.get('content-disposition'), null);
+  const download = await server.get(document + '?download=download.pdf', 'HEAD');
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('content-disposition'), 'attachment; filename="download.pdf"');
+  assert.equal(Number(download.headers.get('content-length')), (await inline.arrayBuffer()).byteLength);
+  for (const query of ['download=evil%0D%0A.pdf', 'download=..%2Ffile.pdf', 'download=one.pdf&download=two.pdf', 'download=file.zip']) {
+    assert.equal((await server.get(document + '?' + query)).headers.get('content-disposition'), null);
+  }
+  const archivedTrace = await server.get(runURL(earlier.id) + trace);
+  assert.equal(archivedTrace.headers.get('content-disposition'), 'attachment; filename="trace.zip"');
+  assert.equal(archivedTrace.headers.get('content-type'), 'application/zip');
+  assert.equal(await archivedTrace.text(), 'Archived trace');
+  assert.equal((await server.get('index.html?download=index.html')).headers.get('content-disposition'), null);
   for (const path of [runURL(earlier.id) + '%2e%2e/index.html', runURL(earlier.id) + 'assets%2Fdashboard.js',
     runURL(earlier.id) + 'unsafe/index.html', runURL(earlier.id) + 'index.html::$DATA.json', runURL(cleaned.id),
     '_executions/independent/not-valid/', runURL(earlier.id) + 'dashboard/internal/index.html']) {

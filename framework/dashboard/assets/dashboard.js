@@ -28,7 +28,7 @@ const labels = {
   'not-run': 'Not Run', 'not-executed': 'Not executed', blocked: 'Blocked', unavailable: 'Unavailable', partial: 'Partial',
   all: 'All', chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit',
   available: 'Available', 'not-generated': 'Not generated', 'not-applicable': 'Not applicable',
-  'blocked-policy': 'Blocked by reporting policy', 'failed-validation': 'Failed validation', interrupted: 'Interrupted',
+  'blocked-policy': 'Blocked by reporting policy', 'failed-validation': 'Failed validation', interrupted: 'Interrupted', timedOut: 'Timed out',
   local: 'Local', internal: 'Internal', public: 'Public',
   sanity: 'Sanity',
   smoke: 'Smoke', regression: 'Regression', e2e: 'End-to-end',
@@ -77,7 +77,7 @@ function render(summary) {
   text('commit', commit ? commit + (summary.workingTreeDirty === true ? ' (uncommitted changes)' : '') : summary.gitWorkspace === 'non-git' ? 'Non-Git workspace' : 'Unavailable');
   if (summary.qualityGate) {
     renderGate(summary.qualityGate, summary.mode, summary.artifacts);
-    if (summary.artifacts?.length) renderArtifacts(summary, undefined, []);
+    if (summary.artifacts?.length) renderArtifacts(summary);
     return;
   }
   if (['../', '../../'].includes(summary.gateParent)) {
@@ -296,6 +296,13 @@ function renderGate(gate, mode, artifacts) {
       gateLink(links, value, caption);
     }
     panel.append(links);
+    for (const [kind, caption] of [['playwright', 'Playwright HTML'], ['allure', 'Allure']]) {
+      const state = stage.reportStatus?.[kind]?.state;
+      if (!state || stage.reports?.[kind] || stage.status === 'not-executed') continue;
+      const notice = document.createElement('p');
+      notice.textContent = caption + ' · ' + label(state);
+      panel.append(notice);
+    }
     const evidenceHref = [`./${stagePath}/#artifacts`, `./${stagePath}/playwright/`,
       `./${stagePath}/allure/`, `./${stagePath}/#runtime`].find(path =>
       [stage.evidence, stage.reports?.playwright, stage.reports?.allure, stage.runtime, stage.downloads].includes(path));
@@ -334,7 +341,7 @@ function safeDownload(path) {
 
 function download(file, caption) {
   const link = document.createElement('a');
-  link.href = './' + file.path;
+  link.href = './' + file.path + '?download=' + encodeURIComponent(file.name);
   link.download = file.name;
   link.textContent = caption;
   return link;
@@ -513,7 +520,23 @@ function runtimeZip(entries) {
   return new Blob([...local, ...central, end.buffer], { type: 'application/zip' });
 }
 
+let filteredZipUrl;
+let filteredZipRequest = 0;
+
+function clearFilteredZip() {
+  filteredZipRequest++;
+  if (filteredZipUrl) URL.revokeObjectURL(filteredZipUrl);
+  filteredZipUrl = undefined;
+  const save = byId('runtime-filtered-save');
+  save.hidden = true;
+  save.href = '';
+  byId('runtime-filtered-zip').disabled = false;
+  text('runtime-zip-feedback', '');
+}
+
 async function downloadFilteredZip(files) {
+  clearFilteredZip();
+  const request = filteredZipRequest;
   const button = byId('runtime-filtered-zip');
   const limit = 32 * 1024 * 1024;
   button.disabled = true;
@@ -533,17 +556,19 @@ async function downloadFilteredZip(files) {
       if (bytes.length !== file.size || total > limit) throw new Error('Export does not match the selected file.');
       entries.push({ name: file.path.slice('runtime/'.length), bytes });
     }
-    const url = URL.createObjectURL(runtimeZip(entries));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'filtered-exports.zip';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    if (request !== filteredZipRequest) return;
+    filteredZipUrl = URL.createObjectURL(runtimeZip(entries));
+    const save = byId('runtime-filtered-save');
+    save.href = filteredZipUrl;
+    save.hidden = false;
     text('runtime-zip-feedback', 'Filtered ZIP ready.');
+    save.click();
   } catch {
-    text('runtime-zip-feedback', 'Could not create the filtered ZIP. Refine the filters or download individual files.');
+    if (request === filteredZipRequest) {
+      text('runtime-zip-feedback', 'Could not create the filtered ZIP. Refine the filters or download individual files.');
+    }
   } finally {
-    button.disabled = false;
+    if (request === filteredZipRequest) button.disabled = false;
   }
 }
 
@@ -557,7 +582,7 @@ function renderDownloads(summary, application) {
   const zip = byId('runtime-zip');
   zip.hidden = true;
   if (!application && rows.length && summary.runtimeZip === 'runtime/exports.zip') {
-    zip.href = './' + summary.runtimeZip;
+    zip.href = './' + summary.runtimeZip + '?download=exports.zip';
     zip.hidden = false;
   }
   byId('json-copy').onclick = async () => {
@@ -581,6 +606,7 @@ function renderDownloads(summary, application) {
     Number.isSafeInteger(file.repeatIndex) && Number.isSafeInteger(file.retry)
       ? 'Repeat ' + file.repeatIndex + ' / retry ' + file.retry : 'Unavailable';
   function renderRows() {
+    clearFilteredZip();
     const shown = rows.filter(file => filters.every(key => !byId('filter-' + key).value ||
       byId('filter-' + key).value === value(file, key)));
     reset.disabled = !filters.some(key => byId('filter-' + key).value);
@@ -678,14 +704,14 @@ function renderDownloads(summary, application) {
     byId('runtime-context').hidden = !context;
   }
 
-  renderArtifacts(summary, application, rows);
+  renderArtifacts(summary);
 }
 
 const artifactFormats = {
-  pdf: 'PDF', json: 'JSON', xml: 'XML', md: 'Markdown', zip: 'ZIP', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', webm: 'WebM',
+  pdf: 'PDF', docx: 'DOCX', xlsx: 'XLSX', csv: 'CSV', json: 'JSON', xml: 'XML', md: 'Markdown', zip: 'ZIP', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', webm: 'WebM',
 };
 const artifactCategories = {
-  PDF: 'Documents', PNG: 'Images', JPEG: 'Images', WebM: 'Videos', ZIP: 'Archives',
+  PDF: 'Business documents', DOCX: 'Business documents', XLSX: 'Business documents', CSV: 'Business documents', PNG: 'Images', JPEG: 'Images', WebM: 'Videos', ZIP: 'Archives',
   JSON: 'Reports and diagnostics', XML: 'Reports and diagnostics', Markdown: 'Reports and diagnostics',
 };
 const viewableArtifacts = new Set(['PDF', 'PNG', 'JPEG', 'WebM', 'JSON', 'Markdown']);
@@ -697,25 +723,31 @@ function artifactSize(size) {
   return size < 1024 ** 2 ? displayNumber(size / 1024) + ' KB' : displayNumber(size / 1024 ** 2) + ' MB';
 }
 
-function artifactDetails(file, summary, runtime) {
+function artifactDetails(file, summary) {
   const details = document.createElement('details');
   const toggle = document.createElement('summary');
   toggle.textContent = 'Details';
   const metadata = document.createElement('dl');
-  const execution = runtime ?? file;
   const privateMode = summary.mode === 'local' || summary.mode === 'internal';
-  const attempt = [Number.isSafeInteger(execution.repeatIndex) && 'Repeat ' + execution.repeatIndex,
-    Number.isSafeInteger(execution.retry) && 'retry ' + execution.retry].filter(Boolean).join(' / ');
+  const attemptEvidence = /^artifacts\/(?:test-results|evidence)\//.test(file.path);
+  const index = value => Number.isSafeInteger(value) && value >= 0 ? displayNumber(value) : 'Unavailable';
+  const stored = value => typeof value === 'string' && value.trim() && value !== '—' ? value : 'Unavailable';
   for (const [key, value] of [
     ['Original filename', file.name],
     ['Relative path', privateMode && (file.sourcePath ?? file.path)],
     ['Exact file size', Number.isSafeInteger(file.size) && file.size >= 0 && displayNumber(file.size) + ' bytes'],
-    ['Run ID', execution.runId ?? (privateMode ? summary.executionIdentity?.runId : undefined)],
-    ...(file.type === 'Error context' && privateMode ? [['Test', execution.title ?? execution.testId]] : []),
-    ['Environment', execution.environment && environmentName(execution.environment, summary)],
-    ['Browser', execution.browser && label(execution.browser)],
-    ['Execution timestamp', formatExportTime(execution.executedAt) && execution.executedAt],
-    ['Attempt', attempt],
+    ...(privateMode ? [
+      ['Execution ID', stored(file.runId ?? summary.executionIdentity?.runId)],
+      ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate ID', stored(summary.runtimeExecution.gateId)]] : []),
+    ] : []),
+    ...(privateMode && attemptEvidence ? [
+      ['Test case ID', stored(file.testId)], ['Test title', stored(file.title)],
+      ['Application', stored(file.application)],
+      ['Browser', stored(Object.hasOwn(labels, file.browser) ? label(file.browser) : file.browser)],
+      ['Execution timestamp', stored(formatExportTime(file.executedAt))],
+      ['Repeat index', index(file.repeatIndex)], ['Retry index', index(file.retry)],
+      ['Attempt outcome', stored(label(file.attemptOutcome))], ['Final test outcome', stored(label(file.finalOutcome))],
+    ] : []),
   ]) {
     if (!value || value === '—') continue;
     const term = document.createElement('dt');
@@ -751,36 +783,35 @@ function artifactActions(file, format, name) {
   return actions;
 }
 
-function renderArtifacts(summary, application, runtimeRows) {
-  const runtime = new Map(runtimeRows.map(file => [file.path, file]));
+function renderArtifacts(summary) {
   const privateMode = summary.mode === 'local' || summary.mode === 'internal';
   const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
-    .filter(file => safeDownload(file?.path) && (privateMode || !/\.md$/i.test(file.path)) &&
-      (!application || !file.path.startsWith('runtime/') || runtime.has(file.path)));
+    .filter(file => safeDownload(file?.path) && !file.path.startsWith('runtime/') && (privateMode || /\.pdf$/i.test(file.path)));
   const groups = new Map();
   for (const file of artifacts) {
     const extension = file.path.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
     const format = Object.hasOwn(artifactFormats, extension) ? artifactFormats[extension] : extension?.toUpperCase() ?? 'File';
-    const category = file.path.startsWith('runtime/') ? 'Runtime exports' :
-      Object.hasOwn(artifactCategories, format) ? artifactCategories[format] : 'Other files';
+    const category = Object.hasOwn(artifactCategories, format) ? artifactCategories[format] : 'Other files';
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push({ file, format });
   }
   const status = summary.artifactStatus;
   text('artifact-status', artifacts.length ? label(status) : status === 'blocked-policy'
     ? 'No execution artifacts are available under the reporting policy.'
-    : application ? 'No execution artifacts are available for this application.'
+    : summary.runtime?.length ? 'Structured JSON is available in Runtime Data Exports. No other execution artifacts are available.'
       : status === 'not-generated' ? 'No execution artifacts were generated for this execution.' : 'No execution artifacts are available.');
   byId('artifact-controls').hidden = !artifacts.length;
   const list = byId('artifact-groups');
   list.hidden = !artifacts.length;
   const filter = byId('artifact-category');
+  const reset = byId('artifact-reset');
   const current = filter.value;
   filter.length = 1;
   for (const [category, items] of groups) filter.add(new Option(category + ' (' + displayNumber(items.length) + ')', category));
   filter.value = groups.has(current) ? current : '';
 
   function showGroups() {
+    reset.disabled = !filter.value;
     list.replaceChildren();
     const shown = filter.value ? groups.get(filter.value) ?? [] : artifacts;
     text('artifact-count', shown.length === artifacts.length
@@ -811,7 +842,7 @@ function renderArtifacts(summary, application, runtimeRows) {
         const row = body.insertRow();
         const name = file.type || file.name?.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Artifact';
         for (const value of [name, format, artifactSize(file.size)]) row.insertCell().textContent = value;
-        row.insertCell().append(artifactActions(file, format, name), artifactDetails(file, summary, runtime.get(file.path)));
+        row.insertCell().append(artifactActions(file, format, name), artifactDetails(file, summary));
       }
       region.append(table);
       group.append(toggle, region);
@@ -819,5 +850,6 @@ function renderArtifacts(summary, application, runtimeRows) {
     }
   }
   filter.onchange = showGroups;
+  reset.onclick = () => { filter.value = ''; showGroups(); };
   showGroups();
 }

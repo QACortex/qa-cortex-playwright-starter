@@ -140,6 +140,26 @@ test('quick links are opt-in and reject invalid destinations across dashboard ty
   assert.doesNotMatch(readFileSync(join(local.original.folder, 'dashboard/local/index.html'), 'utf8'), /quick-links|undefined\/actions/);
 });
 
+test('missing private HTML or JSON keeps evidence scoped to the selected run', t => {
+  const { original, rerun, build } = fixture(t);
+  rmSync(join(rerun.folder, 'reports/playwright'), { recursive: true });
+  rmSync(join(rerun.folder, 'reports/json/results.json'));
+  write(join(rerun.folder, 'test-results/case/test-failed.png'), 'retained screenshot');
+  const result = build('local', rerun.id);
+  assert.equal(result.status, 0, result.stderr);
+  const dashboard = join(rerun.folder, 'dashboard/local');
+  const data = JSON.parse(readFileSync(join(dashboard, dataPath)));
+  assert.equal(data.executionIdentity.runId, rerun.id);
+  assert.equal(data.reports.playwright, false);
+  assert.equal(data.reportStatus.playwright.state, 'not-generated');
+  assert.equal(data.reportStatus.allure.state, 'available');
+  assert.equal(readFileSync(join(dashboard, 'allure/index.html'), 'utf8'), rerun.id + ' allure');
+  assert.equal(existsSync(join(dashboard, 'playwright/index.html')), false);
+  assert.equal(readFileSync(join(dashboard, data.artifacts[0].path), 'utf8'), 'retained screenshot');
+  assert.equal(data.artifacts[0].testId, undefined);
+  assert.equal(existsSync(join(original.folder, 'reports/playwright/index.html')), true);
+});
+
 test('explicit rerun builds private overviews and reports from its own execution', t => {
   const { original, rerun, latest, build } = fixture(t);
   for (const mode of ['local', 'internal']) {
@@ -446,7 +466,7 @@ test('dashboard layout and navigation work across widths and themes', {
     assert.match(await page.locator('#runtime-kpis').textContent(), /Finalised exports 2 · Distinct test cases 1 · Distinct browsers 2/);
     await page.locator('#filter-browser').selectOption('firefox');
     assert.equal(await page.locator('#runtime-count').textContent(), 'Showing 1 of 2 exports');
-    assert.equal(await page.locator('#runtime-zip').getAttribute('href'), './runtime/exports.zip');
+    assert.equal(await page.locator('#runtime-zip').getAttribute('href'), './runtime/exports.zip?download=exports.zip');
     const exportRow = page.locator('#runtime-rows tr').first();
     await exportRow.getByRole('button', { name: /View JSON/ }).click();
     await page.locator('#json-content .json-string').first().waitFor();
@@ -459,6 +479,11 @@ test('dashboard layout and navigation work across widths and themes', {
       await page.getByRole('button', { name: 'Download filtered ZIP' }).click();
       const file = await downloaded;
       assert.equal(file.suggestedFilename(), 'filtered-exports.zip');
+      const save = page.getByRole('link', { name: 'Save filtered exports (ZIP)' });
+      assert.equal(await save.isVisible(), true);
+      const [manual] = await Promise.all([page.waitForEvent('download'), save.click()]);
+      assert.equal(manual.suggestedFilename(), 'filtered-exports.zip');
+      assert.deepEqual(readFileSync(await manual.path()), readFileSync(await file.path()));
       const { yauzl } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle');
       const archive = readFileSync(await file.path());
       await new Promise((resolve, reject) => {
@@ -482,6 +507,7 @@ test('dashboard layout and navigation work across widths and themes', {
       });
     }
     await page.getByRole('button', { name: 'Reset filters' }).click();
+    assert.equal(await page.locator('#runtime-filtered-save').isVisible(), false);
     assert.equal(await page.locator('#runtime-rows tr').count(), 2);
     const overviewThemeRight = await page.locator('#theme').evaluate(button => button.getBoundingClientRect().right);
     const historyLink = page.getByRole('link', { name: 'Execution History' });

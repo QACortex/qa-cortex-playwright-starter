@@ -72,7 +72,7 @@ test('runtime exports show four columns, shared execution context and accessible
     render(summaryFor([first, second], mode));
     assert.equal(node('runtime-context').textContent, 'QA · Regression suite · 1 Jan 2026, 10:00:00 UTC');
     assert.equal(node('runtime-count').textContent, '2 exports');
-    assert.equal(node('runtime-zip').href, './runtime/exports.zip');
+    assert.equal(node('runtime-zip').href, './runtime/exports.zip?download=exports.zip');
     const [testCase, browser, type, actions] = node('runtime-rows').children[0].children;
     assert.deepEqual(testCase.children.map(child => child.textContent), ['CASE-1', 'Record processing']);
     assert.equal(browser.textContent, 'Chromium');
@@ -82,7 +82,7 @@ test('runtime exports show four columns, shared execution context and accessible
     assert.equal(view.attributes['aria-label'], 'View JSON for CASE-1 on Chromium, Repeat 0 / retry 0');
     assert.equal(view.children[0].attributes['aria-hidden'], 'true');
     assert.match(download.attributes['aria-label'], /^Download JSON for CASE-1/);
-    assert.equal(download.href, './runtime/first.json');
+    assert.equal(download.href, './runtime/first.json?download=original-first.json');
     assert.equal(download.download, first.name);
     const [toggle, metadata] = actions.children[1].children;
     assert.equal(toggle.textContent, 'Details');
@@ -152,7 +152,7 @@ test('runtime preview copies the payload, preserves envelope access and treats p
   node('json-toggle').onclick();
   await node('json-copy').onclick();
   assert.equal(clipboard.at(-1), envelope);
-  assert.equal(actions[0].children[1].href, './runtime/first.json');
+  assert.equal(actions[0].children[1].href, './runtime/first.json?download=original-first.json');
 
   const malformed = fixture(async () => '{broken');
   malformed.render(summaryFor([first]));
@@ -173,43 +173,43 @@ test('execution artifacts group the permitted manifest, expose details, and prev
   ];
   const summary = { ...summaryFor([first]), artifacts: files, artifactStatus: 'available' };
   render(summary);
-  assert.equal(node('artifact-count').textContent, '5 artifacts');
+  assert.equal(node('artifact-count').textContent, '4 artifacts');
   const groups = node('artifact-groups');
   assert.deepEqual(groups.children.map(group => group.children[0].textContent), [
-    'Runtime exports (1)', 'Documents (1)', 'Reports and diagnostics (1)', 'Archives (1)', 'Other files (1)',
+    'Business documents (1)', 'Reports and diagnostics (1)', 'Archives (1)', 'Other files (1)',
   ]);
-  assert.deepEqual(groups.children.map(group => group.open), [true, false, false, false, false]);
+  assert.deepEqual(groups.children.map(group => group.open), [true, false, false, false]);
   const table = index => groups.children[index].children[1].children[0];
   const cells = index => table(index).children[1].children[0].children;
   assert.deepEqual(table(0).children[0].children[0].children.map(cell => cell.textContent), ['Artifact', 'Format', 'Size', 'Actions']);
-  assert.deepEqual(cells(0).slice(0, 3).map(cell => cell.textContent), ['Record JSON', 'JSON', '<1 KB']);
-  assert.deepEqual(cells(1).slice(0, 3).map(cell => cell.textContent), ['Approved document', 'PDF', '2 KB']);
-  assert.equal(cells(2)[2].textContent, '1 MB');
+  assert.deepEqual(cells(0).slice(0, 3).map(cell => cell.textContent), ['Approved document', 'PDF', '2 KB']);
+  assert.equal(cells(1)[2].textContent, '1 MB');
   const buttons = index => cells(index)[3].children[0].children;
-  await buttons(0)[0].onclick();
-  assert.deepEqual(requests, ['./runtime/first.json']);
-  assert.equal(buttons(1)[0].href, './artifacts/proof.pdf');
-  assert.equal(buttons(1)[0].rel, 'noopener noreferrer');
-  for (const index of [2, 3, 4]) {
+  assert.deepEqual(requests, []);
+  assert.equal(buttons(0)[0].href, './artifacts/proof.pdf');
+  assert.equal(buttons(0)[0].rel, 'noopener noreferrer');
+  for (const index of [1, 2, 3]) {
     assert.equal(buttons(index).length, 1);
     assert.match(buttons(index)[0].attributes['aria-label'], /^Download /);
   }
   const details = index => cells(index)[3].children[1].children[1].children.map(item => item.textContent);
-  assert.deepEqual(details(0), ['Original filename', first.name, 'Relative path', first.path, 'Exact file size',
-    '120 bytes', 'Run ID', first.runId, 'Environment', 'QA', 'Browser', 'Chromium', 'Execution timestamp',
-    first.executedAt, 'Attempt', 'Repeat 0 / retry 0']);
-  assert.deepEqual(details(1), ['Original filename', 'proof.pdf', 'Relative path', 'artifacts/proof.pdf', 'Exact file size', '2,048 bytes']);
+  assert.deepEqual(details(0), ['Original filename', 'proof.pdf', 'Relative path', 'artifacts/proof.pdf',
+    'Exact file size', '2,048 bytes', 'Execution ID', 'Unavailable']);
 
   const select = node('artifact-category');
   select.value = 'Archives';
   select.onchange();
-  assert.equal(node('artifact-count').textContent, 'Showing 1 of 5 artifacts');
+  assert.equal(node('artifact-count').textContent, 'Showing 1 of 4 artifacts');
+  node('artifact-reset').onclick();
+  assert.equal(node('artifact-count').textContent, '4 artifacts');
+  select.value = 'Archives';
+  select.onchange();
   assert.equal(groups.children.length, 1);
   assert.equal(groups.children[0].open, true);
   select.value = '';
   render(summary, 'reviews');
   assert.equal(node('artifact-count').textContent, '4 artifacts');
-  assert.equal(groups.children[0].children[0].textContent, 'Documents (1)');
+  assert.equal(groups.children[0].children[0].textContent, 'Business documents (1)');
 
   render({ ...summary, mode: 'public', artifacts: [files[1]] });
   assert.deepEqual(details(0), ['Original filename', 'proof.pdf', 'Exact file size', '2,048 bytes']);
@@ -238,14 +238,15 @@ test('error-context Markdown is private, distinguishable by attempt, and display
     assert.deepEqual(cells.slice(0, 2).map(cell => cell.textContent), ['Error context', 'Markdown']);
     const [view, download] = cells[3].children[0].children;
     assert.equal(view.tag, 'button');
-    assert.equal(download.href, './' + artifacts[index].path);
+    assert.equal(download.href, './' + artifacts[index].path + '?download=' + artifacts[index].name);
     assert.equal(download.download, 'error-context.md');
     const [toggle, metadata] = cells[3].children[1].children;
     assert.equal(toggle.textContent, 'Details');
     assert.deepEqual(metadata.children.map(item => item.textContent), [
       'Original filename', 'error-context.md', 'Relative path', artifacts[index].sourcePath,
-      'Exact file size', '123 bytes', 'Run ID', runId, 'Test', 'Case <img>',
-      'Browser', 'Chromium', 'Attempt', 'retry ' + index,
+      'Exact file size', '123 bytes', 'Execution ID', runId, 'Test case ID', 'Unavailable', 'Test title', 'Case <img>',
+      'Application', 'Unavailable', 'Browser', 'Chromium', 'Execution timestamp', 'Unavailable',
+      'Repeat index', 'Unavailable', 'Retry index', String(index), 'Attempt outcome', 'Unavailable', 'Final test outcome', 'Unavailable',
     ]);
   }
 
