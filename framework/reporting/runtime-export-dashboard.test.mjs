@@ -32,7 +32,8 @@ function fixture(loadText = async () => '{"example":true}') {
       set selectedIndex(value) { if (value === 0) this.value = ''; },
       set length(value) { this.options.length = value; },
       append(...children) { this.children.push(...children); },
-      replaceChildren() { this.children.length = 0; },
+      replaceChildren(...children) { this.children = children; },
+      classList: { add() {} },
       add(option) { this.options.push(option); },
       setAttribute(key, value) { this.attributes[key] = value; },
       insertRow() { const row = element('tr'); this.append(row); return row; },
@@ -50,6 +51,7 @@ function fixture(loadText = async () => '{"example":true}') {
     document: {
       getElementById: id => ['theme', 'execution-status'].includes(id) ? null : node(id),
       createElement: element,
+      createElementNS: (_namespace, tag) => element(tag),
     },
     Option: function (text, value) { this.textContent = text; this.value = value; },
     fetch: async url => { requests.push(url); return { ok: true, text: () => loadText(url) }; },
@@ -62,6 +64,25 @@ function fixture(loadText = async () => '{"example":true}') {
     node('filter-' + key).onchange();
   }
   return { node, render, filter, requests, clipboard };
+}
+
+function metadataText(list) {
+  return list.children.flatMap(field => field.children.map(child => child.children[0]?.textContent ?? child.textContent));
+}
+
+function inspectDetails(row, toggle) {
+  assert.equal(row.hidden, true);
+  assert.equal(row.children[0].colSpan, 4);
+  const panel = row.children[0].children[0];
+  assert.equal(toggle.attributes['aria-controls'], panel.id);
+  toggle.onclick();
+  assert.equal(row.hidden, false);
+  assert.equal(toggle.attributes['aria-expanded'], 'true');
+  const [, fields, technical] = panel.children;
+  assert.equal(technical.open, undefined);
+  toggle.onclick();
+  assert.equal(row.hidden, true);
+  return [metadataText(fields), metadataText(technical.children[1])];
 }
 
 test('runtime exports show four columns, shared execution context and accessible actions in every mode', async () => {
@@ -78,19 +99,19 @@ test('runtime exports show four columns, shared execution context and accessible
     assert.equal(browser.textContent, 'Chromium');
     assert.equal(browser.children.length, 0);
     assert.equal(type.textContent, 'Record JSON');
-    const [view, download] = actions.children[0].children;
+    const [view, download, toggle] = actions.children[0].children;
     assert.equal(view.attributes['aria-label'], 'View JSON for CASE-1 on Chromium, Repeat 0 / retry 0');
     assert.equal(view.children[0].attributes['aria-hidden'], 'true');
     assert.match(download.attributes['aria-label'], /^Download JSON for CASE-1/);
     assert.equal(download.href, './runtime/first.json?download=original-first.json');
     assert.equal(download.download, first.name);
-    const [toggle, metadata] = actions.children[1].children;
-    assert.equal(toggle.textContent, 'Details');
-    assert.deepEqual(metadata.children.map(child => child.textContent), [
-      'Full run ID', runId, 'Filename', first.name, 'File size', '120 bytes', 'Environment', 'QA',
-      'Execution timestamp', first.executedAt, 'Attempt', 'Repeat 0 / retry 0', 'Test ID', first.testId,
-      'Test title', first.title, 'Browser / project', 'Chromium', 'Attempt outcome', 'Unavailable', 'Final test outcome', 'Unavailable',
+    const [metadata, technical] = inspectDetails(node('runtime-rows').children[1], toggle);
+    assert.deepEqual(metadata, [
+      'Test ID', first.testId, 'Test title', first.title, 'File size', '120 bytes', 'Environment', 'QA',
+      'Execution timestamp', first.executedAt, 'Attempt', 'Repeat 0 / retry 0',
+      'Browser / project', 'Chromium', 'Attempt outcome', 'Unavailable', 'Final test outcome', 'Unavailable',
     ]);
+    assert.deepEqual(technical, ['Full run ID', runId, 'Filename', first.name]);
     await view.onclick();
     assert.equal(node('json-dialog').open, true);
     assert.equal(node('json-content').textContent, '{"example":true}');
@@ -106,7 +127,7 @@ test('filters update counts and shared context while preserving mixed rows, ZIP 
   const unsafe = { ...first, path: 'runtime/../private.json' };
   render(summaryFor([first, mixed, unsafe]));
   assert.equal(node('runtime-context').hidden, true);
-  const [, browser] = node('runtime-rows').children[1].children;
+  const [, browser] = node('runtime-rows').children[2].children;
   assert.equal(browser.children[0].textContent, 'UAT · run-…bbbbbbbbbbbb · 1 Jan 2026, 12:00:01 UTC');
   assert.equal(node('runtime-count').textContent, '2 exports');
 
@@ -129,7 +150,7 @@ test('filters update counts and shared context while preserving mixed rows, ZIP 
   render(summaryFor([first, mixed]), 'records');
   assert.equal(node('runtime-count').textContent, '1 export');
   assert.equal(node('runtime-zip').hidden, true);
-  assert.equal(node('runtime-rows').children.length, 1);
+  assert.equal(node('runtime-rows').children.length, 2);
 });
 
 test('runtime preview copies the payload, preserves envelope access and treats payload text as inert', async () => {
@@ -140,7 +161,7 @@ test('runtime preview copies the payload, preserves envelope access and treats p
   render({ ...summaryFor([{ ...first, attemptOutcome: 'passed', finalOutcome: 'flaky' }]),
     runtimeExecution: { type: 'gate-stage', gateId, gateOutcome: 'blocked' } });
   const actions = node('runtime-rows').children[0].children[3].children;
-  assert.deepEqual(actions[1].children[1].children.slice(-6).map(item => item.textContent),
+  assert.deepEqual(inspectDetails(node('runtime-rows').children[1], actions[0].children[2])[0].slice(-6),
     ['Attempt outcome', 'Passed', 'Final test outcome', 'Flaky', 'Parent gate outcome', 'Blocked']);
   assert.equal(node('runtime-identity').children[0].textContent, 'Quality gate stage');
   assert.equal(node('runtime-identity').children[2].children[1].textContent, gateId);
@@ -189,12 +210,12 @@ test('execution artifacts group the permitted manifest, expose details, and prev
   assert.equal(buttons(0)[0].href, './artifacts/proof.pdf');
   assert.equal(buttons(0)[0].rel, 'noopener noreferrer');
   for (const index of [1, 2, 3]) {
-    assert.equal(buttons(index).length, 1);
+    assert.equal(buttons(index).length, 2);
     assert.match(buttons(index)[0].attributes['aria-label'], /^Download /);
   }
-  const details = index => cells(index)[3].children[1].children[1].children.map(item => item.textContent);
-  assert.deepEqual(details(0), ['Original filename', 'proof.pdf', 'Relative path', 'artifacts/proof.pdf',
-    'Exact file size', '2,048 bytes', 'Execution ID', 'Unavailable', 'Environment', 'QA']);
+  const details = index => inspectDetails(table(index).children[1].children[1], buttons(index).at(-1));
+  assert.deepEqual(details(0), [['Exact file size', '2,048 bytes', 'Environment', 'QA'],
+    ['Original filename', 'proof.pdf', 'Relative path', 'artifacts/proof.pdf', 'Execution ID', 'Unavailable']]);
 
   const select = node('artifact-category');
   select.value = 'Archives';
@@ -212,7 +233,7 @@ test('execution artifacts group the permitted manifest, expose details, and prev
   assert.equal(groups.children[0].children[0].textContent, 'Business documents (1)');
 
   render({ ...summary, mode: 'public', artifacts: [files[1]] });
-  assert.deepEqual(details(0), ['Original filename', 'proof.pdf', 'Exact file size', '2,048 bytes']);
+  assert.deepEqual(details(0), [['Exact file size', '2,048 bytes'], ['Original filename', 'proof.pdf']]);
   assert.equal(buttons(0)[1].download, 'proof.pdf');
   render({ ...summary, mode: 'public', artifacts: [], artifactStatus: 'blocked-policy' });
   assert.equal(groups.hidden, true);
@@ -233,25 +254,25 @@ test('error-context Markdown is private, distinguishable by attempt, and display
   assert.equal(group.children[0].textContent, 'Reports and diagnostics (2)');
   assert.equal(node('artifact-count').textContent, '2 artifacts');
   const rows = group.children[1].children[0].children[1].children;
-  for (const [index, row] of rows.entries()) {
+  const evidenceRows = rows.filter(row => row.className !== 'evidence-detail-row');
+  for (const [index, row] of evidenceRows.entries()) {
     const cells = row.children;
-    assert.deepEqual(cells.slice(0, 2).map(cell => cell.textContent), ['Error context', 'Markdown']);
-    const [view, download] = cells[3].children[0].children;
+    assert.deepEqual(cells.slice(0, 2).map(cell => cell.textContent), ['Error context — Case <img> · Retry ' + index, 'Markdown']);
+    const [view, download, toggle] = cells[3].children[0].children;
     assert.equal(view.tag, 'button');
     assert.equal(download.href, './' + artifacts[index].path + '?download=' + artifacts[index].name);
     assert.equal(download.download, 'error-context.md');
-    const [toggle, metadata] = cells[3].children[1].children;
-    assert.equal(toggle.textContent, 'Details');
-    assert.deepEqual(metadata.children.map(item => item.textContent), [
-      'Original filename', 'error-context.md', 'Relative path', artifacts[index].sourcePath,
-      'Exact file size', '123 bytes', 'Execution ID', runId, 'Environment', 'Integration East',
-      'Test case ID', 'Unavailable', 'Test title', 'Case <img>',
+    const [metadata, technical] = inspectDetails(rows[index * 2 + 1], toggle);
+    assert.deepEqual(metadata, [
+      'Exact file size', '123 bytes', 'Environment', 'Integration East', 'Test title', 'Case <img>',
       'Application', 'Unavailable', 'Browser', 'Chromium', 'Execution timestamp', 'Unavailable',
       'Repeat index', 'Unavailable', 'Retry index', String(index), 'Attempt outcome', 'Unavailable', 'Final test outcome', 'Unavailable',
     ]);
+    assert.deepEqual(technical, ['Original filename', 'error-context.md', 'Relative path', artifacts[index].sourcePath,
+      'Execution ID', runId, 'Test case ID', 'Unavailable']);
   }
 
-  const view = rows.map(row => row.children[3].children[0].children[0]);
+  const view = evidenceRows.map(row => row.children[3].children[0].children[0]);
   const first = view[0].onclick();
   const retry = view[1].onclick();
   await new Promise(resolve => setImmediate(resolve));

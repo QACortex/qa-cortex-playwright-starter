@@ -351,11 +351,11 @@ test('consumer dashboards and history survive changed and removed selectors with
   assert.equal(oldDashboard.applications, undefined);
 
   const dom = new Map();
-  const node = () => ({ children: [], dataset: {}, childrenOptions: [],
+  const node = () => ({ children: [], dataset: {}, childrenOptions: [], classList: { add() {} },
     add(option) { this.childrenOptions.push(option); },
     setAttribute(name, value) { this[name] = String(value); },
     append(...children) { this.children.push(...children); },
-    replaceChildren() { this.children.length = 0; },
+    replaceChildren(...children) { this.children = children; },
     createTHead() { return this.insertRow(); },
     createTBody() { return this.insertRow(); },
     insertRow() { const child = node(); this.append(child); return child; },
@@ -372,7 +372,7 @@ test('consumer dashboards and history survive changed and removed selectors with
       if (id === 'execution-status' && initializing) { initializing = false; return null; }
       if (!dom.has(id)) dom.set(id, node());
       return dom.get(id);
-    }, documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node },
+    }, documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node, createElementNS: node },
     Option: function (name, value) { this.textContent = name; this.value = value; },
   });
   assert.equal(dom.get('application-filter').childrenOptions.find(item => item.value === 'payments').textContent, '<b>Payments</b>');

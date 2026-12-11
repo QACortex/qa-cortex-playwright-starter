@@ -248,7 +248,7 @@ function selectBrowser(report, selection, supported = browsers) {
   walk(report?.suites);
   return names.size === 1 ? [...names][0] : 'all';
 }
-const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js'];
+const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js', 'assets/icons.svg'];
 const historyFiles = ['history.html', 'assets/history.css', 'assets/history.js'];
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',

@@ -181,12 +181,11 @@ function gateIdentity(id, pattern, label) {
   const details = document.createElement('details');
   details.className = 'gate-identity';
   const toggle = document.createElement('summary');
-  toggle.textContent = label + ' …' + id.slice(-12);
+  toggle.append(evidenceIcon('chevron'), label + ' …' + id.slice(-12));
   const full = document.createElement('code');
   full.textContent = id;
-  const copy = document.createElement('button');
+  const copy = exportAction(document.createElement('button'), 'copy', 'Copy ' + label);
   copy.type = 'button';
-  copy.textContent = 'Copy ' + label;
   const status = document.createElement('span');
   status.setAttribute('role', 'status');
   copy.onclick = async () => {
@@ -378,7 +377,7 @@ async function openTextArtifact(file, format = 'JSON', runtime = false) {
   toggle.onclick = null;
   text('json-title', file.name);
   text('json-content', '');
-  text('json-copy', 'Copy ' + format);
+  exportAction(copy, 'copy', 'Copy ' + format);
   text('json-feedback', `Loading ${format}…`);
   if (!dialog.open) dialog.showModal();
   try {
@@ -395,7 +394,7 @@ async function openTextArtifact(file, format = 'JSON', runtime = false) {
         previewText = showingPayload ? payload : source;
         renderJsonPreview(previewText);
         toggle.textContent = showingPayload ? 'Show envelope' : 'Show payload';
-        copy.textContent = showingPayload ? 'Copy payload' : 'Copy envelope';
+        exportAction(copy, 'copy', showingPayload ? 'Copy payload' : 'Copy envelope');
       };
       toggle.onclick = () => { showingPayload = !showingPayload; paint(); };
       toggle.hidden = false;
@@ -414,43 +413,92 @@ const exportTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeS
 const formatExportTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
   ? exportTime.format(new Date(value)) + ' UTC' : null;
 
-function exportAction(element, iconText, caption, description) {
-  const icon = document.createElement('span');
+function evidenceIcon(name) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(namespace, 'svg');
+  const shape = document.createElementNS(namespace, 'use');
   icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = iconText;
-  element.textContent = '';
-  const textLabel = document.createElement('span');
-  textLabel.textContent = caption;
-  element.append(icon, textLabel);
+  icon.setAttribute('class', 'ui-icon');
+  shape.setAttribute('href', './assets/icons.svg#' + name);
+  icon.append(shape);
+  return icon;
+}
+
+function exportAction(element, name, description) {
+  element.replaceChildren(evidenceIcon(name));
   element.setAttribute('aria-label', description);
+  element.setAttribute('title', description);
+  element.classList.add('icon-action');
   return element;
 }
 
-function exportDetails(file, attempt, summary) {
-  const details = document.createElement('details');
-  const toggle = document.createElement('summary');
-  toggle.textContent = 'Details';
+function evidenceFields(fields) {
   const metadata = document.createElement('dl');
-  for (const [key, value] of [
-    ['Full run ID', file.runId], ['Filename', file.name],
+  for (const [key, value, outcome] of fields) {
+    if (value === false || value === '') continue;
+    const field = document.createElement('div');
+    const term = document.createElement('dt');
+    term.textContent = key;
+    const description = document.createElement('dd');
+    const content = value == null || value === '—' ? 'Unavailable' : value;
+    if (['passed', 'failed', 'flaky', 'skipped', 'blocked'].includes(outcome)) {
+      const badge = document.createElement('span');
+      badge.className = 'status';
+      badge.setAttribute('data-state', outcome);
+      badge.textContent = content;
+      description.append(badge);
+    } else {
+      description.textContent = content;
+    }
+    field.append(term, description);
+    metadata.append(field);
+  }
+  return metadata;
+}
+
+let evidenceDetailSequence = 0;
+function evidenceDetails(table, actions, description, title, fields, technicalFields) {
+  const row = table.insertRow();
+  row.className = 'evidence-detail-row';
+  row.hidden = true;
+  const cell = row.insertCell();
+  cell.colSpan = 4;
+  const panel = document.createElement('div');
+  panel.className = 'evidence-details';
+  panel.id = 'evidence-details-' + ++evidenceDetailSequence;
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  const technical = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.append(evidenceIcon('chevron'), 'Technical metadata');
+  technical.append(summary, evidenceFields(technicalFields));
+  panel.append(heading, evidenceFields(fields), technical);
+  cell.append(panel);
+  const toggle = exportAction(document.createElement('button'), 'info', 'Details for ' + description);
+  toggle.type = 'button';
+  toggle.setAttribute('aria-controls', panel.id);
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.onclick = () => {
+    row.hidden = !row.hidden;
+    toggle.setAttribute('aria-expanded', String(!row.hidden));
+  };
+  actions.append(toggle);
+}
+
+function exportDetails(table, actions, description, file, attempt, summary) {
+  evidenceDetails(table, actions, description, 'Export details', [
+    ['Test ID', file.testId], ['Test title', file.title],
     ['File size', Number.isSafeInteger(file.size) && file.size >= 0 ? displayNumber(file.size) + ' bytes' : null],
     ['Environment', environmentName(file.environment, summary)], ['Execution timestamp', formatExportTime(file.executedAt) ? file.executedAt : '—'],
     ...(summary.mode !== 'public' && file.application && Array.isArray(summary.applications)
       ? [['Application', summary.applications.find(entry => entry.id === file.application)?.name]] : []),
-    ['Attempt', attempt], ['Test ID', file.testId], ['Test title', file.title],
+    ['Attempt', attempt],
     ['Browser / project', file.browser && (Object.hasOwn(labels, file.browser) ? label(file.browser) : file.browser)],
-    ['Attempt outcome', file.attemptOutcome && label(file.attemptOutcome)],
-    ['Final test outcome', file.finalOutcome && label(file.finalOutcome)],
-    ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate outcome', label(summary.runtimeExecution.gateOutcome)]] : []),
-  ]) {
-    const term = document.createElement('dt');
-    term.textContent = key;
-    const description = document.createElement('dd');
-    description.textContent = value == null || value === '—' ? 'Unavailable' : value;
-    metadata.append(term, description);
-  }
-  details.append(toggle, metadata);
-  return details;
+    ['Attempt outcome', file.attemptOutcome && label(file.attemptOutcome), file.attemptOutcome],
+    ['Final test outcome', file.finalOutcome && label(file.finalOutcome), file.finalOutcome],
+    ...(summary.runtimeExecution?.type === 'gate-stage'
+      ? [['Parent gate outcome', label(summary.runtimeExecution.gateOutcome), summary.runtimeExecution.gateOutcome]] : []),
+  ], [['Full run ID', file.runId], ['Filename', file.name]]);
 }
 
 function renderRuntimeIdentity(summary, rows) {
@@ -674,9 +722,10 @@ function renderDownloads(summary, application) {
       const view = document.createElement('button');
       view.type = 'button';
       view.onclick = () => openTextArtifact(file, 'JSON', true);
-      actions.append(exportAction(view, '↗', 'View', 'View JSON for ' + description),
-        exportAction(download(file, ''), '↓', 'Download', 'Download JSON for ' + description));
-      actionCell.append(actions, exportDetails(file, value(file, 'attempt'), summary));
+      actions.append(exportAction(view, 'eye', 'View JSON for ' + description),
+        exportAction(download(file, ''), 'download', 'Download JSON for ' + description));
+      actionCell.append(actions);
+      exportDetails(tbody, actions, description, file, value(file, 'attempt'), summary);
     }
     if (!shown.length) {
       const empty = tbody.insertRow().insertCell();
@@ -725,42 +774,47 @@ function artifactSize(size) {
   return size < 1024 ** 2 ? displayNumber(size / 1024) + ' KB' : displayNumber(size / 1024 ** 2) + ' MB';
 }
 
-function artifactDetails(file, summary) {
-  const details = document.createElement('details');
-  const toggle = document.createElement('summary');
-  toggle.textContent = 'Details';
-  const metadata = document.createElement('dl');
+function artifactDetails(table, actions, name, file, summary) {
   const privateMode = summary.mode === 'local' || summary.mode === 'internal';
   const attemptEvidence = /^artifacts\/(?:test-results|evidence)\//.test(file.path);
   const index = value => Number.isSafeInteger(value) && value >= 0 ? displayNumber(value) : 'Unavailable';
   const stored = value => typeof value === 'string' && value.trim() && value !== '—' ? value : 'Unavailable';
-  for (const [key, value] of [
-    ['Original filename', file.name],
-    ['Relative path', privateMode && (file.sourcePath ?? file.path)],
+  evidenceDetails(table, actions, name, 'Artifact details', [
     ['Exact file size', Number.isSafeInteger(file.size) && file.size >= 0 && displayNumber(file.size) + ' bytes'],
     ...(privateMode ? [
-      ['Execution ID', stored(file.runId ?? summary.executionIdentity?.runId)],
       ['Environment', stored(environmentName(summary.environment, summary))],
-      ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate ID', stored(summary.runtimeExecution.gateId)]] : []),
     ] : []),
     ...(privateMode && attemptEvidence ? [
-      ['Test case ID', stored(file.testId)], ['Test title', stored(file.title)],
+      ['Test title', stored(file.title)],
       ['Application', stored(file.application)],
       ['Browser', stored(Object.hasOwn(labels, file.browser) ? label(file.browser) : file.browser)],
       ['Execution timestamp', stored(formatExportTime(file.executedAt))],
       ['Repeat index', index(file.repeatIndex)], ['Retry index', index(file.retry)],
-      ['Attempt outcome', stored(label(file.attemptOutcome))], ['Final test outcome', stored(label(file.finalOutcome))],
+      ['Attempt outcome', stored(label(file.attemptOutcome)), file.attemptOutcome],
+      ['Final test outcome', stored(label(file.finalOutcome)), file.finalOutcome],
     ] : []),
-  ]) {
-    if (!value || value === '—') continue;
-    const term = document.createElement('dt');
-    term.textContent = key;
-    const description = document.createElement('dd');
-    description.textContent = value;
-    metadata.append(term, description);
-  }
-  details.append(toggle, metadata);
-  return details;
+  ], [
+    ['Original filename', file.name || false],
+    ['Relative path', privateMode && (file.sourcePath ?? file.path)],
+    ...(privateMode ? [
+      ['Execution ID', stored(file.runId ?? summary.executionIdentity?.runId)],
+      ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate ID', stored(summary.runtimeExecution.gateId)]] : []),
+      ...(attemptEvidence ? [['Test case ID', stored(file.testId)]] : []),
+    ] : []),
+  ]);
+}
+
+function artifactName(file, summary) {
+  const name = file.type || file.name?.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Artifact';
+  if (!['local', 'internal'].includes(summary.mode)) return name;
+  const title = typeof file.title === 'string' ? file.title.trim() : '';
+  const caseLabel = title.match(/^([a-z][a-z0-9]*[-_]\d+)\b/i)?.[1] || title || file.testId;
+  const context = [
+    caseLabel,
+    file.repeatIndex > 0 && Number.isSafeInteger(file.repeatIndex) && 'Repeat ' + file.repeatIndex,
+    file.retry >= 0 && Number.isSafeInteger(file.retry) && 'Retry ' + file.retry,
+  ].filter(Boolean);
+  return context.length ? name + ' — ' + context.join(' · ') : name;
 }
 
 function artifactActions(file, format, name) {
@@ -779,10 +833,10 @@ function artifactActions(file, format, name) {
       view.rel = 'noopener noreferrer';
     }
     const caption = inline ? 'View ' : 'Open ';
-    actions.append(exportAction(view, '↗', 'View', caption + description +
+    actions.append(exportAction(view, 'eye', caption + description +
       (inline ? '' : ' in a new tab')));
   }
-  actions.append(exportAction(download(file, ''), '↓', 'Download', 'Download ' + description));
+  actions.append(exportAction(download(file, ''), 'download', 'Download ' + description));
   return actions;
 }
 
@@ -843,9 +897,11 @@ function renderArtifacts(summary) {
       const body = table.createTBody();
       for (const { file, format } of items) {
         const row = body.insertRow();
-        const name = file.type || file.name?.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Artifact';
+        const name = artifactName(file, summary);
         for (const value of [name, format, artifactSize(file.size)]) row.insertCell().textContent = value;
-        row.insertCell().append(artifactActions(file, format, name), artifactDetails(file, summary));
+        const actions = artifactActions(file, format, name);
+        row.insertCell().append(actions);
+        artifactDetails(body, actions, name, file, summary);
       }
       region.append(table);
       group.append(toggle, region);

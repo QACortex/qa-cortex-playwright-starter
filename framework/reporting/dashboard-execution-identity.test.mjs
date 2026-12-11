@@ -68,9 +68,9 @@ function render(directory, summary) {
   const elements = new Map();
   function node() {
     return {
-      dataset: {}, children: [], add() {}, setAttribute() {},
+      dataset: {}, children: [], add() {}, setAttribute() {}, classList: { add() {} },
       append(...children) { this.children.push(...children); },
-      replaceChildren() { this.children.length = 0; },
+      replaceChildren(...children) { this.children = children; },
       createTHead: node, createTBody: node, insertRow: node, insertCell: node,
     };
   }
@@ -86,7 +86,7 @@ function render(directory, summary) {
         if (id === 'execution-status' && initializing) { initializing = false; return null; }
         return elements.get(id);
       },
-      documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node,
+      documentElement: { dataset: {} }, querySelectorAll: () => [], createElement: node, createElementNS: node,
     },
     Option: function (text, value) { this.textContent = text; this.value = value; },
   });
@@ -508,7 +508,7 @@ test('dashboard layout and navigation work across widths and themes', {
     }
     await page.getByRole('button', { name: 'Reset filters' }).click();
     assert.equal(await page.locator('#runtime-filtered-save').isVisible(), false);
-    assert.equal(await page.locator('#runtime-rows tr').count(), 2);
+    assert.equal(await page.locator('#runtime-rows tr:not(.evidence-detail-row)').count(), 2);
     const overviewThemeRight = await page.locator('#theme').evaluate(button => button.getBoundingClientRect().right);
     const historyLink = page.getByRole('link', { name: 'Execution History' });
     await historyLink.focus();
