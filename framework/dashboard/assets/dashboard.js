@@ -30,8 +30,8 @@ const labels = {
   available: 'Available', 'not-generated': 'Not generated', 'not-applicable': 'Not applicable',
   'blocked-policy': 'Blocked by reporting policy', 'failed-validation': 'Failed validation', interrupted: 'Interrupted',
   local: 'Local', internal: 'Internal', public: 'Public',
-  sanity: 'Sanity', uat: 'UAT',
-  smoke: 'Smoke', regression: 'Regression', e2e: 'End-to-end', qa: 'QA',
+  sanity: 'Sanity',
+  smoke: 'Smoke', regression: 'Regression', e2e: 'End-to-end',
 };
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
@@ -41,6 +41,10 @@ const label = value => Object.hasOwn(labels, value) ? labels[value] : '—';
 const selectorLabel = value => Object.hasOwn(labels, value) ? labels[value] :
   typeof value === 'string' && /^[a-z][a-z0-9_-]*$/.test(value)
     ? value.split(/[-_]/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : '—';
+const environmentName = (id, execution) => {
+  if (id === execution?.environment && execution?.environmentLabel) return execution.environmentLabel;
+  return typeof id === 'string' && /^[a-z][a-z0-9_-]*$/.test(id) ? id.toUpperCase() : '—';
+};
 const text = (id, value) => { byId(id).textContent = value; };
 
 function displayDate(id, value, suffix = '') {
@@ -70,7 +74,7 @@ function render(summary) {
   if (!summary || summary.schemaVersion !== 1) throw new Error('Unexpected dashboard format.');
   text('framework-version', summary.frameworkVersion ?? 'Unavailable');
   const commit = /^[a-f0-9]{7}$/.test(summary.commit ?? '') ? summary.commit : null;
-  text('commit', commit ? commit + (summary.workingTreeDirty === true ? ' (uncommitted changes)' : '') : 'Unavailable');
+  text('commit', commit ? commit + (summary.workingTreeDirty === true ? ' (uncommitted changes)' : '') : summary.gitWorkspace === 'non-git' ? 'Non-Git workspace' : 'Unavailable');
   if (summary.qualityGate) {
     renderGate(summary.qualityGate, summary.mode);
     return;
@@ -85,8 +89,10 @@ function render(summary) {
   }
   setStatus('execution-status', summary.status);
   text('report-mode', label(summary.mode));
-  text('environment', selectorLabel(summary.environment));
-  text('browser', label(summary.browser));
+  text('environment', environmentName(summary.environment, summary));
+  text('browser', summary.browser === 'all'
+    ? summary.browsers?.filter(result => result.status !== 'not-run').map(result => label(result.name)).join(', ') || '—'
+    : label(summary.browser));
   text('suite', selectorLabel(summary.suite));
   text('duration', displayDuration(summary.durationSeconds));
   displayDate('started-at', summary.startedAt);
@@ -117,8 +123,11 @@ function render(summary) {
   const applications = Array.isArray(summary.applications) ? summary.applications : [];
   const executionApplication = applications.find(item => item.id === summary.executionApplication);
   const select = byId('application-filter');
+  const showFilter = applications.length > 1 && (!executionApplication ||
+    applications.some(item => item !== executionApplication && item.statistics?.total > 0));
   byId('application-controls').hidden = !applications.length && summary.applicationOwnership !== 'unavailable';
-  if (summary.applicationOwnership === 'unavailable') select.disabled = true;
+  select.hidden = !showFilter;
+  byId('application-label').hidden = !showFilter;
   for (const application of applications) select.add(new Option(application.name, application.id));
   select.onchange = () => {
     const application = applications.find(item => item.id === select.value);
@@ -126,6 +135,7 @@ function render(summary) {
       ? 'Statistics, browser results and individual runtime exports are filtered. Native reports and other evidence cover the full run.'
       : executionApplication
         ? `This run selected ${executionApplication.name}. Reports and downloads cover that execution.`
+        : applications.length === 1 ? `Application: ${applications[0].name}`
         : summary.applicationOwnership === 'unavailable'
           ? 'Application ownership: Unavailable.' + (summary.executionApplication
             ? ` Recorded selection: ${selectorLabel(summary.executionApplication)}.` : '')
@@ -137,14 +147,24 @@ function render(summary) {
 
 function renderApplicationView(summary, application) {
   const view = application ?? summary;
-  for (const key of ['total', 'passed', 'failed', 'flaky', 'skipped']) text(key, displayNumber(view.statistics?.[key]));
+  for (const key of ['total', 'passed', 'failed', 'flaky', 'skipped']) {
+    const count = view.statistics?.[key];
+    text(key, displayNumber(count));
+    byId(key).dataset.state = count > 0 ? key : '';
+  }
   const rate = view.statistics?.passPercentage;
-  text('pass-percentage', Number.isFinite(rate) && rate >= 0 && rate <= 100 ? `${displayNumber(rate)}%` : '—');
+  const validRate = Number.isFinite(rate) && rate >= 0 && rate <= 100;
+  text('pass-percentage', validRate ? `${displayNumber(rate)}%` : '—');
+  byId('pass-percentage').dataset.state = !validRate ? '' : rate === 100 ? 'passed'
+    : view.statistics.failed > 0 ? 'failed' : view.statistics.flaky > 0 ? 'flaky' : '';
+  byId('browser-results').hidden = !view.browsers?.length;
+  byId('browser-evidence').hidden = !byId('browser-results').hidden;
   for (const name of ['chromium', 'firefox', 'webkit']) {
     const result = Array.isArray(view.browsers) ? view.browsers.find(browser => browser?.name === name) : null;
+    byId(`${name}-row`).hidden = !result;
     setStatus(`${name}-status`, result?.status);
     text(`${name}-duration`, displayDuration(result?.durationSeconds));
-    text(`${name}-counts`, result?.counts && ['passed', 'failed', 'flaky', 'skipped'].map(key => `${label(key)} ${displayNumber(result.counts[key])}`).join(' · ') || '—');
+    text(`${name}-counts`, result?.counts && !['unavailable', 'not-run'].includes(result.status) && ['passed', 'failed', 'flaky', 'skipped'].map(key => `${label(key)} ${displayNumber(result.counts[key])}`).join(' · ') || '—');
   }
   renderDownloads(summary, application?.id);
 }
@@ -152,17 +172,20 @@ function renderApplicationView(summary, application) {
 function renderGate(gate, mode) {
   setStatus('execution-status', gate.status);
   text('report-mode', label(mode));
-  text('environment', selectorLabel(gate.environment));
+  text('environment', environmentName(gate.environment, gate));
   text('suite-label', 'Execution strategy');
   text('suite', selectorLabel(gate.strategy) + ' Gate');
   text('duration', displayDuration(gate.durationMs / 1000));
   displayDate('started-at', gate.startedAt);
   displayDate('updated-at', gate.endedAt, ' UTC');
-  const counts = stage => ['passed', 'failed', 'flaky', 'skipped']
-    .map(name => `${label(name)} ${displayNumber(stage.counts?.[name])}`).join(' · ');
+  const counts = stage => {
+    const outcomes = ['passed', 'failed', 'flaky', 'skipped'];
+    const hasEvidence = outcomes.some(name => stage.counts?.[name] > 0);
+    return outcomes.map(name => `${label(name)} ${displayNumber(hasEvidence ? stage.counts[name] : null)}`).join(' · ');
+  };
   text('data-note', `Planned ${displayNumber(gate.planned)} · Executed ${displayNumber(gate.executed)} · ${counts(gate)}`);
   for (const id of ['execution-statistics', 'execution-details', 'runtime']) byId(id).hidden = true;
-  for (const link of document.querySelectorAll('nav a')) {
+  for (const link of document.querySelectorAll('.dashboard-nav a')) {
     if (link.getAttribute('href') !== '#overview') link.hidden = true;
   }
   byId('gate').hidden = false;
@@ -223,23 +246,29 @@ function download(file, caption) {
   return link;
 }
 
-async function openJson(file) {
+let activeArtifactPreview;
+
+async function openTextArtifact(file, format = 'JSON') {
+  const request = {};
+  activeArtifactPreview = request;
+  const dialog = byId('json-dialog');
   const copy = byId('json-copy');
   copy.disabled = true;
   text('json-title', file.name);
   text('json-content', '');
-  text('json-feedback', 'Loading JSON…');
-  byId('json-dialog').showModal();
+  text('json-copy', 'Copy ' + format);
+  text('json-feedback', `Loading ${format}…`);
+  if (!dialog.open) dialog.showModal();
   try {
     const response = await fetch('./' + file.path);
     if (!response.ok) throw new Error();
     const source = await response.text();
-    if (byId('json-title').textContent !== file.name || !byId('json-dialog').open) return;
+    if (activeArtifactPreview !== request || !dialog.open) return;
     text('json-content', source);
     text('json-feedback', '');
     copy.disabled = false;
   } catch {
-    if (byId('json-title').textContent === file.name) text('json-feedback', 'JSON is unavailable.');
+    if (activeArtifactPreview === request && dialog.open) text('json-feedback', `${format} is unavailable.`);
   }
 }
 
@@ -259,14 +288,14 @@ function exportAction(element, iconText, caption, description) {
   return element;
 }
 
-function exportDetails(file, attempt) {
+function exportDetails(file, attempt, summary) {
   const details = document.createElement('details');
   const toggle = document.createElement('summary');
   toggle.textContent = 'Details';
   const metadata = document.createElement('dl');
   for (const [key, value] of [
     ['Full run ID', file.runId], ['Filename', file.name], ['File size', displayNumber(file.size) + ' bytes'],
-    ['Environment', selectorLabel(file.environment)], ['Execution timestamp', formatExportTime(file.executedAt) ? file.executedAt : '—'],
+    ['Environment', environmentName(file.environment, summary)], ['Execution timestamp', formatExportTime(file.executedAt) ? file.executedAt : '—'],
     ['Attempt', attempt],
   ]) {
     const term = document.createElement('dt');
@@ -294,8 +323,8 @@ function renderDownloads(summary, application) {
   byId('json-copy').onclick = async () => {
     try {
       await navigator.clipboard.writeText(byId('json-content').textContent);
-      text('json-feedback', 'JSON copied.');
-    } catch { text('json-feedback', 'Clipboard unavailable. Use Download JSON instead.'); }
+      text('json-feedback', 'Copied to clipboard.');
+    } catch { text('json-feedback', 'Clipboard unavailable. Use Download instead.'); }
   };
   byId('runtime-controls').hidden = !rows.length;
   byId('runtime-table').hidden = !rows.length;
@@ -313,7 +342,7 @@ function renderDownloads(summary, application) {
       (summary.executionIdentity?.runId === runId || exports.every(file => file.runId === runId && file.environment === environment));
     const timestamp = (sameExecution ? formatExportTime(summary.startedAt) : null) ?? formatExportTime(common('executedAt'));
     const context = [
-      environment && selectorLabel(environment),
+      environment && environmentName(environment, summary),
       sameExecution && summary.suite && selectorLabel(summary.suite) + ' suite',
       timestamp,
     ].filter(Boolean).join(' · ');
@@ -343,7 +372,7 @@ function renderDownloads(summary, application) {
       const browser = row.insertCell();
       browser.textContent = label(file.browser);
       const rowContext = [
-        !environment && selectorLabel(file.environment),
+        !environment && environmentName(file.environment, summary),
         !runId && typeof file.runId === 'string' && 'run-…' + file.runId.slice(-12),
         !timestamp && formatExportTime(file.executedAt),
       ].filter(Boolean).join(' · ');
@@ -361,10 +390,10 @@ function renderDownloads(summary, application) {
       const description = file.testId + ' on ' + label(file.browser) + ', ' + value(file, 'attempt');
       const view = document.createElement('button');
       view.type = 'button';
-      view.onclick = () => openJson(file);
+      view.onclick = () => openTextArtifact(file);
       actions.append(exportAction(view, '↗', 'View', 'View JSON for ' + description),
         exportAction(download(file, ''), '↓', 'Download', 'Download JSON for ' + description));
-      actionCell.append(actions, exportDetails(file, value(file, 'attempt')));
+      actionCell.append(actions, exportDetails(file, value(file, 'attempt'), summary));
     }
     if (!shown.length) {
       const empty = tbody.insertRow().insertCell();
@@ -387,13 +416,13 @@ function renderDownloads(summary, application) {
 }
 
 const artifactFormats = {
-  pdf: 'PDF', json: 'JSON', xml: 'XML', zip: 'ZIP', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', webm: 'WebM',
+  pdf: 'PDF', json: 'JSON', xml: 'XML', md: 'Markdown', zip: 'ZIP', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', webm: 'WebM',
 };
 const artifactCategories = {
   PDF: 'Documents', PNG: 'Images', JPEG: 'Images', WebM: 'Videos', ZIP: 'Archives',
-  JSON: 'Reports and diagnostics', XML: 'Reports and diagnostics',
+  JSON: 'Reports and diagnostics', XML: 'Reports and diagnostics', Markdown: 'Reports and diagnostics',
 };
-const viewableArtifacts = new Set(['PDF', 'PNG', 'JPEG', 'WebM', 'JSON']);
+const viewableArtifacts = new Set(['PDF', 'PNG', 'JPEG', 'WebM', 'JSON', 'Markdown']);
 
 function artifactSize(size) {
   if (!Number.isFinite(size) || size < 0) return '—';
@@ -413,10 +442,11 @@ function artifactDetails(file, summary, runtime) {
     Number.isSafeInteger(execution.retry) && 'retry ' + execution.retry].filter(Boolean).join(' / ');
   for (const [key, value] of [
     ['Original filename', file.name],
-    ['Relative path', privateMode && file.path],
+    ['Relative path', privateMode && (file.sourcePath ?? file.path)],
     ['Exact file size', Number.isSafeInteger(file.size) && file.size >= 0 && displayNumber(file.size) + ' bytes'],
     ['Run ID', execution.runId ?? (privateMode ? summary.executionIdentity?.runId : undefined)],
-    ['Environment', execution.environment && selectorLabel(execution.environment)],
+    ...(file.type === 'Error context' && privateMode ? [['Test', execution.title ?? execution.testId]] : []),
+    ['Environment', execution.environment && environmentName(execution.environment, summary)],
     ['Browser', execution.browser && label(execution.browser)],
     ['Execution timestamp', formatExportTime(execution.executedAt) && execution.executedAt],
     ['Attempt', attempt],
@@ -437,18 +467,19 @@ function artifactActions(file, format, name) {
   actions.className = 'artifact-actions';
   const description = name + (file.name && file.name !== name ? ' (' + file.name + ')' : '');
   if (viewableArtifacts.has(format)) {
-    const view = document.createElement(format === 'JSON' ? 'button' : 'a');
-    if (format === 'JSON') {
+    const inline = format === 'JSON' || format === 'Markdown';
+    const view = document.createElement(inline ? 'button' : 'a');
+    if (inline) {
       view.type = 'button';
-      view.onclick = () => openJson(file);
+      view.onclick = () => openTextArtifact(file, format);
     } else {
       view.href = './' + file.path;
       view.target = '_blank';
       view.rel = 'noopener noreferrer';
     }
-    const caption = format === 'JSON' ? 'View ' : 'Open ';
+    const caption = inline ? 'View ' : 'Open ';
     actions.append(exportAction(view, '↗', 'View', caption + description +
-      (format === 'JSON' ? '' : ' in a new tab')));
+      (inline ? '' : ' in a new tab')));
   }
   actions.append(exportAction(download(file, ''), '↓', 'Download', 'Download ' + description));
   return actions;
@@ -456,8 +487,10 @@ function artifactActions(file, format, name) {
 
 function renderArtifacts(summary, application, runtimeRows) {
   const runtime = new Map(runtimeRows.map(file => [file.path, file]));
+  const privateMode = summary.mode === 'local' || summary.mode === 'internal';
   const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
-    .filter(file => safeDownload(file?.path) && (!application || !file.path.startsWith('runtime/') || runtime.has(file.path)));
+    .filter(file => safeDownload(file?.path) && (privateMode || !/\.md$/i.test(file.path)) &&
+      (!application || !file.path.startsWith('runtime/') || runtime.has(file.path)));
   const groups = new Map();
   for (const file of artifacts) {
     const extension = file.path.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();

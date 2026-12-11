@@ -44,11 +44,21 @@ function dashboardVersion(metadata, mode) {
   return version;
 }
 
-function dashboardGit(git) {
-  return { commit: git?.commit.slice(0, 7) ?? null, workingTreeDirty: git?.dirty ?? null };
+function dashboardGit(git, execution, mode) {
+  return { commit: git?.commit.slice(0, 7) ?? null, workingTreeDirty: git?.dirty ?? null,
+    ...(mode !== 'public' && !git && !execution?.hosted && execution?.git?.workspace === 'non-git' && { gitWorkspace: 'non-git' }),
+  };
 }
 
-export function createSummary(report, env = {}, now = new Date(), recordedBrowsers, applicationMappings = project.settings.applications) {
+function dashboardEnvironmentLabel(value, mode) {
+  if (!project.validDisplayLabel(value)) return undefined;
+  if (mode === 'public') {
+    try { scanJson(value); } catch { return undefined; }
+  }
+  return value.trim();
+}
+
+export function createSummary(report, env = {}, now = new Date(), recordedBrowsers, applicationMappings = project.settings.applications, configuredBrowsers) {
   const browsers = recordedBrowsers && env.REPORT_MODE !== 'public'
     ? Object.keys(project.defaults.browserDevices) : project.settings.execution.browsers;
   const browser = ['all', ...browsers].includes(env.SELECTED_BROWSER) ? env.SELECTED_BROWSER : null;
@@ -128,7 +138,10 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
   const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
   const runId = /^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '') ? env.GITHUB_RUN_ID : null;
   const recordedApplication = report?.config?.metadata?.application;
-  const browserResults = entries => browsers.map(project => {
+  const visibleBrowsers = Array.isArray(configuredBrowsers)
+    ? browsers.filter(name => configuredBrowsers.includes(name) || recordedBrowsers?.includes(name) ||
+      browser === name || total(projects[name].counts)) : browsers;
+  const browserResults = entries => visibleBrowsers.map(project => {
     const entry = entries[project];
     return {
       name: project,
@@ -159,7 +172,7 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
       runSelection.isRecordedApplication(recordedApplication))) && { executionApplication: recordedApplication }),
     ...(applicationMappings === null && { applicationOwnership: 'unavailable' }),
     ...(applications.size && { applications: [...applications.values()].map(({ id, name, counts, projects }) => ({
-      id, name, statistics: statistics(counts) ?? { ...emptyCounts(), total: 0, passPercentage: null },
+      id, name, statistics: statistics(counts) ?? (complete ? { ...emptyCounts(), total: 0, passPercentage: null } : null),
       browsers: browserResults(projects),
     })) }),
     reports: { playwright: false, allure: false },
@@ -204,14 +217,17 @@ function selectBrowser(report, selection, supported = browsers) {
   if (selection) return selection;
   const names = new Set();
   function walk(suites) {
-    for (const suite of suites ?? []) {
-      for (const spec of suite.specs ?? []) {
-        for (const test of spec.tests ?? []) if (supported.includes(test.projectName)) names.add(test.projectName);
+    if (!Array.isArray(suites)) return;
+    for (const suite of suites) {
+      for (const spec of Array.isArray(suite?.specs) ? suite.specs : []) {
+        for (const test of Array.isArray(spec?.tests) ? spec.tests : []) {
+          if (supported.includes(test?.projectName)) names.add(test.projectName);
+        }
       }
-      walk(suite.suites);
+      walk(suite?.suites);
     }
   }
-  if (Array.isArray(report?.suites)) walk(report.suites);
+  walk(report?.suites);
   return names.size === 1 ? [...names][0] : 'all';
 }
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js'];
@@ -312,17 +328,23 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   const publicationEnvironmentMatches = env.ENV === project.settings.publication?.environment &&
     (reportedEnvironment === undefined || reportedEnvironment === env.ENV);
   if (mode === 'public' && (!publicationEnvironmentMatches || filteredApplication)) env.PUBLIC_DEMO_APPROVED = 'false';
-  const recordedBrowsers = run && mode !== 'public' ? run.browsers ?? [] : run?.browsers;
-  const browserSelection = run && mode !== 'public' && recordedBrowsers.length
+  const privateExecution = mode !== 'public' && (run || gate);
+  const recordedBrowsers = privateExecution ? run?.browsers ?? gate?.browsers ?? [] : run?.browsers;
+  const browserSelection = mode !== 'public' && recordedBrowsers?.length
     ? recordedBrowsers.length === 1 ? recordedBrowsers[0] : 'all'
-    : run ? undefined : variables.SELECTED_BROWSER;
+    : run || privateExecution ? undefined : variables.SELECTED_BROWSER;
   env.SELECTED_BROWSER = selectBrowser(report, browserSelection,
     recordedBrowsers ? Object.keys(project.defaults.browserDevices) : undefined);
   const execution = run ?? gate?.execution;
   const applicationMappings = execution && mode !== 'public' ? execution.applicationSnapshot ?? null : project.settings.applications;
-  const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings);
+  const configuredBrowsers = privateExecution
+    ? execution.configuredBrowsers ?? [] : project.settings.execution.browsers;
+  const summary = createSummary(report, env, new Date(), recordedBrowsers, applicationMappings, configuredBrowsers);
+  const environmentLabel = dashboardEnvironmentLabel(execution ? execution.environmentLabel
+    : project.settings.environments[summary.environment]?.label, mode);
+  if (environmentLabel) summary.environmentLabel = environmentLabel;
   const git = executionGit.recordedExecutionGit(execution);
-  Object.assign(summary, dashboardGit(git));
+  Object.assign(summary, dashboardGit(git, execution, mode));
   if (run && (mode === 'local' || mode === 'internal')) {
     const rerun = run.executionType === 'failed-test-rerun';
     summary.executionIdentity = {
@@ -372,7 +394,7 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
       if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title)));
     }
   } else {
-    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run) });
+    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run), report, output, runId: run?.runId ?? gate?.run });
   }
   const runtimePath = gate ? project.gatePath(gate.run, gate.stage, project.defaults.reporting.paths.runtimeExports)
     : runSelection.artifact(run, paths.runtimeExports);
@@ -456,13 +478,13 @@ export async function buildGateDashboard(gate, mode, decisions) {
       const result = await generate({
         variables: {
           ...process.env, ENV: gate.environment, REPORT_MODE: mode, SELECTED_SUITE: suite,
-          SELECTED_BROWSER: project.settings.execution.suites[suite].browsers.length === 1
-            ? project.settings.execution.suites[suite].browsers[0] : 'all',
+          ...(mode === 'public' && { SELECTED_BROWSER: project.settings.execution.suites[suite].browsers.length === 1
+            ? project.settings.execution.suites[suite].browsers[0] : 'all' }),
           TEST_OUTCOME: stage.status === 'interrupted' ? 'interrupted' : stage.exitCode === 0 ? 'success' : 'failure',
           PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
         },
         jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
-        gate: { run: gate.runId, stage: suite, execution: gate },
+        gate: { run: gate.runId, stage: suite, execution: gate, browsers: Array.isArray(stage.browsers) ? stage.browsers : undefined },
       });
       // Only a completed, validated stage tree enters the publishable dashboard.
       const stagePath = ['assets', 'data', 'stages'].includes(suite) ? 'stages/' + suite : suite;
@@ -484,8 +506,8 @@ export async function buildGateDashboard(gate, mode, decisions) {
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
   writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
-    schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate)),
-    qualityGate: { strategy, environment, status, startedAt, endedAt, durationMs,
+    schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate), gate, mode),
+    qualityGate: { strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
   }, null, 2) + '\n');
   return output;

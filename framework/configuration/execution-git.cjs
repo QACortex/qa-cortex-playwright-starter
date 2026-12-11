@@ -1,21 +1,26 @@
 const { spawnSync } = require('node:child_process');
-const { realpathSync } = require('node:fs');
-const { relative } = require('node:path');
+const { lstatSync, realpathSync } = require('node:fs');
+const { join, relative } = require('node:path');
 const { hostedIdentity } = require('./run-selection.cjs');
 
 const isCommit = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 
-function checkoutGit(root, env, expectedCommit) {
+function checkoutGit(root, env, expectedCommit, describeWorkspace) {
   // Ignore Git overrides inherited from another checkout or from an invoking hook.
   const gitEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_/i.test(key)));
   const git = (...args) => spawnSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
-    cwd: root, env: gitEnv, encoding: 'utf8', timeout: 2000, windowsHide: true,
-    stdio: ['ignore', 'pipe', 'ignore'],
+    cwd: root, env: { ...gitEnv, LC_ALL: 'C' }, encoding: 'utf8', timeout: 2000, windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   const top = git('rev-parse', '--show-toplevel');
-  if (top.status !== 0) return null;
+  if (top.status !== 0) {
+    return describeWorkspace && top.status === 128 && /^fatal: not a git repository\b/i.test(top.stderr)
+      ? withoutRepository(root) : null;
+  }
   try {
-    if (relative(realpathSync(root), realpathSync(top.stdout.trimEnd()))) return null;
+    if (relative(realpathSync(root), realpathSync(top.stdout.trimEnd()))) {
+      return describeWorkspace ? withoutRepository(root) : null;
+    }
   } catch {
     return null;
   }
@@ -26,8 +31,17 @@ function checkoutGit(root, env, expectedCommit) {
   return { commit, dirty: status.status === 0 ? status.stdout.length > 0 : null };
 }
 
-function captureExecutionGit(root, env = process.env) {
-  if (env.GITHUB_ACTIONS !== 'true') return checkoutGit(root, env);
+function withoutRepository(root) {
+  try {
+    lstatSync(join(root, '.git'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return { workspace: 'non-git' };
+  }
+  return null;
+}
+
+function captureExecutionGit(root, env = process.env, { describeWorkspace = false } = {}) {
+  if (env.GITHUB_ACTIONS !== 'true') return checkoutGit(root, env, undefined, describeWorkspace);
   let commit;
   try {
     ({ commit } = hostedIdentity(env));

@@ -118,7 +118,8 @@ function validateProject() {
       for (const [index, [name, targets]] of Object.entries(environments).entries()) {
         const path = `environments[profile #${index + 1}]`;
         expect(`${path} name`, name, allowedEnvironmentName(name), 'a lowercase non-production selector using letters, digits, hyphens or underscores');
-        if (!record(path, targets, ['baseURL', 'targets'])) continue;
+        if (!record(path, targets, ['baseURL', 'targets', 'label'])) continue;
+        if (targets.label !== undefined) expect(`${path}.label`, targets.label, validDisplayLabel(targets.label), 'a display label of 1–80 characters');
         const urlExpectation = 'an absolute HTTP or HTTPS URL without embedded credentials';
         expect(`${path}.baseURL`, targets.baseURL, validUrl(targets.baseURL), urlExpectation);
         if (targets.targets !== undefined && record(`${path}.targets`, targets.targets)) {
@@ -300,6 +301,10 @@ const artifactPath = (...parts) => {
   return path;
 };
 
+function validDisplayLabel(value) {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 80 && [...value].every(character => character >= ' ' && character !== '\x7f');
+}
+
 function resolveEnvironment(env = process.env) {
   const { defaultEnvironment, environments } = settings;
   const selected = env.ENV === undefined ? defaultEnvironment : env.ENV;
@@ -457,6 +462,6 @@ module.exports = {
   isSupportedEnvironment, resolveApplication, applicationBaseURL, applicationForTestFile,
   resolveAutomationModule, policyPath, isHostedPublication, companionReports, cleanExecution, runPath,
   gatePath, gateStage, executionArtifactPath, loadLocalEnvironment, defaultSuite, resolveSuite, qualityGates, resolveGate,
-  isSuiteId, allowedEnvironmentName,
+  isSuiteId, allowedEnvironmentName, validDisplayLabel,
 };
 

@@ -21,11 +21,8 @@ const labels = {
 };
 const label = value => Object.hasOwn(labels, value) ? labels[value] :
   typeof value === 'string' && value ? value[0].toUpperCase() + value.slice(1) : missing;
-const recordedLabel = value => {
-  const starter = { qa: 'QA', uat: 'UAT' };
-  return Object.hasOwn(starter, value) ? starter[value] :
-    typeof value === 'string' && value ? value.split(/[-_]/).map(label).join(' ') : missing;
-};
+const recordedLabel = value => typeof value === 'string' && value ? value.split(/[-_]/).map(label).join(' ') : missing;
+const environmentLabel = value => typeof value === 'string' && value ? value.toUpperCase() : missing;
 const number = value => Number.isFinite(value) ? numberFormat.format(value) : missing;
 const percent = value => Number.isFinite(value) ? percentFormat.format(value) : missing;
 const duration = value => Number.isFinite(value) ? number(value / 1000) + ' s' : missing;
@@ -35,6 +32,8 @@ const browserName = value => typeof value === 'string' && value.trim()
   ? Object.hasOwn(browserNames, value) ? browserNames[value] : value : missing;
 const browserSet = values => Array.isArray(values) && values.length ? values.map(browserName).join(' + ') : missing;
 const application = id => id === null ? 'All applications' : recordedLabel(id);
+const executionEnvironment = row => row.environmentLabel ?? environmentLabel(row.selection.environment);
+const executionApplication = row => row.applicationName ?? application(row.selection.application);
 const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
 let kind = 'independent';
 let view = 'trends';
@@ -76,7 +75,7 @@ function populate(options, preserve) {
   const definitions = {
     suite: options.suites.map(value => [value, recordedLabel(value)]),
     strategy: options.strategies.map(value => [value, recordedLabel(value) + ' Gate']),
-    environment: options.environments.map(value => [value, recordedLabel(value)]),
+    environment: options.environments.map(value => [value, environmentLabel(value)]),
     application: options.applications.map(value => [value ?? 'all', application(value)]),
     browsers: options.browsers.map(value => [value, browserSet(value.split(','))]),
   };
@@ -110,7 +109,7 @@ function dashboardLink(record) {
 
 function applicationCell(record) {
   const selected = record.selection.application;
-  const cell = html('div', application(selected));
+  const cell = html('div', executionApplication(record));
   if (selected !== null) return cell;
   if (!record.applicationResults) {
     const note = html('p', 'Application breakdown unavailable');
@@ -148,6 +147,9 @@ function comparisonReason(record) {
   if (stages?.some(stage => stage.populationVerification === 'legacy')) return 'A legacy gate stage has no discovery fingerprint.';
   if (stages?.some(stage => stage.populationVerification === 'unavailable')) return 'Stage population could not be verified.';
   if (comparison?.population === 'unknown') return 'The test population could not be confirmed.';
+  if (comparison?.reason === 'forbid-only-unverified') {
+    return 'Playwright did not verify that focused tests were forbidden. For a comparable Regression run, use npm run test:regression -- --forbid-only.';
+  }
   if (comparison?.coverageVerified === false) return 'Full execution coverage could not be verified.';
   if (record.passRate === null && record.metricsStatus === 'complete') return 'No test instances contribute to a pass rate.';
   if (record.frameworkVersion === null || record.configurationSchemaVersion === null) return 'Framework or schema version was not recorded.';
@@ -210,12 +212,12 @@ function table(records) {
       stages.append(list);
       const gateDetails = html('div');
       gateDetails.append(comparisonNote(record), stages);
-      cells.push(recordedLabel(record.strategy) + ' Gate', recordedLabel(selection.environment), label(record.outcome), countText(record.counts),
+      cells.push(recordedLabel(record.strategy) + ' Gate', executionEnvironment(record), label(record.outcome), countText(record.counts),
         duration(record.durationMs), gateDetails);
     } else {
       const execution = html('div', [label(record.executionType), label(selection.scope)].join(' · '));
       execution.append(comparisonNote(record));
-      cells.push(recordedLabel(selection.suite), recordedLabel(selection.environment), applicationCell(record),
+      cells.push(recordedLabel(selection.suite), executionEnvironment(record), applicationCell(record),
         browserSet(selection.browsers), execution,
         label(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
         countText(record.counts), percent(record.passRate), duration(record.durationMs), record.frameworkVersion ?? missing);
@@ -492,8 +494,8 @@ function render(data) {
   const previous = seriesSelect.value;
   const choices = groups.flatMap(group => group.series.map((series, index) => {
     const row = indexes.get(series.runIds.at(-1));
-    const scope = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate · ' + recordedLabel(row.selection.environment)
-      : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment), application(row.selection.application),
+    const scope = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate · ' + executionEnvironment(row)
+      : [recordedLabel(row.selection.suite), executionEnvironment(row), executionApplication(row),
         browserSet(row.selection.browsers)].join(' · ');
     return new Option(scope + ' · Group ' + group.id + ', series ' + (index + 1), series.id);
   }));
@@ -544,9 +546,9 @@ function rows(target, values, columns, empty, emptyClass) {
 
 const flakyPercent = value => Number.isFinite(value) ? percent(value / 100) : missing;
 const comparableLabel = row => row.kind === 'gate'
-  ? recordedLabel(row.strategy) + ' Gate · ' + recordedLabel(row.selection.environment)
-  : [recordedLabel(row.selection.suite), recordedLabel(row.selection.environment),
-    application(row.selection.application), browserSet(row.selection.browsers)].join(' · ');
+  ? recordedLabel(row.strategy) + ' Gate · ' + executionEnvironment(row)
+  : [recordedLabel(row.selection.suite), executionEnvironment(row),
+    executionApplication(row), browserSet(row.selection.browsers)].join(' · ');
 
 function coverageExecution(row) {
   const execution = html('div');
@@ -577,8 +579,8 @@ function coverageExecution(row) {
   for (const [name, value] of [
     ['Source run ID', row.sourceRunId],
     ['Suite', row.selection.suite && recordedLabel(row.selection.suite)],
-    ['Environment', row.selection.environment && recordedLabel(row.selection.environment)],
-    ['Application', application(row.selection.application)],
+    ['Environment', row.selection.environment && executionEnvironment(row)],
+    ['Application', executionApplication(row)],
     ['Browsers', browserSet(row.selection.browsers)],
     ['Outcome', row.outcome && label(row.outcome)],
     ['Scope', row.selection.scope && label(row.selection.scope)],

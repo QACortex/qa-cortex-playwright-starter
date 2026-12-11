@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="shell topbar-inner">
       <a class="brand" href="{{HOME}}"><span class="brand-mark" aria-hidden="true">{{MARK}}</span> {{BRAND}}</a>
-      <nav aria-label="Dashboard">
+      <nav class="dashboard-nav" aria-label="Dashboard">
         <a href="#overview">Overview</a>
         <a href="#browsers">Browsers</a>
         <a href="#reports">Reports</a>
@@ -69,17 +69,17 @@
     <section id="execution-statistics" class="section" aria-labelledby="stats-title">
       <h2 id="stats-title">Execution statistics</h2>
       <div id="application-controls" hidden>
-        <label for="application-filter">Application</label>
+        <label id="application-label" for="application-filter">Application</label>
         <select id="application-filter"><option value="">All applications</option></select>
         <p id="application-scope" class="hint"></p>
       </div>
       <dl class="stat-grid">
         <div class="stat"><dt>Total tests</dt><dd id="total">—</dd></div>
-        <div class="stat good"><dt>Passed</dt><dd id="passed">—</dd></div>
-        <div class="stat bad"><dt>Failed</dt><dd id="failed">—</dd></div>
-        <div class="stat caution"><dt>Flaky</dt><dd id="flaky">—</dd></div>
+        <div class="stat"><dt>Passed</dt><dd id="passed">—</dd></div>
+        <div class="stat"><dt>Failed</dt><dd id="failed">—</dd></div>
+        <div class="stat"><dt>Flaky</dt><dd id="flaky">—</dd></div>
         <div class="stat"><dt>Skipped</dt><dd id="skipped">—</dd></div>
-        <div class="stat accent"><dt>Pass rate</dt><dd id="pass-percentage">—</dd></div>
+        <div class="stat"><dt>Pass rate</dt><dd id="pass-percentage">—</dd></div>
       </dl>
       <p class="hint">Pass rate is the share of executed tests that passed without a flaky outcome. Skipped tests are excluded.</p>
     </section>
@@ -87,13 +87,14 @@
     <div id="execution-details" class="detail-grid">
       <section class="section" id="browsers" aria-labelledby="browser-title">
         <h2 id="browser-title">Cross-browser results</h2>
-        <div class="panel browser-panel">
+        <p class="hint" id="browser-evidence" hidden>Browser evidence is unavailable.</p>
+        <div class="panel browser-panel" id="browser-results" hidden>
           <table aria-label="Browser execution results">
             <thead><tr><th scope="col">Browser</th><th scope="col">Result</th><th scope="col">Time</th><th scope="col">Counts</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td><td id="chromium-counts">—</td></tr>
-              <tr><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td><td id="firefox-counts">—</td></tr>
-              <tr><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td><td id="webkit-counts">—</td></tr>
+              <tr id="chromium-row" hidden><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td><td id="chromium-counts">—</td></tr>
+              <tr id="firefox-row" hidden><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td><td id="firefox-counts">—</td></tr>
+              <tr id="webkit-row" hidden><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td><td id="webkit-counts">—</td></tr>
             </tbody>
           </table>
         </div>

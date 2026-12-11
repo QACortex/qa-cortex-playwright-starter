@@ -23,7 +23,7 @@ test('rejects removed, unknown, and empty selectors without defaulting to QA', a
 });
 
 test('supports configured non-production targets', async () => {
-  const targets = { baseURL: 'https://preview.example.invalid/', targets: { tools: 'http://localhost/tools/' } };
+  const targets = { label: 'System Integration (SIT)', baseURL: 'https://preview.example.invalid/', targets: { tools: 'http://localhost/tools/' } };
   const fixture = syntheticProject({
     defaultEnvironment: 'qa', environments: { qa, preview: targets },
   });

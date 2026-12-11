@@ -24,10 +24,11 @@ const summaryFor = (runtime, mode = 'local') => ({
   runtimeZip: 'runtime/exports.zip', runtimeStatus: { state: 'available' },
 });
 
-function fixture() {
+function fixture(loadText = async () => '{"example":true}') {
   function element(tag) {
     return {
       tag, children: [], attributes: {}, options: [], value: '', textContent: '',
+      set innerHTML(_) { throw new Error('Artifact content must be displayed as text.'); },
       set selectedIndex(value) { if (value === 0) this.value = ''; },
       set length(value) { this.options.length = value; },
       append(...children) { this.children.push(...children); },
@@ -51,7 +52,7 @@ function fixture() {
       createElement: element,
     },
     Option: function (text, value) { this.textContent = text; this.value = value; },
-    fetch: async url => { requests.push(url); return { ok: true, text: async () => '{"example":true}' }; },
+    fetch: async url => { requests.push(url); return { ok: true, text: () => loadText(url) }; },
     navigator: { clipboard: { writeText: async value => clipboard.push(value) } },
   };
   const render = (summary, application) => runInNewContext(script + '\nrenderDownloads(summary, application);',
@@ -181,4 +182,51 @@ test('execution artifacts group the permitted manifest, expose details, and prev
   render({ ...summary, mode: 'public', artifacts: [], artifactStatus: 'blocked-policy' });
   assert.equal(groups.hidden, true);
   assert.match(node('artifact-status').textContent, /reporting policy/);
+});
+
+test('error-context Markdown is private, distinguishable by attempt, and displayed as inert text', async () => {
+  const pending = new Map();
+  const { node, render } = fixture(url => new Promise(resolve => pending.set(url, resolve)));
+  const artifacts = [0, 1].map(retry => ({
+    path: `artifacts/evidence/attempt-${retry}.md`, sourcePath: `test-results/case-${retry}/error-context.md`,
+    name: 'error-context.md', type: 'Error context', title: 'Case <img>', size: 123,
+    runId, browser: 'chromium', retry,
+  }));
+  const summary = { ...summaryFor([]), artifacts, artifactStatus: 'available' };
+  render(summary);
+  const group = node('artifact-groups').children[0];
+  assert.equal(group.children[0].textContent, 'Reports and diagnostics (2)');
+  assert.equal(node('artifact-count').textContent, '2 artifacts');
+  const rows = group.children[1].children[0].children[1].children;
+  for (const [index, row] of rows.entries()) {
+    const cells = row.children;
+    assert.deepEqual(cells.slice(0, 2).map(cell => cell.textContent), ['Error context', 'Markdown']);
+    const [view, download] = cells[3].children[0].children;
+    assert.equal(view.tag, 'button');
+    assert.equal(download.href, './' + artifacts[index].path);
+    assert.equal(download.download, 'error-context.md');
+    const [toggle, metadata] = cells[3].children[1].children;
+    assert.equal(toggle.textContent, 'Details');
+    assert.deepEqual(metadata.children.map(item => item.textContent), [
+      'Original filename', 'error-context.md', 'Relative path', artifacts[index].sourcePath,
+      'Exact file size', '123 bytes', 'Run ID', runId, 'Test', 'Case <img>',
+      'Browser', 'Chromium', 'Attempt', 'retry ' + index,
+    ]);
+  }
+
+  const view = rows.map(row => row.children[3].children[0].children[0]);
+  const first = view[0].onclick();
+  const retry = view[1].onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  const payload = '# Failure <img src=x onerror=alert(1)><script>alert(1)</script>';
+  pending.get('./' + artifacts[1].path)(payload);
+  await retry;
+  pending.get('./' + artifacts[0].path)('Earlier attempt');
+  await first;
+  assert.equal(node('json-dialog').open, true);
+  assert.equal(node('json-content').textContent, payload);
+
+  render({ ...summary, mode: 'public' });
+  assert.equal(node('artifact-groups').hidden, true);
+  assert.equal(node('artifact-groups').children.length, 0);
 });

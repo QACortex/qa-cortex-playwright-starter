@@ -15,7 +15,10 @@ const { id, remaining } = runSelection.runArguments(open ? args.slice(1) : args,
 if (remaining.length > 1 || (id !== undefined && remaining.length)) throw new Error('Select one independent run or quality gate.');
 const run = remaining.length ? null : runSelection.selectRun(id);
 const root = remaining.length ? gateDashboardDestination(mode, remaining[0]) : independentDashboardDestination(mode, run);
-const port = Number(process.env.DASHBOARD_PORT ?? 8000);
+const explicitPort = process.env.DASHBOARD_PORT !== undefined;
+const defaultPort = 8000;
+const lastDefaultPort = 8010;
+let port = Number(process.env.DASHBOARD_PORT ?? defaultPort);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');
 project.assertArtifactPath(root);
 const prefix = project.settings.previewPath;
@@ -176,13 +179,26 @@ try {
 }
 const physicalRoot = starter ? null : await realpath(root);
 function onListenError(error) {
+  server.off('listening', onListening);
   const address = '127.0.0.1:' + port;
-  const action = error.code === 'EADDRINUSE' ? ' Stop the existing server or choose another DASHBOARD_PORT.' : '';
+  if (error.code === 'EADDRINUSE' && !explicitPort && port < lastDefaultPort) {
+    port++;
+    listen();
+    return;
+  }
+  const action = error.code !== 'EADDRINUSE' ? '' : explicitPort
+    ? ' Set DASHBOARD_PORT to a free port or unset it for automatic selection.'
+    : ` Ports ${defaultPort}–${lastDefaultPort} are occupied. Set DASHBOARD_PORT to a free port.`;
   console.error('Dashboard preview could not listen on ' + address + ': ' + error.message + '.' + action);
   process.exitCode = 1;
 }
-server.once('error', onListenError);
-server.listen(port, '127.0.0.1', () => {
+function listen() {
+  server.once('error', onListenError);
+  server.once('listening', onListening);
+  server.listen(port, '127.0.0.1');
+}
+
+function onListening() {
   server.off('error', onListenError);
   const url = 'http://127.0.0.1:' + port + prefix;
   console.log('Dashboard preview: ' + url);
@@ -195,4 +211,6 @@ server.listen(port, '127.0.0.1', () => {
     browser.once('exit', code => { if (code !== 0) launchFailed(); });
     browser.unref();
   }
-});
+}
+
+listen();

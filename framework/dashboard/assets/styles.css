@@ -55,11 +55,11 @@ h3 { font-size: 1rem; }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; display: inline-flex; align-items: center; gap: .55rem; white-space: nowrap; }
 .brand-mark { display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-ink); border-radius: .45rem; width: 2rem; height: 2rem; font-size: .78rem; letter-spacing: -.05em; }
 
-nav { display: flex; flex-wrap: wrap; gap: 1.2rem; margin-left: auto; }
-nav a { color: var(--muted); text-decoration: none; font-size: .9rem; }
-nav a:hover { text-decoration: underline; }
+.dashboard-nav { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; margin-left: auto; }
+.dashboard-nav a { color: var(--muted); text-decoration: none; font-size: .9rem; }
+.dashboard-nav a:hover { text-decoration: underline; }
 
-.theme { color: var(--text); background: var(--surface-strong); border: 1px solid var(--line); border-radius: .45rem; padding: .48rem .7rem; font: inherit; font-size: .86rem; cursor: pointer; white-space: nowrap; }
+.theme { margin-left: auto; color: var(--text); background: var(--surface-strong); border: 1px solid var(--line); border-radius: .45rem; padding: .48rem .7rem; font: inherit; font-size: .86rem; cursor: pointer; white-space: nowrap; }
 
 /* UI-01 and UI-02: Compact dashboard header */
 
@@ -100,7 +100,7 @@ nav a:hover { text-decoration: underline; }
 .status { display: inline-flex; align-items: center; gap: .36rem; width: max-content; max-width: 100%; padding: .19rem .56rem; border-radius: 2rem; font-size: .78rem; font-weight: 650; color: var(--muted); background: var(--surface-strong); }
 .status::before { content: ''; border-radius: 50%; width: .43rem; height: .43rem; background: currentColor; }
 .status[data-state='passed'] { color: var(--positive); background: var(--good-bg); }
-.status[data-state='failed'] { color: var(--negative); background: var(--bad-bg); }
+.status:is([data-state='failed'], [data-state='blocked']) { color: var(--negative); background: var(--bad-bg); }
 .status:is([data-state='flaky'], [data-state='partial']) { color: var(--warning); background: var(--warn-bg); }
 
 .execution-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1.1rem 0; }
@@ -116,15 +116,15 @@ nav a:hover { text-decoration: underline; }
 .stat { padding: .9rem; }
 .stat dd { font-size: clamp(1.55rem, 3.6vw, 2.3rem); font-weight: 700; letter-spacing: -.06em; font-variant-numeric: tabular-nums; line-height: 1.25; margin-top: .34rem; }
 
-.good dd { color: var(--positive); }
-.bad dd { color: var(--negative); }
-.caution dd { color: var(--warning); }
-.accent dd { color: var(--accent); }
+.stat [data-state='passed'] { color: var(--positive); }
+.stat [data-state='failed'] { color: var(--negative); }
+.stat [data-state='flaky'] { color: var(--warning); }
 
 .hint { margin-top: .65rem; }
 
 .detail-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 1rem; align-items: start; }
-.browser-panel { padding-inline: .85rem; }
+.browser-panel { padding-inline: .85rem; overflow-x: auto; }
+.browser-panel td:last-child { white-space: normal; }
 
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th, td { padding: .76rem .25rem; border-bottom: 1px solid var(--line); }
@@ -149,11 +149,13 @@ tbody tr:last-child > * { border-bottom: 0; }
   .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
+@media (max-width: 48rem) {
+  .topbar-inner { flex-wrap: wrap; gap: .55rem .9rem; padding-block: .65rem; }
+  .dashboard-nav { margin: 0; order: 3; width: 100%; }
+}
+
 @media (max-width: 37rem) {
   .shell { width: calc(100% - 1.65rem); }
-  .topbar-inner { flex-wrap: wrap; gap: .55rem .9rem; padding-block: .65rem; }
-  .theme { margin-left: auto; }
-  nav { margin: 0; order: 3; width: 100%; }
   .execution-grid, .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -172,12 +174,13 @@ tbody tr:last-child > * { border-bottom: 0; }
 .export-table :is(th, td):last-child { text-align: left; white-space: normal; }
 .runtime-table-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
 .runtime-table-caption p { margin-block: .4rem; }
-:is(.runtime-actions, .artifact-actions) { display: flex; flex-wrap: wrap; gap: .35rem; }
+:is(.runtime-actions, .artifact-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 :is(.runtime-actions, .artifact-actions) :is(button, a) {
   display: inline-flex;
   align-items: center;
   gap: .3rem;
   min-height: 2.1rem;
+  white-space: nowrap;
   padding: .25rem .45rem;
   color: var(--text);
   background: var(--surface-strong);

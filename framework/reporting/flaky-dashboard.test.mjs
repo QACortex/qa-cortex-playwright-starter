@@ -313,13 +313,17 @@ test('history explains recorded eligibility and presents browser names without c
     counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 }, passRate: 1, durationMs: 1000,
     comparison: { eligibility: 'comparable', groupId: '1', seriesId: '1/1', coverageVerified: true, population: 'known' } };
   const outside = (id, extra) => ({ ...eligible, id, ...extra, comparison: { eligibility: 'excluded' } });
-  const records = [eligible, outside('filtered', { selection: { ...selection, scope: 'filtered' } }),
+  const unavailable = { eligibility: 'unavailable', groupId: '1', seriesId: null, coverageVerified: false, population: 'known' };
+  const unguarded = { ...eligible, id: 'unguarded', metricsStatus: 'complete',
+    comparison: { ...unavailable, reason: 'forbid-only-unverified' } };
+  const records = [eligible, unguarded, { ...unguarded, id: 'unverified', comparison: unavailable },
+    outside('filtered', { selection: { ...selection, scope: 'filtered' } }),
     outside('rerun', { executionType: 'failed-test-rerun' }),
     outside('missing', { counts: null, metricsStatus: 'unavailable' }),
     outside('partial', { metricsStatus: 'partial' })];
   const namedOptions = { options: { ...options.options, browsers: [browsers.join(',')] } };
   await respond(namedOptions);
-  await respond({ records, totals: totals(5), groups: [{ id: '1', latestPassRate: 1, series: [
+  await respond({ records, totals: totals(records.length), groups: [{ id: '1', latestPassRate: 1, series: [
     { id: '1/1', runIds: ['eligible'], counts: eligible.counts, latestPassRate: 1, averagePassRate: 1, contributingExecutions: 1 },
   ] }] });
   const option = field('browsers').children.at(-1);
@@ -329,6 +333,8 @@ test('history explains recorded eligibility and presents browser names without c
   const labels = field('rows').children.map(row => row.children[6].children[0].children[0].children.map(item => item.textContent));
   assert.deepEqual(labels, [
     ['Eligible · Series 1/1', 'Results and execution coverage were verified.'],
+    ['Comparison unavailable', 'Playwright did not verify that focused tests were forbidden. For a comparable Regression run, use npm run test:regression -- --forbid-only.'],
+    ['Comparison unavailable', 'Full execution coverage could not be verified.'],
     ['Excluded from trends', 'The execution used a restricted test scope.'],
     ['Excluded from trends', 'Reruns cover recorded failures only.'],
     ['Excluded from trends', 'Native result evidence is unavailable.'],

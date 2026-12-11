@@ -142,6 +142,78 @@ test('explicit rerun builds private overviews and reports from its own execution
   assert.match(build('public', rerun.id).stderr, /requires a matching authorized hosted execution/);
 });
 
+test('presentation uses saved consumer names and browser configuration for mixed and missing evidence', t => {
+  const { original, build } = fixture(t);
+  const summaryPath = join(original.folder, 'summary.json');
+  const reportPath = join(original.folder, 'reports/json/results.json');
+  const saved = JSON.parse(readFileSync(summaryPath));
+  const report = JSON.parse(readFileSync(reportPath));
+  saved.environment = 'sit';
+  saved.environmentLabel = 'Integration East';
+  saved.configuredBrowsers = ['chromium'];
+  saved.git = { workspace: 'non-git' };
+  saved.applicationSnapshot = { ledger: { name: 'Original Ledger', testDir: 'automation/tests/ledger' } };
+  report.config.metadata.environment = 'sit';
+  const spec = report.suites[0].specs[0];
+  spec.file = 'automation/tests/ledger/fixture.spec.ts';
+  spec.tests = ['expected', 'unexpected', 'flaky', 'skipped'].map(status => ({
+    projectName: 'chromium', status, results: [{ duration: 100 }],
+  }));
+  Object.assign(report.stats, { expected: 1, unexpected: 1, flaky: 1, skipped: 1 });
+  const directory = join(original.folder, 'dashboard/local');
+  function rebuild() {
+    write(summaryPath, JSON.stringify(saved));
+    write(reportPath, JSON.stringify(report));
+    const result = build('local', original.id);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(readFileSync(join(directory, dataPath)));
+  }
+  let data = rebuild();
+  let elements = render(directory, data);
+  assert.equal(elements.get('environment').textContent, 'Integration East');
+  assert.equal(elements.get('commit').textContent, 'Non-Git workspace');
+  assert.equal(elements.get('application-filter').hidden, true);
+  assert.match(elements.get('application-scope').textContent, /Original Ledger/);
+  assert.equal(elements.get('chromium-row').hidden, false);
+  assert.equal(elements.get('firefox-row').hidden, true);
+  for (const outcome of ['passed', 'failed', 'flaky', 'skipped']) {
+    assert.equal(elements.get(outcome).textContent, '1');
+    assert.equal(elements.get(outcome).dataset.state, outcome);
+  }
+
+  saved.applicationSnapshot.audit = { name: 'Audit', testDir: 'automation/tests/audit' };
+  saved.configuredBrowsers.push('firefox', 'webkit');
+  saved.browsers.push('firefox');
+  data = rebuild();
+  elements = render(directory, data);
+  assert.equal(elements.get('application-filter').hidden, false);
+  assert.equal(elements.get('firefox-status').textContent, 'Unavailable');
+  assert.equal(elements.get('webkit-status').textContent, 'Not Run');
+  assert.equal(elements.get('firefox-counts').textContent, '—');
+  const select = elements.get('application-filter');
+  select.value = 'audit';
+  select.onchange();
+  assert.equal(elements.get('passed').textContent, '—');
+
+  saved.browsers = ['chromium'];
+  saved.applicationSnapshot = {};
+  spec.tests = spec.tests.filter(test => test.status === 'expected');
+  Object.assign(report.stats, { unexpected: 0, flaky: 0, skipped: 0 });
+  elements = render(directory, rebuild());
+  assert.equal(elements.get('application-controls').hidden, true);
+  assert.equal(elements.get('failed').textContent, '0');
+  assert.equal(elements.get('failed').dataset.state, '');
+  assert.equal(elements.get('pass-percentage').dataset.state, 'passed');
+  elements = render(directory, { ...data, statistics: { total: 1, passed: 0, failed: 1, flaky: 0, skipped: 0, passPercentage: 0 } });
+  assert.equal(elements.get('pass-percentage').textContent, '0%');
+  assert.equal(elements.get('pass-percentage').dataset.state, 'failed');
+  elements = render(directory, { schemaVersion: 1, mode: 'local', qualityGate: {
+    status: 'blocked', strategy: 'quick', stages: [], counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
+  } });
+  assert.equal(elements.get('execution-status').dataset.state, 'blocked');
+  assert.equal(elements.get('execution-statistics').hidden, true);
+});
+
 test('restarting preview on the same port changes the selected execution after the old server stops', async t => {
   const probe = createServer((_request, response) => response.end('ok')).listen(0, '127.0.0.1');
   await once(probe, 'listening');
@@ -186,7 +258,8 @@ test('restarting preview on the same port changes the selected execution after t
     assert.deepEqual(await readIdentity(), { runId: original.id });
     const collision = await preview(rerun.id).closed;
     assert.equal(collision.code, 1);
-    assert.match(collision.errors, /EADDRINUSE/);
+    assert.match(collision.errors, /EADDRINUSE.*DASHBOARD_PORT/);
+    assert.ok(existsSync(join(rerun.folder, 'dashboard/local/index.html')));
     assert.deepEqual(await readIdentity(), { runId: original.id });
     await before.stop();
 
@@ -195,6 +268,105 @@ test('restarting preview on the same port changes the selected execution after t
     assert.deepEqual(await readIdentity(), { runId: rerun.id, rerun: true, sourceRunId: original.id });
   } finally {
     await Promise.all(children.map(stop => stop()));
+  }
+});
+
+test('implicit preview retries occupied ports and stops at the end of the allowed range', async t => {
+  const { root, env, original, build } = fixture(t);
+  assert.equal(build('local', original.id).status, 0);
+  const previewEnv = Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== 'DASHBOARD_PORT'));
+  const servers = new Map();
+  t.after(async () => {
+    await Promise.all([...servers.values()].map(server => new Promise(resolve => server.close(resolve))));
+  });
+  for (let port = 8000; port <= 8010; port++) {
+    const server = createServer((_request, response) => response.end('reserved'));
+    server.listen(port, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      servers.set(port, server);
+    } catch (error) {
+      if (['EACCES', 'EPERM'].includes(error.code)) {
+        t.skip('Loopback listeners are blocked by sandbox permissions.');
+        return;
+      }
+      if (error.code !== 'EADDRINUSE') throw error;
+    }
+  }
+  const args = ['framework/dashboard/preview-dashboard.mjs', '--run=' + original.id];
+  const options = { cwd: root, env: { ...previewEnv, REPORT_MODE: 'local' } };
+  const exhausted = spawnSync(process.execPath, args, { ...options, encoding: 'utf8', timeout: 10000 });
+  assert.equal(exhausted.status, 1, exhausted.error?.message);
+  assert.match(exhausted.stderr, /8000–8010 are occupied.*DASHBOARD_PORT/);
+  if (!servers.has(8010)) {
+    t.diagnostic('The last candidate is already occupied by another process.');
+    return;
+  }
+  const last = servers.get(8010);
+  await new Promise(resolve => last.close(resolve));
+  servers.delete(8010);
+  const child = spawn(process.execPath, args, options);
+  const closed = once(child, 'close');
+  try {
+    const [message] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+    assert.match(String(message), /Dashboard preview: http:\/\/127\.0\.0\.1:8010\//);
+    const response = await fetch('http://127.0.0.1:8010' + prefix + dataPath, { signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).executionIdentity, { runId: original.id });
+    if (servers.has(8000)) assert.equal(await (await fetch('http://127.0.0.1:8000')).text(), 'reserved');
+  } finally {
+    child.kill();
+    await closed;
+  }
+});
+
+test('dashboard layout and navigation work across widths and themes', {
+  skip: !process.env.QA_DASHBOARD_TEST_BROWSER && 'Set QA_DASHBOARD_TEST_BROWSER to a Chromium executable.',
+}, async t => {
+  const { original, build } = fixture(t);
+  const result = build('local', original.id);
+  assert.equal(result.status, 0, result.stderr);
+  const directory = join(original.folder, 'dashboard/local');
+  const summary = JSON.parse(readFileSync(join(directory, dataPath)));
+  summary.artifactStatus = 'available';
+  summary.artifacts = [{ path: 'artifacts/report.pdf', name: 'report.pdf', size: 20 }];
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.QA_DASHBOARD_TEST_BROWSER });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('http://dashboard.test/**', route => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    if (file === dataPath) return route.fulfill({ json: summary });
+    if (/^(?:index\.html|history\.html|assets\/[a-z.-]+)$/.test(file)) {
+      return route.fulfill({ path: join(directory, file) });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('http://dashboard.test/index.html');
+    const actions = page.locator('.artifact-actions a');
+    await actions.first().waitFor();
+    for (const theme of ['dark', 'light']) {
+      const themeButton = page.locator('#theme');
+      if (await page.locator('html').getAttribute('data-theme') !== theme) {
+        await themeButton.focus();
+        await page.keyboard.press('Enter');
+      }
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+      assert.equal(await themeButton.getAttribute('aria-pressed'), String(theme === 'light'));
+      assert.equal(await page.locator('html').evaluate(element => element.scrollWidth), width);
+      if (width > 390) assert.equal((await actions.nth(0).boundingBox()).y, (await actions.nth(1).boundingBox()).y);
+    }
+    const overviewThemeRight = await page.locator('#theme').evaluate(button => button.getBoundingClientRect().right);
+    const historyLink = page.getByRole('link', { name: 'Execution History' });
+    await historyLink.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/history.html');
+    assert.equal(await page.getByRole('link', { name: 'Execution History' }).getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('#history-theme').evaluate(button => button.getBoundingClientRect().right), overviewThemeRight);
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
   }
 });
 

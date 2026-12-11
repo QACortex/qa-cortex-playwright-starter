@@ -231,7 +231,8 @@ test('consumer dashboards and history survive changed and removed selectors with
     execution: { ...syntheticSettings.execution, suites, defaultSuite: 'complete' }, qualityGates: { gates, ...policy } });
   const { root } = instance;
   for (const { testDir } of Object.values(applications)) mkdirSync(join(root, testDir), { recursive: true });
-  const original = { suite: 'critical', environment: 'sit', application: 'payments', applicationSnapshot: applications };
+  const original = { suite: 'critical', environment: 'sit', environmentLabel: 'Integration East',
+    application: 'payments', applicationSnapshot: applications };
   const first = instance.run(21, { ...original, selectionFingerprint: 'a'.repeat(64) });
   const second = instance.run(22, { ...original, selectionFingerprint: 'b'.repeat(64) });
   const legacy = instance.run(23, { suite: 'functional', environment: 'preprod', application: null });
@@ -285,6 +286,8 @@ test('consumer dashboards and history survive changed and removed selectors with
   assert.deepEqual(options.applications, [null, 'payments']);
   const rows = await (await server.get('history-data.json?suite=critical&environment=sit&application=payments')).json();
   assert.deepEqual(rows.records.map(row => row.id), [second.id, first.id]);
+  assert.deepEqual(rows.records.map(row => [row.environmentLabel, row.applicationName]),
+    [['Integration East', '<b>Payments</b>'], ['Integration East', '<b>Payments</b>']]);
   assert.deepEqual(rows.groups[0].series.map(series => series.breakBefore), [null, 'execution-settings-changed']);
   assert.doesNotMatch(JSON.stringify(rows), /selectionFingerprint|applicationSnapshot|a{64}|b{64}/);
   assert.equal((await server.get(runURL(first.id))).status, 200);

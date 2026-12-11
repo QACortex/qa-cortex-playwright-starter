@@ -10,7 +10,7 @@ export type Suite = { browsers: readonly BrowserName[]; workers: number } & (
   { tag?: never; matchAll?: never } // Earlier schema 1 configurations used implicit selectors.
 );
 
-export type EnvironmentTargets = { baseURL: string; targets?: Readonly<Record<string, string>> };
+export type EnvironmentTargets = { label?: string; baseURL: string; targets?: Readonly<Record<string, string>> };
 
 export type ProjectConfig = {
   configurationSchemaVersion?: number;

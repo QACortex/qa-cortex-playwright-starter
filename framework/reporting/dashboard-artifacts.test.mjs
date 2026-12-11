@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
 const fixture = syntheticProject();
@@ -37,10 +37,59 @@ function reportFor(status = 'passed') {
   };
 }
 
+test('error contexts keep separate attempts and use portable Windows dashboard paths', t => {
+  const root = rootFor(t);
+  const reports = join(root, 'reports');
+  const output = join(root, 'dashboard', 'local');
+  const longFolder = 'test-case-' + 'a'.repeat(190);
+  const names = [longFolder, longFolder + '-retry1'].map(folder => folder + '/error-context.md');
+  const content = '# Failure context\n<em>Private</em>';
+  mkdirSync(join(reports, 'playwright'), { recursive: true });
+  for (const name of names) {
+    const file = join(root, 'test-results', name);
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, content);
+  }
+  writeFileSync(join(root, 'test-results', 'unrelated.md'), 'private notes');
+  const report = reportFor('failed');
+  const [spec] = report.suites[0].specs;
+  spec.id = 'synthetic-case';
+  spec.tests[0].results = names.map((name, retry) => ({
+    retry, startTime: attemptAt,
+    attachments: [{ name: 'error-context', path: 'test-results\\' + name.replaceAll('/', '\\') }],
+  }));
+  const summary = { artifacts: [], reports: {}, reportStatus: {} };
+  const files = new Map();
+  const options = { report, output, runId: raw.runId };
+  collectPrivateReports(reports, files, summary, options);
+  assert.equal(files.size, 2);
+  assert.equal(new Set(summary.artifacts.map(item => item.path)).size, 2);
+  const ordered = summary.artifacts.toSorted((left, right) => left.retry - right.retry);
+  assert.deepEqual(ordered.map(item => [item.name, item.type, item.sourcePath, item.retry, item.title, item.testId, item.browser,
+    item.runId, item.executedAt, item.size]), names.map((name, retry) => [
+    'error-context.md', 'Error context', 'test-results/' + name, retry, spec.title, spec.id, 'chromium',
+    raw.runId, attemptAt, Buffer.byteLength(content),
+  ]));
+  for (const item of ordered) {
+    assert.equal(files.get(item.path).toString(), content);
+    if (process.platform === 'win32') {
+      assert.ok(resolve(output, 'artifacts', item.sourcePath).length >= 260);
+      assert.match(item.path, /^artifacts\/evidence\/[a-f0-9]{24}\.md$/);
+      assert.ok(resolve(output, item.path).length < 260);
+    }
+  }
+  const archived = { artifacts: [], reports: {}, reportStatus: {} };
+  collectPrivateReports(reports, new Map(), archived, { output });
+  assert.deepEqual(archived.artifacts.map(item => item.path), summary.artifacts.map(item => item.path));
+  assert.ok(archived.artifacts.every(item => item.retry === undefined));
+});
+
 test('public dashboard cannot apply QA approval to a UAT report', t => {
   const reports = rootFor(t);
   const json = join(reports, 'json');
   mkdirSync(json);
+  mkdirSync(join(reports, 'test-results'));
+  writeFileSync(join(reports, 'test-results/error-context.md'), 'private DOM snapshot');
   const path = join(json, 'results.json');
   writeFileSync(path, JSON.stringify({ ...reportFor(), config: { metadata: { environment: 'uat' } } }));
   const result = spawnSync(process.execPath, ['framework/dashboard/build-dashboard.mjs', path], {
@@ -51,6 +100,8 @@ test('public dashboard cannot apply QA approval to a UAT report', t => {
   const summary = JSON.parse(readFileSync(join(dashboardDestination('public'), 'data', 'execution-summary.json'), 'utf8'));
   assert.equal(summary.reportStatus.playwright.state, 'blocked-policy');
   assert.equal(summary.reportStatus.allure.state, 'blocked-policy');
+  assert.deepEqual(summary.artifacts, []);
+  assert.equal(existsSync(join(dashboardDestination('public'), 'artifacts')), false);
 });
 
 test('matches finalized exports to a passed attempt and excludes historical and staging files', async t => {

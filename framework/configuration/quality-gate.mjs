@@ -34,7 +34,7 @@ project.loadLocalEnvironment();
 if ([process.env.SELECTED_APPLICATION, process.env.QA_TEST_APPLICATION].some(id => id && id !== 'all')) {
   throw new Error('Quality gates require all applications. Use an independent suite for application selection.');
 }
-const { name: environment } = project.resolveEnvironment();
+const { name: environment, label: environmentLabel } = project.resolveEnvironment();
 const runId = 'gate-' + randomUUID().replaceAll('-', '');
 const root = project.gatePath(runId);
 project.assertArtifactPath(root);
@@ -42,15 +42,15 @@ mkdirSync(dirname(root), { recursive: true });
 mkdirSync(root);
 const summaryPath = resolve(root, 'summary.json');
 const summary = {
-  schemaVersion: 1, runId, strategy, environment, startedAt: new Date().toISOString(), endedAt: null,
-  git: executionGit.captureExecutionGit(project.root),
+  schemaVersion: 1, runId, strategy, environment, environmentLabel, configuredBrowsers: project.settings.execution.browsers, startedAt: new Date().toISOString(), endedAt: null,
+  git: executionGit.captureExecutionGit(project.root, process.env, { describeWorkspace: true }),
   applicationSnapshot: runSelection.captureApplicationSnapshot(),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
   policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
   sequence,
   stages: sequence.map(suite => ({
-    suite, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
+    suite, browsers: project.settings.execution.suites[suite].browsers, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
     selectionFingerprint: runSelection.fingerprintSelection(project.resolveSuite(suite)),
     uniqueCases: null, planned: null, executed: 0, attempts: 0, retries: 0, unexpectedSkipped: 0,
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
