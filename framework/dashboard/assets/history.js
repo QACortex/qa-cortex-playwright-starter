@@ -89,7 +89,8 @@ function populate(options, preserve) {
     select.value = selected;
   }
   for (const name of ['suite', 'strategy', 'application', 'browsers']) {
-    const visible = name === 'strategy' ? kind === 'gate' : kind === 'independent';
+    const visible = name === 'strategy' ? kind === 'gate' : kind === 'independent' ||
+      (name === 'browsers' && view === 'flaky' && options.browsers.length > 0);
     element(name + '-field').hidden = !visible;
     form.elements.namedItem(name).disabled = !visible;
   }
@@ -170,7 +171,7 @@ function comparisonNote(record) {
   if (seriesId) {
     const reason = record.coverage && (record.coverage !== 'complete' || record.eligibleInstances === 0)
       ? unavailableMetricReason(record) : 'Results and execution coverage were verified.';
-    note.append(html('span', 'Eligible · Series ' + seriesId), html('small', reason));
+    note.append(html('span', 'Eligible for trends'), html('small', reason));
   } else {
     const state = record.comparison?.eligibility === 'excluded' ? 'Excluded from trends' : 'Comparison unavailable';
     note.append(html('span', state), html('small', comparisonReason(record)));
@@ -246,13 +247,16 @@ function svg(tag, attributes, text) {
 
 const chartRedraw = new Map();
 
-function axis(target, count, max, format, title, units) {
+function axis(target, count, max, format, title, units, bars = false) {
   const ticks = Array.from({ length: 5 }, (_, index) => max * index / 4);
   const left = Math.max(46, ...ticks.map(value => format(value).length * 8 + 14));
   const availableWidth = Math.floor(target.clientWidth || 0);
-  const width = Math.max(268, left + count * 22 + 18, availableWidth);
+  const width = Math.max(240, left + count * 26 + 18, availableWidth || 268);
   const right = width - 18, top = 14, bottom = 166;
-  const x = index => left + (index + .5) * (right - left) / count;
+  const barWidth = Math.min(112, (right - left) / count * .66);
+  const inset = bars ? barWidth / 2 + 4 : 10;
+  const span = right - left - 2 * inset;
+  const x = index => count === 1 ? (left + right) / 2 : left + inset + index * span / (count - 1);
   const y = value => bottom - value / max * (bottom - top);
   const chart = svg('svg', { viewBox: '0 0 ' + width + ' 196', width, height: 196, role: 'group', 'aria-label': title });
   const viewport = html('div');
@@ -266,7 +270,7 @@ function axis(target, count, max, format, title, units) {
     chart.append(svg('line', { x1: left, x2: right, y1: y(value), y2: y(value), class: 'axis' }),
       svg('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, format(value)));
   }
-  const step = Math.max(1, Math.ceil(48 * count / (right - left)));
+  const step = Math.max(1, Math.ceil(42 * (count - 1) / span));
   for (let index = 0; index < count; index += step) {
     chart.append(svg('text', { x: x(index), y: bottom + 22, 'text-anchor': 'middle' }, number(index + 1)));
   }
@@ -280,7 +284,7 @@ function axis(target, count, max, format, title, units) {
     return caption;
   };
   target.replaceChildren(axisLabel(units), viewport, axisLabel('Execution order · oldest to newest'), readout);
-  return { chart, x, y, top, bottom, readout, barWidth: Math.min(30, (right - left) / count * .64) };
+  return { chart, x, y, top, bottom, readout, barWidth };
 }
 
 function describeMark(plot, node, detail) {
@@ -290,6 +294,10 @@ function describeMark(plot, node, detail) {
   node.append(svg('title', {}, detail));
   node.addEventListener('focus', () => { plot.readout.textContent = detail; });
   node.addEventListener('blur', () => { plot.readout.textContent = ''; });
+  node.addEventListener('pointerenter', () => { plot.readout.textContent = detail; });
+  node.addEventListener('pointerleave', () => {
+    if (document.activeElement !== node) plot.readout.textContent = '';
+  });
   plot.chart.append(node);
 }
 
@@ -332,7 +340,7 @@ function resultChart(records) {
   }
   const max = records.reduce((maximum, record) =>
     Math.max(maximum, record.counts ? outcomes.reduce((sum, key) => sum + record.counts[key], 0) : 0), 1);
-  const plot = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Test instances');
+  const plot = axis(target, records.length, Math.ceil(max / 4) * 4, number, 'Final execution outcome counts', 'Test instances', true);
   const { x, y, barWidth } = plot;
   let unavailable = false;
   let zero = false;
@@ -452,6 +460,13 @@ function renderMetricCards(target, metrics) {
   element(target + '-unavailable').hidden = reasons.length === 0;
 }
 
+function durationAxisMax(values) {
+  const secondsPerTick = values.reduce((max, row) => Math.max(max, row.durationMs), 1000) / 4000;
+  const magnitude = 10 ** Math.floor(Math.log10(secondsPerTick));
+  const step = [1, 2, 2.5, 5, 10].find(value => value >= secondsPerTick / magnitude);
+  return step * magnitude * 4000;
+}
+
 function renderComparison() {
   const { records, groups, totals } = current;
   const group = groups.find(candidate => candidate.series.some(series => series.id === seriesSelect.value));
@@ -481,7 +496,7 @@ function renderComparison() {
     matching: totals[kind].matchingExecutions,
   });
   trend(element('duration'), chronological, group, {
-    field: 'durationMs', max: values => Math.ceil(values.reduce((m, row) => Math.max(m, row.durationMs), 1000) / 1000) * 1000,
+    field: 'durationMs', max: durationAxisMax,
     format: duration, tickFormat: value => number(value / 1000), title: 'Wall-clock duration for the selected comparison group',
     units: 'Duration (seconds)', matching: totals[kind].matchingExecutions,
   });
@@ -492,12 +507,11 @@ function render(data) {
   const { records, groups } = data;
   const indexes = new Map(records.map(row => [row.id, row]));
   const previous = seriesSelect.value;
-  const choices = groups.flatMap(group => group.series.map((series, index) => {
-    const row = indexes.get(series.runIds.at(-1));
-    const scope = row.kind === 'gate' ? recordedLabel(row.strategy) + ' Gate · ' + executionEnvironment(row)
-      : [recordedLabel(row.selection.suite), executionEnvironment(row), executionApplication(row),
-        browserSet(row.selection.browsers)].join(' · ');
-    return new Option(scope + ' · Group ' + group.id + ', series ' + (index + 1), series.id);
+  const choices = groups.flatMap(group => group.series.map(series => {
+    const first = indexes.get(series.runIds[0]);
+    const last = indexes.get(series.runIds.at(-1));
+    const period = first.id === last.id ? date(last.completedAt) : date(first.completedAt) + ' → ' + date(last.completedAt);
+    return new Option(comparableLabel(last) + ' · ' + period + ' · …' + last.id.slice(-8), series.id);
   }));
   seriesSelect.replaceChildren(...(choices.length ? choices : [new Option(missing, '')]));
   if (choices.some(option => option.value === previous)) seriesSelect.value = previous;
@@ -516,7 +530,9 @@ function showMatching(data) {
   const { totals } = data;
   const { returnedExecutions, matchingExecutions } = totals[kind];
   element('message').textContent = matchingExecutions
-    ? 'Showing ' + number(returnedExecutions) + ' of ' + number(matchingExecutions) + ' matching executions.'
+    ? 'Showing ' + number(returnedExecutions) + ' of ' + number(matchingExecutions) + ' matching executions.' +
+      (Number.isFinite(totals[kind].contributingExecutions) ? ' ' + number(totals[kind].contributingExecutions) +
+        ' eligible for comparison in this range.' : '')
     : Array.from(new FormData(form)).some(([key, value]) => key !== 'limit' && value)
       ? 'No executions match these filters.' : 'No historical executions are available in this context.';
 }
@@ -657,8 +673,8 @@ function renderFlaky(data) {
     }
     return [test, item.application ? application(item.application) : missing,
       item.browsers.map(({ browser, occurrences }) => browserName(browser) + ' (' + number(occurrences) + ')').join(' · '),
-      number(item.occurrences), date(item.lastFlakyAt), executions];
-  }), 6, confirmedZero ? 'No confirmed flaky tests.' :
+      number(item.occurrences), number(item.eligibleInstances), flakyPercent(item.flakyRate), date(item.lastFlakyAt), executions];
+  }), 8, confirmedZero ? 'No confirmed flaky tests.' :
     metrics.eligibleInstances === 0 ? 'No eligible test instances.' :
       noMatches ? 'No matching executions.' : 'Flaky test rankings are unavailable.',
   confirmedZero ? 'flaky-empty-confirmed' : undefined);
@@ -675,8 +691,10 @@ function renderFlaky(data) {
   const groupSelect = element('flaky-group');
   const previous = groupSelect.value;
   const records = new Map(data.records.map(record => [record.id, record]));
-  const choices = data.trend.filter(group => group.series.length).map(group =>
-    new Option(comparableLabel(records.get(group.series.at(-1).points.at(-1).id)) + ' · Group ' + group.groupId, group.groupId));
+  const choices = data.trend.filter(group => group.series.length).map(group => {
+    const last = records.get(group.series.at(-1).points.at(-1).id);
+    return new Option(comparableLabel(last) + ' · Latest comparable ' + date(last.completedAt) + ' · …' + last.id.slice(-8), group.groupId);
+  });
   groupSelect.replaceChildren(...(choices.length ? choices : [new Option(missing, '')]));
   if (choices.some(option => option.value === previous)) groupSelect.value = previous;
   groupSelect.disabled = !choices.length;
@@ -711,12 +729,13 @@ async function refresh(reset, preserve = false, quiet = false) {
       onboardingRefresh = setTimeout(() => void refresh(true, true, true), 5000);
       return;
     }
-    (view === 'flaky' ? renderFlaky : render)(data);
     element(view + '-panel').hidden = false;
     element('content').hidden = false;
+    (view === 'flaky' ? renderFlaky : render)(data);
   } catch {
     if (controller.signal.aborted) return;
     element('onboarding').hidden = true;
+    element(view + '-panel').hidden = true;
     element('message').textContent = (view === 'flaky' ? 'Flaky analytics unavailable.' : 'History unavailable.') +
       ' Use the Local preview or start Internal preview with an explicitly selected execution.';
   }

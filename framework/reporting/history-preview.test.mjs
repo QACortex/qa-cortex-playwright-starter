@@ -68,7 +68,7 @@ function fixture(t, overrides = {}) {
       schemaVersion: 1, runId: gateId, strategy: 'release', environment: 'qa', startedAt, endedAt: stamp(9),
       durationMs: 9000, status: 'blocked', policy: { failOnFlaky: true, failOnSkipped: true },
       sequence: ['smoke', 'sanity', 'regression'], stages: [
-        { suite: 'smoke', status: 'passed', startedAt, endedAt: stamp(2), durationMs: 2000,
+        { suite: 'smoke', status: 'passed', browsers: ['chromium'], startedAt, endedAt: stamp(2), durationMs: 2000,
           planned: 1, executed: 1, counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 } },
         { suite: 'sanity', status: 'blocked', startedAt: stamp(2), endedAt: stamp(3) },
         { suite: 'regression', status: 'not-executed' },
@@ -431,6 +431,10 @@ test('flaky history scopes filters, redacts sensitive labels and serves only aut
   assert.deepEqual(metrics.ranking.map(item => item.executions[0].dashboardHref), [null, prefix + runURL(earlier.id)]);
   assert.doesNotMatch(JSON.stringify(body), /synthetic-history-password|C:\/private|selectionFingerprint|independentRunId/);
   assert.equal((await local.get(runURL(earlier.id) + query)).status, 200);
+  const gateOptions = await (await local.get(query + '&kind=gate&options=1')).json();
+  assert.deepEqual(gateOptions.options.browsers, ['chromium']);
+  assert.equal((await local.get(query + '&kind=gate&browsers=chromium')).status, 200);
+  assert.equal((await local.get('history-data.json?kind=gate&browsers=chromium')).status, 400);
   const gateData = await (await local.get(query + '&kind=gate')).json();
   assert.equal(gateData.records[0].stages[2].status, 'not-executed');
   assert.equal(gateData.records[0].stages[2].counts, null);

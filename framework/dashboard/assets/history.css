@@ -40,10 +40,10 @@
 }
 .history-onboarding #history-copy-feedback:empty { display: none; }
 .history-filters { display: flex; flex-wrap: wrap; gap: .85rem; padding: 1rem; margin-top: 1rem; }
-.history-filters > div, .history-series > div { display: grid; gap: .24rem; }
+.history-filters > div, .history-series > div { display: grid; gap: .24rem; min-width: 0; max-width: 100%; }
 .history-filters label, .history-series label { color: var(--muted); font-size: .86rem; }
 .history-filters select, .history-series select {
-  width: 100%; max-width: min(36rem, 80vw); padding: .35rem; border: 1px solid var(--line);
+  width: 100%; max-width: min(100%, 36rem, 80vw); padding: .35rem; border: 1px solid var(--line);
   border-radius: .35rem; background: var(--surface-strong); color: var(--text);
 }
 .history-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin-top: .7rem; }

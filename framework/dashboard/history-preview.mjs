@@ -38,7 +38,7 @@ function query(search) {
   }
   if (params.has('browsers')) {
     const browsers = params.get('browsers').split(',');
-    if (kind !== 'independent' || !browsers.every(value => selector.test(value) && Object.hasOwn(project.defaults.browserDevices, value)) ||
+    if ((kind === 'gate' && view !== 'flaky') || !browsers.every(value => selector.test(value) && Object.hasOwn(project.defaults.browserDevices, value)) ||
         new Set(browsers).size !== browsers.length) return null;
     filters.browsers = browsers;
   }

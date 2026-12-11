@@ -153,7 +153,7 @@ function resultMetrics(report, { testScope, application: recordedApplication, ap
       application, { application, name, counts: emptyCounts() },
     ])) : null;
   const unassignedApplicationCounts = applications && emptyCounts();
-  const testLevel = testScope && { counts: emptyCounts(), browsers: new Map(), flaky: [],
+  const testLevel = testScope && { counts: emptyCounts(), browsers: new Map(), eligibleByTest: new Map(), flaky: [],
     unassigned: 0, matchedBrowser: false };
   const logicalTests = testScope && new Set();
   let identifiable = true;
@@ -194,6 +194,7 @@ function resultMetrics(report, { testScope, application: recordedApplication, ap
             if (!testLevel.browsers.has(test.projectName)) testLevel.browsers.set(test.projectName, emptyCounts());
             testLevel.browsers.get(test.projectName)[outcome]++;
             testLevel.counts[outcome]++;
+            if (outcome !== 'skipped') testLevel.eligibleByTest.set(identity, (testLevel.eligibleByTest.get(identity) ?? 0) + 1);
             if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null, browser: test.projectName });
           }
         }
@@ -450,10 +451,13 @@ export function collectHistoryOptions({ mode, authorizedExecutions, kind, testLe
       ? [...new Set([...items.map(record => record.selection.application),
         ...(testLevel ? entries.flatMap(({ raw }) => Object.keys(raw.applicationSnapshot ?? {})) : [])])]
         .sort((a, b) => (a ?? '').localeCompare(b ?? '')) : [],
-    browsers: sortedSet(items.flatMap(({ selection }) => {
-      const selected = selection.browsers;
-      return selected ? [selected.join(','), ...(testLevel ? selected : [])] : [];
-    })),
+    browsers: kind === 'gate' && testLevel
+      ? sortedSet(entries.flatMap(({ raw }) => raw.stages.flatMap(stage =>
+        Array.isArray(stage.browsers) ? stage.browsers.filter(browser => browsers.includes(browser)) : [])))
+      : sortedSet(items.flatMap(({ selection }) => {
+        const selected = selection.browsers;
+        return selected ? [selected.join(','), ...(testLevel ? selected : [])] : [];
+      })),
     strategies: sortedSet(items.map(record => record.strategy).filter(Boolean)),
   };
 }
