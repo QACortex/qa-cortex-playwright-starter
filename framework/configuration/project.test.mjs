@@ -13,7 +13,7 @@ test('aggregates invalid settings and omits secret values and unknown keys', asy
     name: '',
     brandMark: null,
     repository: 'invalid repository',
-    links: [{ label: '', url: 'http://example.invalid/', [secret]: true }],
+    links: [{ label: '', url: 17, [secret]: true }],
     environments: { qa: { baseURL: `https://user:${secret}@example.invalid/`, extra: true, targets: { [secret + '!']: 'ftp://example.invalid/' } } },
     defaultEnvironment: 'uat',
     publication: { repository: null, environment: 'uat', policy: 'automation/missing.mjs' },

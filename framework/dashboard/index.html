@@ -129,15 +129,20 @@
     <section class="section" id="runtime" aria-labelledby="runtime-title">
       <h2 id="runtime-title">Runtime Data Exports</h2>
       <div class="panel exports">
+        <div id="runtime-identity" class="runtime-identity" hidden></div>
         <p id="runtime-status" role="status">Not generated</p>
         <div id="runtime-controls" hidden>
           <label>Browser <select id="filter-browser"><option value="">All</option></select></label>
           <label>Test case <select id="filter-testId"><option value="">All</option></select></label>
           <label>Attempt <select id="filter-attempt"><option value="">All</option></select></label>
+          <button type="button" id="runtime-reset" disabled>Reset filters</button>
           <a id="runtime-zip" download hidden>Download all exports (ZIP)</a>
+          <button type="button" id="runtime-filtered-zip" hidden>Download filtered ZIP</button>
+          <p id="runtime-zip-feedback" role="status"></p>
         </div>
         <div class="runtime-table-caption">
           <p id="runtime-context" class="hint" hidden></p>
+          <p id="runtime-kpis" class="hint" hidden></p>
           <p id="runtime-count" class="hint" role="status" hidden></p>
         </div>
         <div class="export-table" id="runtime-table" role="region" aria-label="Runtime data exports" tabindex="0" hidden>
@@ -149,6 +154,7 @@
         <dialog id="json-dialog" aria-labelledby="json-title">
           <h3 id="json-title">Runtime JSON</h3>
           <pre id="json-content"></pre>
+          <button type="button" id="json-toggle" hidden>Show envelope</button>
           <button type="button" id="json-copy" disabled>Copy JSON</button>
           <form method="dialog"><button>Close</button></form>
           <p id="json-feedback" role="status"></p>
@@ -166,17 +172,10 @@
         <div id="artifact-groups" hidden></div>
       </div>
     </section>
-    <section class="section quick-links" aria-labelledby="links-title">
-      <h2 id="links-title">Quick links</h2>
-      <ul>
-        <li><a href="{{REPOSITORY}}">Repository <span aria-hidden="true">↗</span></a></li>
-        <li><a href="{{REPOSITORY}}/actions">GitHub Actions <span aria-hidden="true">↗</span></a></li>
-        {{PROJECT_LINKS}}
-      </ul>
-    </section>
+    {{QUICK_LINKS}}
   </main>
   <footer class="shell footer">
-    <p>Powered by {{BRAND}} <span aria-hidden="true">·</span> <a href="{{REPOSITORY}}/blob/main/LICENSE">MIT licence</a></p>
+    <p>Powered by {{BRAND}} <span aria-hidden="true">·</span> {{LICENCE}}</p>
     <p>Framework version <span id="framework-version">Unavailable</span> · Dashboard updated <time id="updated-at">—</time></p>
   </footer>
 </body>

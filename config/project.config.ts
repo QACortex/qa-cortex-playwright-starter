@@ -28,6 +28,8 @@ const settings = {
   description: 'Browser automation results for the QA Cortex Shop and Test Automation Lab.',
   homeUrl: 'https://qacortex.com/',
   repository,
+  repositoryUrl: `https://github.com/${repository}`,
+  actionsUrl: `https://github.com/${repository}/actions`,
   previewPath: `/${repository.split('/')[1]}/`,
   links: [
     { label: 'QA Cortex Shop', url: environments.qa.baseURL },

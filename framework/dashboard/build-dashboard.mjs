@@ -182,7 +182,7 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
     suite: /^[a-z][a-z0-9-]{0,39}$/.test(env.SELECTED_SUITE ?? '') ? env.SELECTED_SUITE : null,
     startedAt,
     durationSeconds,
-    runUrl: runId ? `${project.repositoryUrl}/actions/runs/${runId}` : null,
+    runUrl: runId && project.repositoryUrl ? `${project.repositoryUrl}/actions/runs/${runId}` : null,
     updatedAt: now.toISOString(),
     statistics: statistics(counts),
     browsers: browserResults(projects),
@@ -255,13 +255,28 @@ const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
 })[character]);
 
 function dashboardHtml(template) {
-  const { name, brand, brandMark, homeUrl, titleLines, description, links } = project.settings;
+  const { name, brand, brandMark, homeUrl, repositoryUrl, actionsUrl, titleLines, description, links = [] } = project.settings;
+  const home = project.dashboardUrl(homeUrl);
+  const repository = project.dashboardUrl(repositoryUrl);
   const link = ({ label, url }) => '<li><a href="' + escapeHtml(url) + '">' + escapeHtml(label)
     + ' <span aria-hidden="true">↗</span></a></li>';
-  const values = { NAME: name, BRAND: brand, MARK: brandMark, HOME: homeUrl, DESCRIPTION: description,
-    TITLE_FIRST: titleLines[0], TITLE_SECOND: titleLines[1], REPOSITORY: project.repositoryUrl };
-  return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => key === 'PROJECT_LINKS'
-    ? [{ label: brand, url: homeUrl }, ...links].map(link).join('\n')
+  const quickLinks = [
+    { label: 'Repository', url: repository },
+    { label: 'GitHub Actions', url: project.dashboardUrl(actionsUrl) },
+    { label: brand, url: home },
+    ...links.map(({ label, url }) => ({ label, url: project.dashboardUrl(url) })),
+  ].filter(item => item.url);
+  const sections = {
+    QUICK_LINKS: quickLinks.length
+      ? '<section class="section quick-links" aria-labelledby="links-title"><h2 id="links-title">Quick links</h2><ul>\n' +
+        quickLinks.map(link).join('\n') + '\n</ul></section>'
+      : '',
+    LICENCE: repository && repository.replace(/\/$/, '') === project.repositoryUrl
+      ? '<a href="' + escapeHtml(project.repositoryUrl) + '/blob/main/LICENSE">MIT licence</a>' : 'MIT licence',
+  };
+  const values = { NAME: name, BRAND: brand, MARK: brandMark, HOME: home ?? './index.html', DESCRIPTION: description,
+    TITLE_FIRST: titleLines[0], TITLE_SECOND: titleLines[1], REPOSITORY: project.repositoryUrl ?? '' };
+  return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => Object.hasOwn(sections, key) ? sections[key]
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
@@ -372,8 +387,12 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   }
   if (gate) {
     summary.gateParent = reservedStagePaths.has(gate.stage) ? '../../' : '../';
-    if (mode !== 'public' && isRunId(gate.runId)) summary.executionIdentity = { runId: gate.runId };
+    if (mode !== 'public') {
+      summary.runtimeExecution = { type: 'gate-stage', gateId: gate.run, gateOutcome: gate.execution.status };
+      if (isRunId(gate.runId)) summary.executionIdentity = { runId: gate.runId };
+    }
   }
+  if (run && mode !== 'public') summary.runtimeExecution = { type: run.executionType };
   if (mode === 'public') scanJson(summary.suite);
   if (run) Object.assign(summary, dashboardVersion(run, mode));
   if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (

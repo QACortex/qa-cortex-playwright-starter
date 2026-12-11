@@ -217,6 +217,11 @@ tbody tr:last-child > * { border-bottom: 0; }
 
 .exports dialog { width: min(48rem, 90vw); padding: 1rem; }
 .exports dialog::backdrop { background: rgb(0 0 0 / .65); }
+.runtime-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; margin-bottom: .5rem; }
+.runtime-test-title { margin-inline-start: .4rem; }
+#runtime-zip-feedback:empty { display: none; }
+.json-string { color: var(--positive); }
+.json-value { color: var(--warning); }
 .exports dialog pre { max-height: 55vh; overflow: auto; }
 .exports dialog form { display: inline; }
 

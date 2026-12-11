@@ -86,7 +86,9 @@ import { stageRuntimeData } from '../../framework/utilities/data-export.mts';
 test('smoke case', { tag: ['@smoke', '@regression'] }, async ({}, info) => {
   await stageRuntimeData(info, { ref: 'synthetic' }, 'CASE-1');
 });
-test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
+test('sanity case', { tag: ['@sanity', '@regression'] }, async ({}, info) => {
+  await stageRuntimeData(info, { differentSchema: [1, 2] }, 'CASE-2');
+});
 `);
   const run = execute(fixture.root, 'release');
   assert.equal(run.code, 0, run.output);
@@ -117,7 +119,9 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, () => {});
     const stageView = JSON.parse(readFileSync(join(run.root, 'dashboard/local', stage.suite, 'data/execution-summary.json')));
     assert.equal(stageView.executionIdentity.runId, stage.runId);
     assert.equal(stageView.gateParent, '../');
-    assert.ok(stageView.runtime.every(file => file.runId === stage.runId));
+    assert.ok(stageView.runtime.length > 0 && stageView.runtime.every(file => file.runId === stage.runId));
+    assert.equal(stageView.runtimeExecution.gateId, summary.runId);
+    assert.equal(stageView.runtimeExecution.gateOutcome, 'passed');
   }
   assert.ok(existsSync(join(run.root, summary.stages[0].artifacts.runtime)));
   assert.ok(existsSync(join(run.root, summary.stages[2].artifacts.runtime)));

@@ -19,10 +19,12 @@ export type ProjectConfig = {
   brandMark: string;
   titleLines: readonly [string, string];
   description: string;
-  homeUrl: string;
-  repository: string;
+  homeUrl?: string;
+  repository?: string;
+  repositoryUrl?: string;
+  actionsUrl?: string;
   previewPath: string;
-  links: readonly { label: string; url: string }[];
+  links?: readonly { label: string; url?: string }[];
   defaultEnvironment: string;
   environments: Readonly<Record<string, EnvironmentTargets>>;
   applications?: Readonly<Record<string, { name: string; testDir: string; target?: string }>>;

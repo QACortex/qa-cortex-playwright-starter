@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -18,12 +19,12 @@ function write(path, value) {
   writeFileSync(path, value);
 }
 
-function fixture(t) {
+function fixture(t, config = {}) {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-identity-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const env = validationEnvironment({ ENV: 'qa' });
   cpSync(new URL('../', import.meta.url), join(root, 'framework'), { recursive: true });
-  write(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({ ...syntheticSettings, publication: undefined }));
+  write(join(root, 'config/project.config.ts'), 'module.exports = ' + JSON.stringify({ ...syntheticSettings, publication: undefined, ...config }));
 
   function execution(n, suite, outcome, sourceRunId) {
     const id = 'run-20260101T100' + n + '00000Z-' + String(n).padStart(32, '0');
@@ -91,6 +92,53 @@ function render(directory, summary) {
   });
   return elements;
 }
+
+test('quick links are opt-in and reject invalid destinations across dashboard types', t => {
+  const options = {
+    repository: undefined,
+    homeUrl: 'javascript:alert(1)',
+    repositoryUrl: 'https://docs.example.invalid/repository',
+    actionsUrl: 'https://user:secret@actions.example.invalid/',
+    links: [
+      { label: '<Docs>', url: 'https://docs.example.invalid/guides/a&b' },
+      { label: 'Malformed', url: 'https://' },
+      { label: 'Relative', url: '/private' },
+      { label: 'Backslash', url: 'https://docs.example.invalid\\private' },
+      { label: 'Unsafe query', url: 'https://docs.example.invalid/?token=secret' },
+      { label: 'Unsafe fragment', url: 'https://docs.example.invalid/#fragment' },
+      { label: 'Unsafe protocol', url: 'data:text/html,private' },
+      { label: 'Missing' },
+    ],
+  };
+  const { root, env, original, rerun, build } = fixture(t, options);
+  const gateId = 'gate-' + 'a'.repeat(32);
+  const gate = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { buildGateDashboard } from './framework/dashboard/build-dashboard.mjs';
+      await buildGateDashboard({ runId: '${gateId}', strategy: 'quick', environment: 'qa',
+        status: 'passed', stages: [] }, 'local', new Map());`],
+  { cwd: root, env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(gate.status, 0, gate.stderr);
+  for (const run of [original, rerun]) {
+    const result = build('local', run.id);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  for (const folder of [original.folder, rerun.folder, join(root, 'artifacts/quality-gates', gateId)]) {
+    const html = readFileSync(join(folder, 'dashboard/local/index.html'), 'utf8');
+    const section = html.match(/<section class="section quick-links"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(section);
+    assert.deepEqual([...section.matchAll(/href="([^"]+)"/g)].map(match => match[1]), [
+      'https://docs.example.invalid/repository', 'https://docs.example.invalid/guides/a&amp;b',
+    ]);
+    assert.match(section, /&lt;Docs&gt;/);
+    assert.doesNotMatch(html, /javascript:alert|token=secret|user:secret|github\.com\/undefined/);
+    assert.match(html, /class="brand" href="\.\/index\.html"/);
+  }
+
+  const local = fixture(t, { repository: undefined, homeUrl: undefined, links: undefined });
+  const result = local.build('local', local.original.id);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(readFileSync(join(local.original.folder, 'dashboard/local/index.html'), 'utf8'), /quick-links|undefined\/actions/);
+});
 
 test('explicit rerun builds private overviews and reports from its own execution', t => {
   const { original, rerun, latest, build } = fixture(t);
@@ -334,13 +382,28 @@ test('implicit preview retries occupied ports and stops at the end of the allowe
 test('dashboard layout and navigation work across widths and themes', {
   skip: !process.env.QA_DASHBOARD_TEST_BROWSER && 'Set QA_DASHBOARD_TEST_BROWSER to a Chromium executable.',
 }, async t => {
-  const { original, build } = fixture(t);
+  const destinations = {
+    Repository: 'https://links.example.invalid/repository',
+    'GitHub Actions': 'https://links.example.invalid/workflows',
+    Synthetic: 'https://links.example.invalid/home',
+  };
+  const { original, build } = fixture(t, { repositoryUrl: destinations.Repository,
+    actionsUrl: destinations['GitHub Actions'], homeUrl: destinations.Synthetic });
   const result = build('local', original.id);
   assert.equal(result.status, 0, result.stderr);
   const directory = join(original.folder, 'dashboard/local');
   const summary = JSON.parse(readFileSync(join(directory, dataPath)));
   summary.artifactStatus = 'available';
   summary.artifacts = [{ path: 'artifacts/report.pdf', name: 'report.pdf', size: 20 }];
+  summary.runtimeExecution = { type: 'independent' };
+  const exported = '  ' + JSON.stringify({ schemaVersion: 1, data: { custom: '<script>alert(1)</script>' } }) + '\n';
+  summary.runtime = ['chromium', 'firefox'].map(browser => ({
+    browser, runId: original.id, title: 'Records from an arbitrary consumer', testId: 'FIXTURE',
+    type: 'Receipt JSON', path: 'runtime/' + browser + '.json', name: browser + '.json',
+    retry: 0, repeatIndex: 0, size: Buffer.byteLength(exported),
+  }));
+  summary.runtimeStatus = { state: 'available' };
+  summary.runtimeZip = 'runtime/exports.zip';
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ executablePath: process.env.QA_DASHBOARD_TEST_BROWSER });
   t.after(() => browser.close());
@@ -348,11 +411,21 @@ test('dashboard layout and navigation work across widths and themes', {
   await page.route('http://dashboard.test/**', route => {
     const file = new URL(route.request().url()).pathname.slice(1);
     if (file === dataPath) return route.fulfill({ json: summary });
+    if (summary.runtime.some(item => item.path === file)) return route.fulfill({ contentType: 'application/json', body: exported });
     if (/^(?:index\.html|history\.html|assets\/[a-z.-]+)$/.test(file)) {
       return route.fulfill({ path: join(directory, file) });
     }
     return route.fulfill({ status: 404 });
   });
+
+  await page.route('https://links.example.invalid/**', route => route.fulfill({ status: 200, body: 'Configured destination' }));
+  for (const [caption, href] of Object.entries(destinations)) {
+    await page.goto('http://dashboard.test/index.html');
+    const response = page.waitForResponse(item => item.url() === href && item.request().isNavigationRequest());
+    await page.locator('.quick-links').getByRole('link', { name: caption, exact: true }).click();
+    assert.equal((await response).status(), 200);
+    assert.equal(page.url(), href);
+  }
 
   for (const width of [1280, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -370,6 +443,46 @@ test('dashboard layout and navigation work across widths and themes', {
       assert.equal(await page.locator('html').evaluate(element => element.scrollWidth), width);
       if (width > 390) assert.equal((await actions.nth(0).boundingBox()).y, (await actions.nth(1).boundingBox()).y);
     }
+    assert.match(await page.locator('#runtime-kpis').textContent(), /Finalised exports 2 · Distinct test cases 1 · Distinct browsers 2/);
+    await page.locator('#filter-browser').selectOption('firefox');
+    assert.equal(await page.locator('#runtime-count').textContent(), 'Showing 1 of 2 exports');
+    assert.equal(await page.locator('#runtime-zip').getAttribute('href'), './runtime/exports.zip');
+    const exportRow = page.locator('#runtime-rows tr').first();
+    await exportRow.getByRole('button', { name: /View JSON/ }).click();
+    await page.locator('#json-content .json-string').first().waitFor();
+    assert.equal(await page.locator('#json-dialog script').count(), 0);
+    await page.getByRole('button', { name: 'Show envelope' }).click();
+    assert.equal(await page.locator('#json-content').textContent(), exported);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    if (width === 390) {
+      const downloaded = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download filtered ZIP' }).click();
+      const file = await downloaded;
+      assert.equal(file.suggestedFilename(), 'filtered-exports.zip');
+      const { yauzl } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle');
+      const archive = readFileSync(await file.path());
+      await new Promise((resolve, reject) => {
+        yauzl.fromBuffer(archive, (error, zip) => {
+          if (error) { reject(error); return; }
+          try { assert.equal(zip.entryCount, 1); } catch (failure) { reject(failure); return; }
+          zip.on('error', reject);
+          zip.on('entry', entry => {
+            try { assert.equal(entry.fileName, 'firefox.json'); } catch (failure) { reject(failure); return; }
+            zip.openReadStream(entry, async (err, stream) => {
+              if (err) { reject(err); return; }
+              try {
+                const chunks = [];
+                for await (const chunk of stream) chunks.push(chunk);
+                assert.equal(Buffer.concat(chunks).toString(), exported);
+                resolve();
+              } catch (failure) { reject(failure); }
+            });
+          });
+        });
+      });
+    }
+    await page.getByRole('button', { name: 'Reset filters' }).click();
+    assert.equal(await page.locator('#runtime-rows tr').count(), 2);
     const overviewThemeRight = await page.locator('#theme').evaluate(button => button.getBoundingClientRect().right);
     const historyLink = page.getByRole('link', { name: 'Execution History' });
     await historyLink.focus();

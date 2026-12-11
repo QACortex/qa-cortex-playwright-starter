@@ -111,7 +111,8 @@ test('matches finalized exports to a passed attempt and excludes historical and 
   const oldRun = 'run-20261129T120000000Z-' + 'c'.repeat(32);
   mkdirSync(join(current, '.staging'), { recursive: true });
   mkdirSync(join(root, oldRun));
-  writeFileSync(join(current, name), JSON.stringify(raw));
+  const extended = { ...raw, internalNote: 'not part of the reviewed envelope' };
+  writeFileSync(join(current, name), JSON.stringify(extended));
   writeFileSync(join(current, '.staging', 'temporary.json'), '{}');
   writeFileSync(join(root, oldRun, name), JSON.stringify({ ...raw, runId: oldRun, executedAt: '2026-11-29T12:00:00.000Z' }));
   for (const [mode, approved, report, expected] of [
@@ -126,10 +127,49 @@ test('matches finalized exports to a passed attempt and excludes historical and 
     assert.equal(summary.runtimeStatus.state, expected);
     if (expected === 'available') {
       assert.deepEqual([...files.keys()], ['runtime/' + name, 'runtime/exports.zip']);
-      assert.deepEqual(JSON.parse(files.get('runtime/' + name)), raw);
+      assert.deepEqual(JSON.parse(files.get('runtime/' + name)), mode === 'public' ? raw : extended);
       assert.equal(files.get('runtime/exports.zip').subarray(0, 2).toString(), 'PK');
     } else assert.equal(files.size, 0);
   }
+});
+
+test('keeps distinct repeat exports with identical payloads and bytes and rejects a duplicate attempt', async t => {
+  const root = rootFor(t);
+  const current = join(root, raw.runId);
+  mkdirSync(current);
+  const report = reportFor();
+  const [spec] = report.suites[0].specs;
+  spec.id = 'native-case';
+  const [attempt] = spec.tests[0].results;
+  spec.tests[0].status = 'flaky';
+  spec.tests[0].results = [ { ...attempt, status: 'failed', retry: 0 }, { ...attempt, retry: 1 } ];
+  const repeatedAt = '2026-11-30T12:00:02.000Z';
+  const repeated = structuredClone(spec.tests[0]);
+  repeated.results[1].startTime = repeatedAt;
+  spec.tests.push(repeated);
+  const payloads = [0, 1].map(repeatIndex => '  ' + JSON.stringify({
+    ...raw, retry: 1, repeatIndex, executedAt: repeatIndex ? repeatedAt : attemptAt, data: { rows: [{ arbitrary: true }, { arbitrary: true }] },
+  }) + '\n\n');
+  for (const [index, payload] of payloads.entries()) writeFileSync(join(current, 'valid-' + index + '.json'), payload);
+  const build = async () => {
+    const summary = { reportIntegrity: true, environment: 'qa', runtime: [], artifacts: [] };
+    const files = new Map();
+    await collectRuntimeData(root, report, 'local', false, files, summary, raw.runId);
+    return { files, summary };
+  };
+  const { files, summary } = await build();
+  assert.equal(summary.runtime.length, 2);
+  for (const [index, payload] of payloads.entries()) {
+    assert.equal(files.get('runtime/valid-' + index + '.json').toString(), payload);
+  }
+  assert.deepEqual(summary.runtime.map(file => [file.retry, file.attemptOutcome, file.finalOutcome]), [
+    [1, 'passed', 'flaky'], [1, 'passed', 'flaky'],
+  ]);
+  assert.equal(new Set(summary.runtime.map(file => file.caseKey)).size, 1);
+  writeFileSync(join(current, 'duplicate.json'), payloads[0]);
+  const duplicate = await build();
+  assert.equal(duplicate.summary.runtimeStatus.state, 'failed-validation');
+  assert.equal(duplicate.files.size, 0);
 });
 
 test('runtime download entries identify the owning spec even when two applications use the same title', async t => {

@@ -209,6 +209,12 @@ function validateEnvelope(value: Payload): asserts value is RuntimeData<Payload>
   assertJsonValue(value.data);
 }
 
+export function parseRuntimeData(json: string): RuntimeData<Payload> {
+  const value = parseJson(json);
+  validateEnvelope(value);
+  return value;
+}
+
 export async function readRuntimeData(filePath: string): Promise<RuntimeData<Payload>>;
 export async function readRuntimeData<T extends object>(
   filePath: string, validateData: (value: unknown) => value is T,
@@ -225,8 +231,7 @@ export async function readRuntimeData(
   } catch (cause) {
     throw new Error('Could not read runtime data file: ' + errorCode(cause), { cause });
   }
-  const value = parseJson(json);
-  validateEnvelope(value);
+  const value = parseRuntimeData(json);
   if (validateData && !validateData(value.data)) throw new Error('Unexpected runtime business data structure.');
   return value;
 }

@@ -88,7 +88,8 @@ test('runtime exports show four columns, shared execution context and accessible
     assert.equal(toggle.textContent, 'Details');
     assert.deepEqual(metadata.children.map(child => child.textContent), [
       'Full run ID', runId, 'Filename', first.name, 'File size', '120 bytes', 'Environment', 'QA',
-      'Execution timestamp', first.executedAt, 'Attempt', 'Repeat 0 / retry 0',
+      'Execution timestamp', first.executedAt, 'Attempt', 'Repeat 0 / retry 0', 'Test ID', first.testId,
+      'Test title', first.title, 'Browser / project', 'Chromium', 'Attempt outcome', 'Unavailable', 'Final test outcome', 'Unavailable',
     ]);
     await view.onclick();
     assert.equal(node('json-dialog').open, true);
@@ -114,16 +115,50 @@ test('filters update counts and shared context while preserving mixed rows, ZIP 
   filter('attempt', 'Repeat 1 / retry 1');
   assert.equal(node('runtime-context').textContent, 'UAT · 1 Jan 2026, 12:00:01 UTC');
   assert.equal(node('runtime-count').textContent, 'Showing 1 of 2 exports');
+  assert.match(node('runtime-kpis').textContent, /Finalised exports 1 of 2/);
+  assert.equal(node('runtime-filtered-zip').hidden, false);
   assert.equal(node('runtime-zip').hidden, false);
   filter('testId', 'CASE-1');
   assert.equal(node('runtime-context').hidden, true);
   assert.equal(node('runtime-count').textContent, 'Showing 0 of 2 exports');
   assert.equal(node('runtime-rows').children[0].children[0].colSpan, 4);
+  assert.equal(node('runtime-filtered-zip').hidden, true);
+  node('runtime-reset').onclick();
+  assert.equal(node('runtime-count').textContent, '2 exports');
 
   render(summaryFor([first, mixed]), 'records');
   assert.equal(node('runtime-count').textContent, '1 export');
   assert.equal(node('runtime-zip').hidden, true);
   assert.equal(node('runtime-rows').children.length, 1);
+});
+
+test('runtime preview copies the payload, preserves envelope access and treats payload text as inert', async () => {
+  const payload = { custom: '<img src=x onerror=alert(1)>', nested: [true, 15, null] };
+  const envelope = JSON.stringify({ schemaVersion: 1, data: payload });
+  const { node, render, clipboard } = fixture(async () => envelope);
+  const gateId = 'gate-' + 'c'.repeat(32);
+  render({ ...summaryFor([{ ...first, attemptOutcome: 'passed', finalOutcome: 'flaky' }]),
+    runtimeExecution: { type: 'gate-stage', gateId, gateOutcome: 'blocked' } });
+  const actions = node('runtime-rows').children[0].children[3].children;
+  assert.deepEqual(actions[1].children[1].children.slice(-6).map(item => item.textContent),
+    ['Attempt outcome', 'Passed', 'Final test outcome', 'Flaky', 'Parent gate outcome', 'Blocked']);
+  assert.equal(node('runtime-identity').children[0].textContent, 'Quality gate stage');
+  assert.equal(node('runtime-identity').children[2].children[1].textContent, gateId);
+  await actions[0].children[0].onclick();
+  assert.equal(node('json-toggle').hidden, false);
+  assert.ok(node('json-content').children.some(token => token.className === 'json-string' && token.textContent.includes('<img')));
+  await node('json-copy').onclick();
+  assert.deepEqual(JSON.parse(clipboard.at(-1)), payload);
+  node('json-toggle').onclick();
+  await node('json-copy').onclick();
+  assert.equal(clipboard.at(-1), envelope);
+  assert.equal(actions[0].children[1].href, './runtime/first.json');
+
+  const malformed = fixture(async () => '{broken');
+  malformed.render(summaryFor([first]));
+  await malformed.node('runtime-rows').children[0].children[3].children[0].children[0].onclick();
+  assert.equal(malformed.node('json-copy').disabled, true);
+  assert.match(malformed.node('json-feedback').textContent, /unavailable/);
 });
 
 test('execution artifacts group the permitted manifest, expose details, and preview supported formats', async () => {

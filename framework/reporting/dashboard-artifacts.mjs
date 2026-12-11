@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
-import { readRuntimeData } from '../utilities/data-export.mts';
+import { parseRuntimeData } from '../utilities/data-export.mts';
 
 const safeName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}$/;
 const runName = /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/;
@@ -152,6 +152,8 @@ function attemptKey(title, project, at, retry) {
   return JSON.stringify([title, project, Date.parse(at), retry]);
 }
 
+const logicalOutcomes = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
+
 function collectAttempts(report, applicationMappings) {
   const attempts = new Map();
   function visit(suites) {
@@ -163,7 +165,11 @@ function collectAttempts(report, applicationMappings) {
           for (const result of Array.isArray(test.results) ? test.results : []) {
             if (result?.status === 'passed') {
               const key = attemptKey(spec.title, test.projectName, result.startTime, result.retry);
-              attempts.set(key, attempts.has(key) ? undefined : project.applicationForTestFile(spec.file, applicationMappings));
+              const finalOutcome = Object.hasOwn(logicalOutcomes, test.status) ? logicalOutcomes[test.status] : undefined;
+              attempts.set(key, attempts.has(key) ? null : {
+                application: project.applicationForTestFile(spec.file, applicationMappings), finalOutcome,
+                caseKey: typeof spec.id === 'string' && spec.id ? createHash('sha256').update(spec.id).digest('hex') : undefined,
+              });
             }
           }
         }
@@ -185,6 +191,7 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
     if (!entry.isDirectory() || !runName.test(entry.name) || (runId && entry.name !== runId)) continue;
     const run = join(root, entry.name);
     const records = [];
+    const identities = new Set();
     let invalid = false;
     for (const file of readdirSync(run, { withFileTypes: true })) {
       if (!file.isFile() || !exportName.test(file.name)) continue;
@@ -192,18 +199,21 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
       const stat = regularFile(path);
       if (!stat || stat.size > 512 * 1024) { invalid = true; continue; }
       try {
-        const item = await readRuntimeData(path);
+        const raw = readFileSync(path);
+        if (raw.length > 512 * 1024) throw new Error('Runtime export is too large.');
+        const item = parseRuntimeData(raw.toString('utf8'));
         const key = attemptKey(item.testTitle, item.project, item.executedAt, item.retry);
         if (item.runId !== entry.name || !attempts.has(key) || Date.parse(item.executedAt) < start ||
             Date.parse(item.executedAt) > end || item.environment !== summary.environment ||
-            records.some(record => record.key === key)) {
+            identities.has(key)) {
           invalid = true;
           continue;
         }
-        records.push({ key, item, name: file.name });
+        identities.add(key);
+        records.push({ key, item, name: file.name, raw });
       } catch { invalid = true; }
     }
-    if (records.length) candidates.set(entry.name, { invalid, records });
+    if (records.length || (runId && invalid)) candidates.set(entry.name, { invalid, records });
   }
 
   if (candidates.size !== 1 || [...candidates.values()][0].invalid) {
@@ -212,9 +222,11 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
   }
 
   let blocked = 0;
-  for (const { key, item, name } of [...candidates.values()][0].records) {
+  for (const { key, item, name, raw } of [...candidates.values()][0].records) {
     const reviewed = mode === 'public' ? publicRuntimeRecord(item) : item;
-    const exported = reviewed ? { ...item, data: reviewed.data } : null;
+    const { schemaVersion, runId, testId, testTitle, project, environment, repeatIndex, retry, executedAt, status } = item;
+    const exported = reviewed ? { schemaVersion, runId, testId, testTitle, project, environment,
+      repeatIndex, retry, executedAt, status, data: reviewed.data } : null;
     if (mode === 'public' && (!approved || !exported ||
         !/^[A-Za-z0-9_-]{1,80}$/.test(item.testId) ||
         !new RegExp('^' + item.testId + '-' + item.project + '-repeat' + item.repeatIndex + '-retry' + item.retry + '-[a-f0-9]{24}\\.json$').test(name))) { blocked++; continue; }
@@ -223,13 +235,16 @@ export async function collectRuntimeData(root, report, mode, approved, files, su
       try { scanJson(exported); scanJson(type); } catch { blocked++; continue; }
     }
     const path = 'runtime/' + name;
-    const bytes = Buffer.from(JSON.stringify(exported, null, 2) + '\n');
+    const bytes = mode === 'public' ? Buffer.from(JSON.stringify(exported, null, 2) + '\n') : raw;
+    const evidence = attempts.get(key);
     files.set(path, bytes);
     summary.runtime.push({
       ...artifact(path, name, type, bytes), testId: item.testId, title: item.testTitle,
       browser: item.project, environment: item.environment, runId: item.runId, executedAt: item.executedAt,
       retry: item.retry, repeatIndex: item.repeatIndex,
-      ...(attempts.get(key) && { application: attempts.get(key) }),
+      ...(evidence?.application && { application: evidence.application }),
+      attemptOutcome: item.status,
+      ...(mode !== 'public' && { finalOutcome: summary.reportIntegrity ? evidence?.finalOutcome : undefined, caseKey: evidence?.caseKey }),
     });
     summary.artifacts.push(artifact(path, name, type, bytes));
   }

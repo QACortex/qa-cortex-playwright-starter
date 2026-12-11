@@ -530,8 +530,8 @@ Edit [`config/project.config.ts`](../config/project.config.ts) to adapt the dash
 | `name` | Project name used in report and dashboard titles |
 | `brand`, `brandMark` | Dashboard brand label and short mark |
 | `titleLines`, `description` | Dashboard heading and introduction |
-| `homeUrl`, `links` | HTTPS dashboard links without embedded credentials, query strings, or fragments |
-| `repository` | GitHub owner and repository used for repository and run links |
+| `homeUrl`, `repositoryUrl`, `actionsUrl`, `links` | Optional HTTPS dashboard destinations without embedded credentials, query strings, or fragments. Missing or invalid destinations are omitted. |
+| `repository` | Optional GitHub owner/repository slug used for hosted provenance and run links |
 | `previewPath` | Project-relative loopback prefix, such as `/my-project/` |
 | `defaultEnvironment`, `environments` | Default selector and target URLs for both applications |
 | `publication` | Optional, explicit repository and environment binding and reviewed policy module path under `automation/` |
@@ -540,5 +540,7 @@ Edit [`config/project.config.ts`](../config/project.config.ts) to adapt the dash
 | `evidence` | Native string modes for screenshots, videos, and traces |
 
 Browser device mappings, artifact paths, and reporter defaults live in [framework defaults](../framework/configuration/defaults.ts). A new application can use local and internal reports with no publication policy. Update the project repository identity separately from the trusted publication repository. Enable public publishing only after supplying and reviewing a policy for that repository. The framework validates path containment and hosted provenance and retains its mandatory content checks. Node loads the typed config directly under the version pinned in `.nvmrc`.
+
+Set `repositoryUrl` and `actionsUrl` explicitly to show those Quick Links. The separate optional `repository` owner/repository slug is used for hosted provenance and must match the approved publication repository when publishing. Local workspaces can omit the slug and all dashboard destinations. Keep fixture-only application URLs in the environment profile. The dashboard validates link syntax without checking endpoint reachability.
 
 Suite commands and direct Playwright runs validate the configuration before test discovery. Fix the reported properties in `config/project.config.ts` and run your command again. Environment profiles are numbered in file order in error messages. The validator reports expected types and allowed keys while withholding supplied values and unknown key names. Application URLs must use HTTP or HTTPS without embedded credentials. If you set `publication`, point it at an existing policy file under `automation/`.

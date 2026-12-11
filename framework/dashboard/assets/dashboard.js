@@ -111,8 +111,9 @@ function render(summary) {
     complete: 'Counts represent logical tests across the selected browser projects.',
   };
   text('data-note', Object.hasOwn(notes, summary.dataStatus) ? notes[summary.dataStatus] : notes.unavailable);
-  const runPrefix = document.documentElement.dataset.repositoryUrl + '/actions/runs/';
-  if (summary.runUrl?.startsWith(runPrefix) && /^\d{1,20}$/.test(summary.runUrl.slice(runPrefix.length))) {
+  const repository = document.documentElement.dataset.repositoryUrl;
+  const runPrefix = repository && repository + '/actions/runs/';
+  if (runPrefix && summary.runUrl?.startsWith(runPrefix) && /^\d{1,20}$/.test(summary.runUrl.slice(runPrefix.length))) {
     const runLink = byId('run-link');
     runLink.href = summary.runUrl;
     runLink.hidden = false;
@@ -340,13 +341,34 @@ function download(file, caption) {
 }
 
 let activeArtifactPreview;
+let previewText = '';
 
-async function openTextArtifact(file, format = 'JSON') {
+function renderJsonPreview(source) {
+  const content = byId('json-content');
+  content.textContent = '';
+  const tokens = /"(?:[^"\\]|\\.)*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?/gs;
+  let offset = 0;
+  for (const match of source.matchAll(tokens)) {
+    content.append(source.slice(offset, match.index));
+    const token = document.createElement('span');
+    token.className = match[0].startsWith('"') ? 'json-string' : 'json-value';
+    token.textContent = match[0];
+    content.append(token);
+    offset = match.index + match[0].length;
+  }
+  content.append(source.slice(offset));
+}
+
+async function openTextArtifact(file, format = 'JSON', runtime = false) {
   const request = {};
   activeArtifactPreview = request;
   const dialog = byId('json-dialog');
   const copy = byId('json-copy');
   copy.disabled = true;
+  previewText = '';
+  const toggle = byId('json-toggle');
+  toggle.hidden = true;
+  toggle.onclick = null;
   text('json-title', file.name);
   text('json-content', '');
   text('json-copy', 'Copy ' + format);
@@ -357,7 +379,23 @@ async function openTextArtifact(file, format = 'JSON') {
     if (!response.ok) throw new Error();
     const source = await response.text();
     if (activeArtifactPreview !== request || !dialog.open) return;
-    text('json-content', source);
+    previewText = source;
+    const envelope = runtime ? JSON.parse(source) : null;
+    if (envelope?.schemaVersion === 1 && envelope.data && typeof envelope.data === 'object' && !Array.isArray(envelope.data)) {
+      const payload = JSON.stringify(envelope.data, null, 2);
+      let showingPayload = true;
+      const paint = () => {
+        previewText = showingPayload ? payload : source;
+        renderJsonPreview(previewText);
+        toggle.textContent = showingPayload ? 'Show envelope' : 'Show payload';
+        copy.textContent = showingPayload ? 'Copy payload' : 'Copy envelope';
+      };
+      toggle.onclick = () => { showingPayload = !showingPayload; paint(); };
+      toggle.hidden = false;
+      paint();
+    } else {
+      text('json-content', source);
+    }
     text('json-feedback', '');
     copy.disabled = false;
   } catch {
@@ -387,23 +425,132 @@ function exportDetails(file, attempt, summary) {
   toggle.textContent = 'Details';
   const metadata = document.createElement('dl');
   for (const [key, value] of [
-    ['Full run ID', file.runId], ['Filename', file.name], ['File size', displayNumber(file.size) + ' bytes'],
+    ['Full run ID', file.runId], ['Filename', file.name],
+    ['File size', Number.isSafeInteger(file.size) && file.size >= 0 ? displayNumber(file.size) + ' bytes' : null],
     ['Environment', environmentName(file.environment, summary)], ['Execution timestamp', formatExportTime(file.executedAt) ? file.executedAt : '—'],
-    ['Attempt', attempt],
+    ['Attempt', attempt], ['Test ID', file.testId], ['Test title', file.title],
+    ['Browser / project', file.browser && (Object.hasOwn(labels, file.browser) ? label(file.browser) : file.browser)],
+    ['Attempt outcome', file.attemptOutcome && label(file.attemptOutcome)],
+    ['Final test outcome', file.finalOutcome && label(file.finalOutcome)],
+    ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate outcome', label(summary.runtimeExecution.gateOutcome)]] : []),
   ]) {
     const term = document.createElement('dt');
     term.textContent = key;
     const description = document.createElement('dd');
-    description.textContent = value ?? '—';
+    description.textContent = value == null || value === '—' ? 'Unavailable' : value;
     metadata.append(term, description);
   }
   details.append(toggle, metadata);
   return details;
 }
 
+function renderRuntimeIdentity(summary, rows) {
+  const container = byId('runtime-identity');
+  container.replaceChildren();
+  const context = summary.runtimeExecution;
+  const ids = [...new Set(rows.map(file => file.runId).filter(Boolean))];
+  const runId = summary.executionIdentity?.runId ?? (ids.length === 1 ? ids[0] : null);
+  container.hidden = !context && !runId && ids.length < 2;
+  if (container.hidden) return;
+  const type = document.createElement('span');
+  const captions = { independent: 'Independent execution', 'failed-test-rerun': 'Failed-test rerun', 'gate-stage': 'Quality gate stage' };
+  type.textContent = Object.hasOwn(captions, context?.type) ? captions[context.type] : 'Execution type unavailable';
+  container.append(type);
+  const run = gateIdentity(runId, stageRunPattern, 'Execution ID');
+  if (run) container.append(run);
+  else {
+    const hint = document.createElement('span');
+    hint.textContent = ids.length > 1 ? 'Mixed executions' : 'Execution ID unavailable';
+    container.append(hint);
+  }
+  const gate = gateIdentity(context?.gateId, gateRunPattern, 'Parent gate ID');
+  if (gate) container.append(gate);
+}
+
+function runtimeCounts(files) {
+  return [files.length, new Set(files.map(file => file.caseKey ?? JSON.stringify([file.testId, file.title]))).size,
+    new Set(files.map(file => file.browser).filter(Boolean)).size];
+}
+
+function runtimeZip(entries) {
+  // Store the original JSON bytes in a ZIP without compression or a second copy on disk.
+  const local = [], central = [];
+  const encoder = new TextEncoder();
+  let offset = 0, directorySize = 0;
+  const header = (length, signature) => {
+    const data = new DataView(new ArrayBuffer(length));
+    data.setUint32(0, signature, true);
+    return data;
+  };
+  for (const { name, bytes } of entries) {
+    let crc = -1;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    const filename = encoder.encode(name);
+    const record = header(30, 0x04034b50);
+    record.setUint16(4, 20, true);
+    record.setUint16(12, 33, true); // 1 January 1980 in DOS date format.
+    record.setUint32(14, ~crc, true);
+    record.setUint32(18, bytes.length, true);
+    record.setUint32(22, bytes.length, true);
+    record.setUint16(26, filename.length, true);
+    local.push(record.buffer, filename, bytes);
+    const entry = header(46, 0x02014b50);
+    entry.setUint16(4, 20, true);
+    new Uint8Array(entry.buffer).set(new Uint8Array(record.buffer, 4, 26), 6);
+    entry.setUint32(42, offset, true);
+    central.push(entry.buffer, filename);
+    offset += record.byteLength + filename.length + bytes.length;
+    directorySize += entry.byteLength + filename.length;
+  }
+  const end = header(22, 0x06054b50);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, directorySize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...local, ...central, end.buffer], { type: 'application/zip' });
+}
+
+async function downloadFilteredZip(files) {
+  const button = byId('runtime-filtered-zip');
+  const limit = 32 * 1024 * 1024;
+  button.disabled = true;
+  text('runtime-zip-feedback', 'Preparing ZIP…');
+  try {
+    const names = new Set(files.map(file => file.path.slice('runtime/'.length)));
+    if (names.size !== files.length || files.length >= 65535 || files.reduce((size, file) => size + file.size, 0) > limit) {
+      throw new Error('Invalid archive selection.');
+    }
+    const entries = [];
+    let total = 0;
+    for (const file of files) {
+      const response = await fetch('./' + file.path);
+      if (!response.ok) throw new Error('Export is unavailable.');
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      total += bytes.length;
+      if (bytes.length !== file.size || total > limit) throw new Error('Export does not match the selected file.');
+      entries.push({ name: file.path.slice('runtime/'.length), bytes });
+    }
+    const url = URL.createObjectURL(runtimeZip(entries));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'filtered-exports.zip';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    text('runtime-zip-feedback', 'Filtered ZIP ready.');
+  } catch {
+    text('runtime-zip-feedback', 'Could not create the filtered ZIP. Refine the filters or download individual files.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function renderDownloads(summary, application) {
   const status = summary.runtimeStatus;
-  const exports = (Array.isArray(summary.runtime) ? summary.runtime : []).filter(file => safeDownload(file?.path));
+  const exports = (Array.isArray(summary.runtime) ? summary.runtime : []).filter(file => typeof file?.path === 'string' && /^runtime\/[a-z0-9_-]+\.json$/i.test(file.path));
+  renderRuntimeIdentity(summary, exports);
   const rows = exports.filter(file => !application || file.application === application);
   text('runtime-status', application && !rows.length ? 'No runtime exports for this application.' :
     [label(status?.state), status?.reason, status?.blocked ? 'Some exports were withheld by policy.' : ''].filter(Boolean).join(' '));
@@ -415,7 +562,7 @@ function renderDownloads(summary, application) {
   }
   byId('json-copy').onclick = async () => {
     try {
-      await navigator.clipboard.writeText(byId('json-content').textContent);
+      await navigator.clipboard.writeText(previewText);
       text('json-feedback', 'Copied to clipboard.');
     } catch { text('json-feedback', 'Clipboard unavailable. Use Download instead.'); }
   };
@@ -423,11 +570,25 @@ function renderDownloads(summary, application) {
   byId('runtime-table').hidden = !rows.length;
   byId('runtime-count').hidden = !rows.length;
   byId('runtime-context').hidden = true;
+  const filteredZip = byId('runtime-filtered-zip');
+  const reset = byId('runtime-reset');
+  byId('runtime-kpis').hidden = !exports.length;
+  filteredZip.hidden = true;
+  text('runtime-zip-feedback', '');
+  const overall = runtimeCounts(exports);
   const filters = ['browser', 'testId', 'attempt'];
-  const value = (file, key) => key === 'attempt' ? 'Repeat ' + file.repeatIndex + ' / retry ' + file.retry : file[key];
+  const value = (file, key) => key !== 'attempt' ? file[key] :
+    Number.isSafeInteger(file.repeatIndex) && Number.isSafeInteger(file.retry)
+      ? 'Repeat ' + file.repeatIndex + ' / retry ' + file.retry : 'Unavailable';
   function renderRows() {
     const shown = rows.filter(file => filters.every(key => !byId('filter-' + key).value ||
       byId('filter-' + key).value === value(file, key)));
+    reset.disabled = !filters.some(key => byId('filter-' + key).value);
+    filteredZip.hidden = !shown.length || shown.length === exports.length;
+    filteredZip.onclick = () => downloadFilteredZip(shown);
+    const selected = runtimeCounts(shown);
+    text('runtime-kpis', ['Finalised exports', 'Distinct test cases', 'Distinct browsers'].map((name, index) =>
+      name + ' ' + displayNumber(selected[index]) + (shown.length === exports.length ? '' : ' of ' + displayNumber(overall[index]))).join(' · '));
     const common = key => shown.length && shown.every(file => file[key] === shown[0][key]) ? shown[0][key] : null;
     const environment = common('environment');
     const runId = common('runId');
@@ -450,14 +611,15 @@ function renderDownloads(summary, application) {
       const row = tbody.insertRow();
       const testCase = row.insertCell();
       const id = document.createElement('code');
-      id.textContent = file.testId;
+      id.textContent = file.testId ?? 'Unavailable';
       testCase.append(id);
       const title = typeof file.title === 'string' ? file.title.trim() : '';
-      const suffix = title.slice(file.testId.length);
+      const suffix = title.slice(file.testId?.length ?? 0);
       const concise = title.startsWith(file.testId) && /^(?:[\s:–—-]|$)/.test(suffix)
         ? suffix.replace(/^\s*[:–—-]?\s*/, '') : title;
       if (concise) {
-        const name = document.createElement('div');
+        const name = document.createElement('span');
+        name.className = 'runtime-test-title';
         name.textContent = concise;
         testCase.append(name);
       }
@@ -483,7 +645,7 @@ function renderDownloads(summary, application) {
       const description = file.testId + ' on ' + label(file.browser) + ', ' + value(file, 'attempt');
       const view = document.createElement('button');
       view.type = 'button';
-      view.onclick = () => openTextArtifact(file);
+      view.onclick = () => openTextArtifact(file, 'JSON', true);
       actions.append(exportAction(view, '↗', 'View', 'View JSON for ' + description),
         exportAction(download(file, ''), '↓', 'Download', 'Download JSON for ' + description));
       actionCell.append(actions, exportDetails(file, value(file, 'attempt'), summary));
@@ -503,7 +665,18 @@ function renderDownloads(summary, application) {
     }
     select.onchange = renderRows;
   }
-  if (rows.length) renderRows();
+  reset.onclick = () => {
+    for (const key of filters) byId('filter-' + key).selectedIndex = 0;
+    renderRows();
+  };
+  renderRows();
+  if (!rows.length) {
+    byId('runtime-rows').replaceChildren();
+    const context = [summary.environment && environmentName(summary.environment, summary),
+      summary.suite && selectorLabel(summary.suite) + ' suite'].filter(Boolean).join(' · ');
+    text('runtime-context', context);
+    byId('runtime-context').hidden = !context;
+  }
 
   renderArtifacts(summary, application, rows);
 }
