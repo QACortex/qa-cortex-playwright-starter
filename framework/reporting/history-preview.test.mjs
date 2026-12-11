@@ -355,7 +355,8 @@ test('consumer dashboards and history survive changed and removed selectors with
   });
   assert.equal(dom.get('application-filter').childrenOptions.find(item => item.value === 'payments').textContent, '<b>Payments</b>');
   assert.equal(dom.get('suite').textContent, 'Certification Gate');
-  assert.deepEqual(dom.get('gate-stages').children.map(panel => panel.children[0].textContent),
+  assert.equal(dom.get('browser').textContent, 'Unavailable');
+  assert.deepEqual(dom.get('gate-stages').children.map(panel => panel.children.slice(0, 2).map(item => item.textContent).join(' · ')),
     ['Critical · Passed', 'Functional · Blocked', 'End-to-end · Not executed', 'Complete · Not executed']);
   assert.deepEqual(hashes(protectedFiles), before);
 

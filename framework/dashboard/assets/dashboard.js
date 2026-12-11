@@ -76,8 +76,14 @@ function render(summary) {
   const commit = /^[a-f0-9]{7}$/.test(summary.commit ?? '') ? summary.commit : null;
   text('commit', commit ? commit + (summary.workingTreeDirty === true ? ' (uncommitted changes)' : '') : summary.gitWorkspace === 'non-git' ? 'Non-Git workspace' : 'Unavailable');
   if (summary.qualityGate) {
-    renderGate(summary.qualityGate, summary.mode);
+    renderGate(summary.qualityGate, summary.mode, summary.artifacts);
+    if (summary.artifacts?.length) renderArtifacts(summary, undefined, []);
     return;
+  }
+  if (['../', '../../'].includes(summary.gateParent)) {
+    text('overview-title', 'Selected execution');
+    byId('gate-parent').hidden = false;
+    byId('gate-parent-link').href = summary.gateParent;
   }
   const identity = summary.executionIdentity;
   if ((summary.mode === 'local' || summary.mode === 'internal') && showExecutionId('execution-run', identity?.runId)) {
@@ -169,7 +175,58 @@ function renderApplicationView(summary, application) {
   renderDownloads(summary, application?.id);
 }
 
-function renderGate(gate, mode) {
+function gateIdentity(id, pattern, label) {
+  if (typeof id !== 'string' || !pattern.test(id)) return null;
+  const details = document.createElement('details');
+  details.className = 'gate-identity';
+  const toggle = document.createElement('summary');
+  toggle.textContent = label + ' …' + id.slice(-12);
+  const full = document.createElement('code');
+  full.textContent = id;
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.textContent = 'Copy ' + label;
+  const status = document.createElement('span');
+  status.setAttribute('role', 'status');
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(id);
+      status.textContent = 'Copied.';
+    } catch {
+      status.textContent = 'Select and copy the full identifier.';
+    }
+  };
+  details.append(toggle, full, copy, status);
+  return details;
+}
+
+const gateRunPattern = /^gate-[a-f0-9]{32}$/;
+const stageRunPattern = /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/;
+const policyLabels = { 'failed-tests': 'Failed tests', 'flaky-tests': 'Flaky tests', 'unexpected-skips': 'Unexpected skips' };
+
+function gateLink(parent, href, caption) {
+  const link = document.createElement('a');
+  link.href = href;
+  link.textContent = caption;
+  parent.append(link);
+}
+
+function renderGate(gate, mode, artifacts) {
+  text('overview-title', 'Selected execution');
+  const privateMode = mode === 'local' || mode === 'internal';
+  const identity = privateMode && gateIdentity(gate.runId, gateRunPattern, 'Gate ID');
+  if (identity) {
+    byId('gate-identity').hidden = false;
+    byId('gate-id').append(identity);
+  }
+  const names = browsers => [...new Set(browsers)].map(label).filter(name => name !== '—').join(', ');
+  const selection = names(gate.stages.flatMap(stage => stage.browsers ?? []));
+  text('browser', selection ? selection + (gate.stages.some(stage => !stage.browsers?.length) ? ' (partial selection)' : '') : 'Unavailable');
+  const reported = gate.stages.flatMap(stage => stage.reportedBrowsers ?? []);
+  const coverage = byId('gate-browser-coverage');
+  coverage.hidden = false;
+  coverage.textContent = 'Stage results include ' + (names(reported) || 'no verified browser evidence') + '.';
+  byId('artifacts').hidden = !artifacts?.length;
   setStatus('execution-status', gate.status);
   text('report-mode', label(mode));
   text('environment', environmentName(gate.environment, gate));
@@ -198,28 +255,64 @@ function renderGate(gate, mode) {
     if (typeof stage.suite !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(stage.suite)) continue;
     const stagePath = ['assets', 'data', 'stages'].includes(stage.suite) ? 'stages/' + stage.suite : stage.suite;
     const panel = document.createElement('article');
-    panel.className = 'panel report-card';
+    panel.className = 'panel gate-card';
     const heading = document.createElement('h3');
-    heading.textContent = selectorLabel(stage.suite) + ' · ' + label(stage.status);
+    heading.textContent = selectorLabel(stage.suite);
+    const badge = document.createElement('span');
+    badge.className = 'status';
+    badge.dataset.state = stage.status;
+    badge.textContent = label(stage.status);
     const metrics = document.createElement('p');
-    const duration = stage.durationMs === null ? '—' : displayDuration(stage.durationMs / 1000);
+    const duration = stage.durationMs == null ? '—' : displayDuration(stage.durationMs / 1000);
     metrics.textContent = `Planned ${displayNumber(stage.planned)} · Executed ${displayNumber(stage.executed)} · ${counts(stage)} · Retries ${displayNumber(stage.retries)} · ${duration}`;
-    panel.append(heading, metrics);
+    panel.append(heading, badge, metrics);
+    if (privateMode && stage.status !== 'not-executed') {
+      const stageIdentity = gateIdentity(stage.runId, stageRunPattern, 'Run ID');
+      if (stageIdentity) panel.append(stageIdentity);
+      else {
+        const unavailable = document.createElement('p');
+        unavailable.textContent = 'Run ID unavailable.';
+        panel.append(unavailable);
+      }
+    }
+    const violations = Object.keys(policyLabels).filter(reason => stage.additionalViolations?.includes(reason));
+    if (violations.length) {
+      const detail = document.createElement('p');
+      detail.textContent = 'Additional policy violations: ' + violations.map(reason => policyLabels[reason]).join(', ') + '.';
+      panel.append(detail);
+    }
+    const links = document.createElement('div');
+    links.className = 'gate-stage-links';
     for (const [caption, value, expected] of [
+      ['Stage overview', stage.dashboard, `./${stagePath}/`],
       ['Playwright HTML', stage.reports?.playwright, `./${stagePath}/playwright/`],
       ['Allure', stage.reports?.allure, `./${stagePath}/allure/`],
-      ['Runtime data and evidence', stage.downloads, `./${stagePath}/#runtime`],
+      ['Runtime data', stage.runtime, `./${stagePath}/#runtime`],
+      ['Execution artifacts', stage.evidence, `./${stagePath}/#artifacts`],
+      ['Runtime data and evidence', !stage.dashboard && stage.downloads, `./${stagePath}/#runtime`],
     ]) {
       if (value !== expected) continue;
-      const link = document.createElement('a');
-      link.href = value;
-      link.textContent = caption;
-      const line = document.createElement('p');
-      line.append(link);
-      panel.append(line);
+      gateLink(links, value, caption);
     }
+    panel.append(links);
+    const evidenceHref = [`./${stagePath}/#artifacts`, `./${stagePath}/playwright/`,
+      `./${stagePath}/allure/`, `./${stagePath}/#runtime`].find(path =>
+      [stage.evidence, stage.reports?.playwright, stage.reports?.allure, stage.runtime, stage.downloads].includes(path));
+    const evidence = document.createElement('li');
+    if (evidenceHref && stage.status !== 'not-executed') {
+      gateLink(evidence, evidenceHref, selectorLabel(stage.suite) + ' evidence');
+      if (!stage.reports?.playwright || !stage.reports?.allure) {
+        const note = document.createElement('span');
+        note.textContent = ' · Some reports unavailable';
+        evidence.append(note);
+      }
+    } else {
+      evidence.textContent = selectorLabel(stage.suite) + (stage.status === 'not-executed' ? ' · Not executed' : ' · Evidence unavailable');
+    }
+    byId('gate-evidence-links').append(evidence);
     byId('gate-stages').append(panel);
   }
+  text('gate-evidence-note', 'Execution evidence is organised by stage.');
 }
 
 if (byId('execution-status')) {

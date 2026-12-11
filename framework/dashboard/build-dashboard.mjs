@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, rea
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
+import { isRunId } from '../utilities/data-export.mts';
 import executionGit from '../configuration/execution-git.cjs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { publicationPolicy } from '../security/publication-policy.mjs';
@@ -42,6 +43,23 @@ function dashboardVersion(metadata, mode) {
     try { scanJson(version); } catch { return recordedFrameworkVersion(); }
   }
   return version;
+}
+
+const reservedStagePaths = new Set(['assets', 'data', 'stages']);
+const stageDashboardPath = suite => reservedStagePaths.has(suite) ? 'stages/' + suite : suite;
+
+function recordedStageBrowsers(stage) {
+  const devices = Object.keys(project.defaults.browserDevices);
+  return Array.isArray(stage.browsers) && stage.browsers.length &&
+    stage.browsers.every(browser => devices.includes(browser)) ? [...new Set(stage.browsers)] : undefined;
+}
+
+function gateViolations(stage, policy) {
+  const violations = [];
+  if (stage.counts?.failed > 0) violations.push('failed-tests');
+  if (policy?.failOnFlaky === true && stage.counts?.flaky > 0) violations.push('flaky-tests');
+  if (policy?.failOnSkipped === true && stage.unexpectedSkipped > 0) violations.push('unexpected-skips');
+  return violations.filter(reason => reason !== stage.reason);
 }
 
 function dashboardGit(git, execution, mode) {
@@ -352,6 +370,10 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
       ...(rerun && { rerun: true, ...(run.sourceRunId && { sourceRunId: run.sourceRunId }) }),
     };
   }
+  if (gate) {
+    summary.gateParent = reservedStagePaths.has(gate.stage) ? '../../' : '../';
+    if (mode !== 'public' && isRunId(gate.runId)) summary.executionIdentity = { runId: gate.runId };
+  }
   if (mode === 'public') scanJson(summary.suite);
   if (run) Object.assign(summary, dashboardVersion(run, mode));
   if (mode === 'public' && variables.GITHUB_ACTIONS === 'true' && (
@@ -394,13 +416,13 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
       if (!summary.reports[name]) files.set(name + '/index.html', dashboardHtml(unavailable.replaceAll('{{REPORT}}', title)));
     }
   } else {
-    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run), report, output, runId: run?.runId ?? gate?.run });
+    collectPrivateReports(reportRoot, files, summary, { runtimeDiagnostics: Boolean(run), report, output, runId: run?.runId ?? gate?.runId });
   }
   const runtimePath = gate ? project.gatePath(gate.run, gate.stage, project.defaults.reporting.paths.runtimeExports)
     : runSelection.artifact(run, paths.runtimeExports);
   await collectRuntimeData(runtimePath, report, mode,
     env.PUBLIC_DEMO_APPROVED === 'true' && project.isHostedPublication(env) &&
-      env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary, run?.runId, applicationMappings);
+      env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary, run?.runId ?? gate?.runId, applicationMappings);
   summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
   if (mode !== 'public' && !gate) {
     if (run) runSelection.assertArtifactTree(output);
@@ -471,9 +493,13 @@ export async function buildGateDashboard(gate, mode, decisions) {
   const stages = [];
   for (const stage of gate.stages) {
     const { suite, status, reason, durationMs, planned, executed, counts, retries } = stage;
-    const view = { suite, status, reason, durationMs, planned, executed, counts, retries, reports: {} };
+    const browsers = recordedStageBrowsers(stage);
+    const stageRunId = status !== 'not-executed' && isRunId(stage.runId) ? stage.runId : undefined;
+    const view = { suite, status, reason, durationMs, planned, executed, counts, retries, browsers,
+      ...(mode !== 'public' && stageRunId && { runId: stageRunId }),
+      additionalViolations: gateViolations(stage, gate.policy), reports: {} };
     stages.push(view);
-    if (stage.exitCode === null) continue;
+    if (status === 'not-executed' || stage.exitCode === null) continue;
     try {
       const result = await generate({
         variables: {
@@ -484,15 +510,19 @@ export async function buildGateDashboard(gate, mode, decisions) {
           PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
         },
         jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
-        gate: { run: gate.runId, stage: suite, execution: gate, browsers: Array.isArray(stage.browsers) ? stage.browsers : undefined },
+        gate: { run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId },
       });
       // Only a completed, validated stage tree enters the publishable dashboard.
-      const stagePath = ['assets', 'data', 'stages'].includes(suite) ? 'stages/' + suite : suite;
+      const stagePath = stageDashboardPath(suite);
       const destination = resolve(output, stagePath);
       project.assertArtifactPath(destination);
       mkdirSync(dirname(destination), { recursive: true });
       renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
       for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${stagePath}/${name}/`;
+      view.dashboard = `./${stagePath}/`;
+      view.reportedBrowsers = result.browsers.filter(browser => total(browser.counts) > 0).map(browser => browser.name);
+      if (result.artifacts.length) view.evidence = `./${stagePath}/#artifacts`;
+      if (result.runtime.length) view.runtime = `./${stagePath}/#runtime`;
       if (result.runtime.length || result.artifacts.length) view.downloads = `./${stagePath}/#runtime`;
     } catch {
       console.warn('Stage dashboard unavailable for ' + suite + '.');
@@ -507,7 +537,7 @@ export async function buildGateDashboard(gate, mode, decisions) {
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
   writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
     schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate), gate, mode),
-    qualityGate: { strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
+    qualityGate: { ...(mode !== 'public' && { runId: gate.runId }), strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
   }, null, 2) + '\n');
   return output;

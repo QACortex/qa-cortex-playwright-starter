@@ -208,10 +208,21 @@ test('presentation uses saved consumer names and browser configuration for mixed
   assert.equal(elements.get('pass-percentage').textContent, '0%');
   assert.equal(elements.get('pass-percentage').dataset.state, 'failed');
   elements = render(directory, { schemaVersion: 1, mode: 'local', qualityGate: {
-    status: 'blocked', strategy: 'quick', stages: [], counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
+    runId: 'gate-' + 'a'.repeat(32), status: 'blocked', strategy: 'quick', counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
+    stages: [{ suite: 'smoke', status: 'blocked', browsers: ['chromium'], reportedBrowsers: ['chromium'],
+      additionalViolations: ['unexpected-skips'], evidence: './smoke/#artifacts' }, { suite: 'sanity', status: 'not-executed' }],
   } });
   assert.equal(elements.get('execution-status').dataset.state, 'blocked');
   assert.equal(elements.get('execution-statistics').hidden, true);
+  assert.equal(elements.get('overview-title').textContent, 'Selected execution');
+  assert.equal(elements.get('browser').textContent, 'Chromium (partial selection)');
+  assert.equal(elements.get('gate-identity').hidden, false);
+  assert.equal(elements.get('artifacts').hidden, true);
+  const cards = elements.get('gate-stages').children;
+  assert.deepEqual(cards.map(card => card.children[1].textContent), ['Blocked', 'Not executed']);
+  assert.ok(cards[0].children.some(node => node.textContent === 'Additional policy violations: Unexpected skips.'));
+  assert.ok(cards[0].children.some(node => node.textContent === 'Run ID unavailable.'));
+  assert.equal(elements.get('gate-evidence-links').children[0].children[0].href, './smoke/#artifacts');
 });
 
 test('restarting preview on the same port changes the selected execution after the old server stops', async t => {

@@ -11,6 +11,7 @@ import { emptyCounts, evaluateStage, fingerprintTestPopulation, readTestInstance
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
+import { createRuntimeRunId } from '../utilities/data-export.mts';
 import suitePreflight from './suite-preflight.cjs';
 
 const require = createRequire(import.meta.url);
@@ -103,7 +104,7 @@ function runNode(file, args, env, capture = false) {
 function stageEnvironment(stage) {
   return {
     ...process.env, ...safeCliEnvironment, ENV: environment, SELECTED_SUITE: stage,
-    QA_TEST_SUITE: stage, QA_CORTEX_GATE_RUN: runId, QA_CORTEX_GATE_STAGE: stage,
+    QA_TEST_SUITE: stage, QA_CORTEX_GATE_RUN: runId, QA_CORTEX_GATE_STAGE: stage, QA_CORTEX_GATE_STAGE_RUN_ID: '',
   };
 }
 
@@ -174,6 +175,9 @@ try {
           } catch {
             throw new Error('Public credential approval failed.');
           }
+          stage.runId = createRuntimeRunId();
+          env.QA_CORTEX_GATE_STAGE_RUN_ID = stage.runId;
+          save();
           const result = await runNode(launcher, [stage.suite], env);
           stage.exitCode = result.code;
           try {
