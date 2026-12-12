@@ -1,6 +1,7 @@
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
 import localReports from '../reporting/local-reports.cjs';
+import allureGenerations from '../reporting/allure-generations.cjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
@@ -29,22 +30,29 @@ if (open && mode === 'local' && !remaining.length && process.env.GITHUB_ACTIONS 
   const json = runSelection.artifact(run, paths.json);
   project.assertArtifactPath(json, false);
   if (run || regularFile(json)) {
-    const release = runSelection.lockArtifacts(run);
+    let release;
     try {
-      const index = runSelection.artifact(run, paths.reports, 'allure', 'index.html');
-      project.assertArtifactPath(index, false);
-      const report = regularFile(index);
-      if ((!report || report.mtimeMs < Date.parse(run?.startedAt)) && localReports.hasAllureResults(run)) {
+      release = runSelection.lockArtifacts(run);
+    } catch (error) {
+      if (error.code !== 'REPORT_LOCK_BUSY' || !regularFile(resolve(root, 'index.html'))) throw error;
+      console.warn('A report command is active. Serving the existing dashboard. Reopen this preview after regeneration finishes.');
+    }
+    if (release) {
+      try {
         try {
-          const status = localReports.execute('allure-generate', run);
-          if (status !== 0) console.warn('Allure generation exited with code ' + status + '. Check that Java is available.');
+          const directory = allureGenerations.resolveReport(runSelection.artifact(run, paths.reports));
+          const report = directory ? regularFile(resolve(directory, 'index.html')) : null;
+          if ((!report || report.mtimeMs < Date.parse(run?.startedAt)) && localReports.hasAllureResults(run)) {
+            const status = localReports.execute('allure-generate', run);
+            if (status !== 0) console.warn('Allure generation exited with code ' + status + '. Check that Java is available.');
+          }
         } catch (error) {
           console.warn('Allure generation failed: ' + error.message);
         }
+        await generate({ run });
+      } finally {
+        release();
       }
-      await generate({ run });
-    } finally {
-      release();
     }
   }
 }

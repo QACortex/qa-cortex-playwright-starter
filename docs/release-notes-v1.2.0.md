@@ -48,7 +48,7 @@ This release extends the managed Playwright execution, Quality Gates and reporti
 ## Reliability and defect corrections
 
 - Graceful Windows interruption records interrupted execution, stops gate progression and cleans up framework-owned processes. Completed stage evidence is preserved. Forced termination can prevent finalisation.
-- Bounded recovery for transient Windows file locks protects previously available Allure reports and preserves newly generated content for recovery if publication fails. Diagnostics identify the next recovery step.
+- Allure publishes validated, execution-bound report generations without renaming the report directory. Earlier completed reports remain available if Windows locks a file or regeneration is interrupted. Diagnostics identify the affected generation and recovery step.
 - Artifact collection handles long Windows paths more reliably. Preview serves attachment downloads, and resetting artifact filters restores the count, table and default grouping. Report links and evidence attribution use the selected execution.
 
 ## Security and controlled publication

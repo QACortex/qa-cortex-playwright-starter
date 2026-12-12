@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { syntheticSettings, validationEnvironment } from '../security/validation-fixture.mjs';
+import { syntheticSettings, validationEnvironment, writeAllureFixture } from '../security/validation-fixture.mjs';
 
 const prefix = '/synthetic-project/';
 const dataPath = 'data/execution-summary.json';
@@ -639,11 +639,11 @@ test('dashboard command prepares Allure for the selected execution and opens the
   const generated = join(root, 'generator-calls');
   write(join(cli, 'package.json'), '{}');
   write(join(cli, 'bin/allure'), `
-const { appendFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 appendFileSync('generator-calls', process.argv[3] + '\\n');
 if (process.env.FAIL_GENERATION) process.exit(3);
-writeFileSync(join(process.argv.at(-1), 'index.html'), 'generated Allure');
+(${writeAllureFixture})(process.argv.at(-1), 'generated Allure');
 `);
   write(join(rerun.folder, 'allure-results/example-result.json'), '{}');
   write(join(original.folder, 'allure-results/example-result.json'), '{}');
@@ -697,7 +697,7 @@ syncBuiltinESMExports();
 
   const first = await open(rerun);
   assert.equal(first.summary.reports.allure, true);
-  assert.equal(readFileSync(join(first.folder, 'allure/index.html'), 'utf8'), 'generated Allure');
+  assert.match(readFileSync(join(first.folder, 'allure/index.html'), 'utf8'), /generated Allure/);
   assert.equal((await open(rerun)).summary.reports.allure, true);
   assert.equal((await open()).summary.reports.allure, false);
   assert.deepEqual(readFileSync(generated, 'utf8').trim().split('\n'), [join(rerun.folder, 'allure-results')]);

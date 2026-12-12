@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { syntheticSettings, validationEnvironment } from '../security/validation-fixture.mjs';
+import { syntheticSettings, validationEnvironment, writeAllureFixture } from '../security/validation-fixture.mjs';
 
 const acquire = "const release = require('./framework/configuration/run-selection.cjs').lockArtifacts(null);";
 
@@ -92,10 +92,10 @@ test('consecutive Allure generation and dashboard previews keep the published re
   writeFileSync(join(raw, 'synthetic-result.json'), '{}');
   writeFileSync(join(dashboard, 'index.html'), 'dashboard fixture');
   writeFileSync(join(cli, 'bin', 'allure'), `
-const { existsSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const output = process.argv.at(-1);
-function generate() { writeFileSync(join(output, 'index.html'), process.env.REPORT_FIXTURE ?? 'fresh report'); }
+function generate() { (${writeAllureFixture})(output, process.env.REPORT_FIXTURE ?? 'fresh report'); }
 if (process.env.REPORT_FIXTURE === 'hold') {
   writeFileSync('generator-ready', output);
   const deadline = Date.now() + 8000;
@@ -107,20 +107,22 @@ if (process.env.REPORT_FIXTURE === 'hold') {
 } else generate();
 `);
   const command = ['framework/reporting/local-reports.cjs', 'allure-generate'];
-  const report = join(root, 'artifacts', 'reports', 'allure', 'index.html');
+  const selected = () => run('-e', `const p = require('./framework/configuration/project.cjs');
+    const report = require('./framework/reporting/allure-generations.cjs').resolveReport(p.artifactPath('reports'));
+    if (report) console.log(require('node:fs').readFileSync(require('node:path').join(report,'index.html'),'utf8'));`).stdout.trim();
   const interrupted = start(command, { REPORT_FIXTURE: 'hold' });
   const ready = join(root, 'generator-ready');
   try {
     await until(() => existsSync(ready) && readFileSync(ready, 'utf8').length > 0);
     assert.equal(existsSync(lock), true);
     await stop(interrupted);
-    assert.equal(existsSync(report), false);
+    assert.equal(selected(), '');
     const recovered = run(...command);
     assert.equal(recovered.status, 0, recovered.stderr);
     // Some hosts terminate descendants as well. Simulate a late write to the
     // destination actually passed to the generator before the interruption.
     writeFileSync(join(readFileSync(ready, 'utf8'), 'index.html'), 'abandoned output');
-    assert.equal(readFileSync(report, 'utf8'), 'fresh report');
+    assert.match(selected(), /fresh report/);
   } finally {
     await stop(interrupted);
     writeFileSync(join(root, 'finish-generator'), '');
@@ -133,7 +135,7 @@ if (process.env.REPORT_FIXTURE === 'hold') {
   for (let iteration = 0; iteration < 2; iteration++) {
     const result = run(...command);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(readFileSync(report, 'utf8'), 'fresh report');
+    assert.match(selected(), /fresh report/);
     assert.equal(existsSync(lock), false);
     const preview = start(['framework/dashboard/preview-dashboard.mjs'], { DASHBOARD_PORT: String(port) });
     try {

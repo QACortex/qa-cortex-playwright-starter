@@ -231,7 +231,8 @@ function recoverReportLock(lock) {
     }
     throw new Error(unsafe, { cause: error });
   }
-  throw new Error(`Report artifacts are locked by active process ${pid}. Stop the owning report command or wait for it to finish.`);
+  throw Object.assign(new Error(`Report artifacts are locked by active process ${pid}. Stop the owning report command or wait for it to finish.`),
+    { code: 'REPORT_LOCK_BUSY' });
 }
 
 function lockArtifacts(run) {
@@ -248,7 +249,8 @@ function lockArtifacts(run) {
       mkdirSync(lock);
     } catch (retryError) {
       if (retryError.code !== 'EEXIST') throw retryError;
-      throw new Error('Report artifacts are locked by another command. Wait for it to finish and retry.', { cause: retryError });
+      throw Object.assign(new Error('Report artifacts are locked by another command. Wait for it to finish and retry.', { cause: retryError }),
+        { code: 'REPORT_LOCK_BUSY' });
     }
   }
   const owner = join(lock, `owner-${lockHost}-${process.pid}-${randomUUID()}`);

@@ -1,7 +1,8 @@
 const { spawnSync } = require('node:child_process');
-const { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } = require('node:fs');
-const { dirname, resolve } = require('node:path');
+const { appendFileSync, readdirSync, rmSync } = require('node:fs');
+const { dirname, relative, resolve, sep } = require('node:path');
 const project = require('../configuration/project.cjs');
+const generations = require('./allure-generations.cjs');
 const { artifact, assertArtifactFile, assertArtifactTree, lockArtifacts, runArguments, selectHostedRun, selectRun } =
   require('../configuration/run-selection.cjs');
 
@@ -41,51 +42,7 @@ function hasAllureResults(run) {
   }
 }
 
-function publishAllure(staging, output, rename = renameSync) {
-  const delays = [50, 100, 200, 400];
-  const timer = new Int32Array(new SharedArrayBuffer(4));
-  function move(from, to) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        rename(from, to);
-        return;
-      } catch (error) {
-        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt === delays.length) throw error;
-        Atomics.wait(timer, 0, 0, delays[attempt]);
-      }
-    }
-  }
-  const backup = staging + '-previous';
-  let backedUp = false;
-  try {
-    mkdirSync(dirname(output), { recursive: true });
-    if (existsSync(output)) {
-      move(output, backup);
-      backedUp = true;
-    }
-    move(staging, output);
-  } catch (error) {
-    let recovery = '';
-    if (backedUp) {
-      try {
-        move(backup, output);
-      } catch {
-        recovery = ` Previous report retained at "${backup}".`;
-      }
-    }
-    throw new Error(`Could not publish Allure report (${error.code ?? 'filesystem error'}). Generated report retained at "${staging}".` +
-      recovery + ' Close programs using the report directory and retry generation for the same execution.', { cause: error });
-  }
-  if (backedUp) {
-    try {
-      rmSync(backup, { recursive: true, force: true, maxRetries: 3 });
-    } catch {
-      console.warn(`Allure report published. Could not remove previous report at "${backup}".`);
-    }
-  }
-}
-
-function execute(operation, run, launchCli = launch, rename) {
+function execute(operation, run, launchCli = launch) {
   if (operation === 'clean') return clean(run);
   if (operation === 'html') {
     const html = artifact(run, paths.html);
@@ -95,37 +52,38 @@ function execute(operation, run, launchCli = launch, rename) {
   }
   const allure = require.resolve('allure-commandline/package.json');
   const cli = resolve(dirname(allure), 'bin/allure');
-  const output = artifact(run, paths.reports, 'allure');
+  const reports = artifact(run, paths.reports);
+  let output;
   if (operation !== 'allure-open') {
     const raw = artifact(run, paths.allureResults);
-    assertArtifactTree(output);
     if (!hasAllureResults(run)) {
       throw new Error('Allure raw results unavailable for the selected execution.');
     }
-    // A generator can outlive this process. Give it a private destination so it
-    // cannot change the published report after a later command recovers the lock.
-    const staging = mkdtempSync(artifact(run, '.allure-staging-'));
-    let status;
-    let generated = false;
+    let directory;
     try {
-      status = launchCli(cli, ['generate', raw, '--clean', '--output', staging]);
-      if (status === 0) {
-        reportIndex(staging, 'Allure');
-        assertArtifactTree(staging);
-        generated = true;
-        publishAllure(staging, output, rename);
-      }
-    } finally {
-      if (!generated) rmSync(staging, { recursive: true, force: true, maxRetries: 3 });
+      directory = generations.begin(reports);
+    } catch (error) {
+      throw generations.generationError('create', reports, error);
     }
-    if (status !== 0 || operation === 'allure-generate') return status;
+    const status = launchCli(cli, ['generate', raw, '--clean', '--output', directory]);
+    if (status !== 0) return status;
+    generations.complete(reports, directory);
+    output = directory;
+    if (operation === 'allure-generate') {
+      if (process.env.QA_CORTEX_HOSTED_REPORT === '1' && process.env.PRIVATE_DIAGNOSTICS === 'true' && process.env.GITHUB_OUTPUT) {
+        appendFileSync(process.env.GITHUB_OUTPUT, 'allure_html_path=' + relative(project.root, output).split(sep).join('/') + '\n');
+      }
+      return status;
+    }
   }
+  output ??= generations.resolveReport(reports);
+  if (!output) throw new Error('Allure report unavailable for the selected execution. Run report:allure:generate for that execution.');
   reportIndex(output, 'Allure');
   assertArtifactTree(output);
   return launchCli(cli, ['open', output]);
 }
 
-module.exports = { execute, hasAllureResults, publishAllure };
+module.exports = { execute, hasAllureResults };
 
 if (require.main === module) {
   try {
@@ -133,11 +91,11 @@ if (require.main === module) {
     if (!['html', 'allure', 'allure-generate', 'allure-open', 'clean'].includes(operation)) throw new Error('Unknown report command.');
     const { id } = runArguments(args);
     const run = process.env.QA_CORTEX_HOSTED_REPORT === '1' ? selectHostedRun(id) : selectRun(id);
-    const release = lockArtifacts(run);
+    const release = operation === 'allure-open' ? null : lockArtifacts(run);
     try {
       process.exitCode = execute(operation, run) ?? 0;
     } finally {
-      release();
+      release?.();
     }
   } catch (error) {
     console.error(error instanceof SyntaxError ? 'Invalid report metadata JSON.' : error.message);

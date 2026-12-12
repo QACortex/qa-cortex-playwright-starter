@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import project from '../configuration/project.cjs';
+import allureGenerations from '../reporting/allure-generations.cjs';
 import preflight from '../configuration/suite-preflight.cjs';
 import { publicationPolicy } from './publication-policy.mjs';
 import { recordedFrameworkVersion } from '../utilities/version.mjs';
@@ -489,11 +490,12 @@ export async function preparePublicReports(reportRoot, summary, env, report, dia
     ['allure', folders.allure, root => prepareAllure(root, summary, expectedAttempts)],
   ]) {
     try {
-      if (!existsSync(resolve(reportRoot, folder, 'index.html'))) {
+      const directory = name === 'allure' ? allureGenerations.resolveReport(reportRoot, folder) : resolve(reportRoot, folder);
+      if (!directory || !existsSync(resolve(directory, 'index.html'))) {
         diagnostic(name, 'not-generated', 'No report index was found.');
         continue;
       }
-      exports.set(name, await prepare(resolve(reportRoot, folder)));
+      exports.set(name, await prepare(directory));
     } catch (error) {
       const reason = error instanceof ReportBlocked ? error.message : 'The report was unreadable or malformed.';
       diagnostic(name, 'failed-validation', reason);

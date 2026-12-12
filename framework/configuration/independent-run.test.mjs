@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { syntheticProject, validationEnvironment } from '../security/validation-fixture.mjs';
+import { syntheticProject, validationEnvironment, writeAllureFixture } from '../security/validation-fixture.mjs';
 import { isRunId } from '../utilities/data-export.mts';
 
 const execute = promisify(execFile);
@@ -227,45 +227,31 @@ test('report commands resolve exactly one run and legacy reports remain availabl
       calls.push(args);
       if (args[0] === 'generate') {
         writeFileSync(join(runs, 'latest.json'), firstPointer);
-        mkdirSync(args.at(-1), { recursive: true });
-        writeFileSync(join(args.at(-1), 'index.html'), 'isolated synthetic HTML');
+        writeAllureFixture(args.at(-1), 'isolated synthetic HTML');
       }
       return 0;
     }), 0);
     assert.deepEqual(calls[0].slice(0, -1),
       ['generate', join(runs, second.runId, 'allure-results'), '--clean', '--output']);
-    assert.equal(dirname(calls[0].at(-1)), join(runs, second.runId));
-    assert.match(basename(calls[0].at(-1)), /^\.allure-staging-/);
-    assert.deepEqual(calls[1], ['open', join(runs, second.runId, 'reports/allure')]);
+    assert.equal(dirname(calls[0].at(-1)), join(runs, second.runId, 'reports/allure-generations'));
+    assert.match(basename(calls[0].at(-1)), /^g-/);
+    assert.deepEqual(calls[1], ['open', calls[0].at(-1)]);
     assert.equal(existsSync(join(runs, first.runId, 'reports/allure')), false);
-    const output = join(runs, second.runId, 'reports/allure');
-    let staging;
-    const generate = (_cli, args) => {
-      staging = args.at(-1);
-      writeFileSync(join(staging, 'index.html'), 'new report');
+    const original = calls[0].at(-1);
+    assert.throws(() => reports.execute('allure-generate', chosen, (_cli, args) => {
+      writeFileSync(join(args.at(-1), 'index.html'), 'partial report');
       return 0;
-    };
-    const busy = () => Object.assign(new Error('Directory in use'), { code: 'EPERM' });
-    let attempts = 0;
-    assert.throws(() => reports.execute('allure-generate', chosen, generate, (from, to) => {
-      if (from === staging) {
-        attempts++;
-        throw busy();
-      }
-      renameSync(from, to);
-    }), /EPERM.*retained.*retry generation/);
-    assert.equal(attempts, 5);
-    const retained = staging;
-    assert.equal(readFileSync(join(retained, 'index.html'), 'utf8'), 'new report');
-    assert.equal(readFileSync(join(output, 'index.html'), 'utf8'), 'isolated synthetic HTML');
-    attempts = 0;
-    assert.equal(reports.execute('allure-generate', chosen, generate, (from, to) => {
-      if (from === staging && ++attempts < 3) throw Object.assign(busy(), { code: attempts === 1 ? 'EPERM' : 'EBUSY' });
-      renameSync(from, to);
+    }), /missing an index dependency.*retained/);
+    reports.execute('allure-open', chosen, (_cli, args) => assert.deepEqual(args, ['open', original]));
+    assert.equal(reports.execute('allure-generate', chosen, (_cli, args) => {
+      writeAllureFixture(args.at(-1), 'new report');
+      return 0;
     }), 0);
-    assert.equal(attempts, 3);
-    assert.notEqual(staging, retained);
-    assert.equal(readFileSync(join(output, 'index.html'), 'utf8'), 'new report');
+    reports.execute('allure-open', chosen, (_cli, args) => {
+      assert.notEqual(args[1], original);
+      assert.match(readFileSync(join(args[1], 'index.html'), 'utf8'), /new report/);
+    });
+    assert.match(readFileSync(join(original, 'index.html'), 'utf8'), /isolated synthetic HTML/);
     assert.match((await report('clean', second.runId)).stderr, /artifacts are locked/);
   } finally {
     release();

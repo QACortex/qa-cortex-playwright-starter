@@ -6,6 +6,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const repository = 'example/synthetic-project';
 
+export function writeAllureFixture(directory, title) {
+  for (const path of ['assets', 'data/test-cases', 'widgets']) mkdirSync(join(directory, path), { recursive: true });
+  writeFileSync(join(directory, 'index.html'), '<title>' + title + '</title><script src="assets/report.js"></script>');
+  writeFileSync(join(directory, 'assets/report.js'), '/* report */');
+  writeFileSync(join(directory, 'data/test-cases/1.json'), JSON.stringify({ status: 'passed' }));
+  writeFileSync(join(directory, 'widgets/summary.json'), JSON.stringify({
+    statistic: { passed: 1, failed: 0, broken: 0, skipped: 0, unknown: 0, total: 1 },
+  }));
+}
+
 // Keep executable discovery and OS settings while clearing the parent CI context.
 export function validationEnvironment(overrides = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
