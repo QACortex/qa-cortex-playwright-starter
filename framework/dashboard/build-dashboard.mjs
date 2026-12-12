@@ -46,7 +46,7 @@ function dashboardVersion(metadata, mode) {
 }
 
 const reservedStagePaths = new Set(['assets', 'data', 'stages']);
-const stageDashboardPath = suite => reservedStagePaths.has(suite) ? 'stages/' + suite : suite;
+export const stageDashboardPath = suite => reservedStagePaths.has(suite) ? 'stages/' + suite : suite;
 
 function recordedStageBrowsers(stage) {
   const devices = Object.keys(project.defaults.browserDevices);

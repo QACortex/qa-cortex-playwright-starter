@@ -86,6 +86,19 @@ export function hasRecordedExecutions() {
   return candidates('local', undefined, true).length > 0;
 }
 
+export function latestRecordedGate(mode, authorizedExecutions) {
+  let latest;
+  for (const { kind, id } of candidates(mode, authorizedExecutions, true)) {
+    if (kind !== 'gate') continue;
+    try {
+      const gate = readGate(id);
+      if (!latest || gate.endedAt > latest.endedAt ||
+          (gate.endedAt === latest.endedAt && gate.runId < latest.runId)) latest = gate;
+    } catch { /* An unreadable or invalid archive cannot establish the latest execution. */ }
+  }
+  return latest;
+}
+
 function dashboardAvailable(kind, id, mode) {
   try {
     assertArtifactFile(runPath(kind, id, 'dashboard', mode, 'index.html'));

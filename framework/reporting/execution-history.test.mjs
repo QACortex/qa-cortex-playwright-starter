@@ -386,7 +386,7 @@ test('combined history reconciles saved application counts and keeps exact execu
   const [combinedCell, singleCell, legacyCell] = runInNewContext(
     readFileSync(new URL('../dashboard/assets/history.js', import.meta.url), 'utf8') + '\napplicationRows.map(applicationCell);', {
       applicationRows: [row, rows.get(single.id), rows.get(legacy.id)],
-      document: { getElementById: element, createElement: element },
+      document: { documentElement: { dataset: {} }, getElementById: element, createElement: element },
       fetch: () => new Promise(() => {}), AbortController, URLSearchParams,
     });
   const [details] = combinedCell.children;

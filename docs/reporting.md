@@ -149,6 +149,10 @@ Direct Playwright, `npm run test:ui`, and `npm run test:debug` retain native beh
 
 ## Execution History
 
+The private loopback preview provides three primary areas. **Execution Overview** opens the latest completed independent dashboard. **Execution History** opens independent trends and flaky tests. **Quality Gates** opens the latest validated gate by its recorded completion time and offers **Gate Overview**, **Gate History**, and **Flaky Insights**. Use a Gate History row to open an earlier saved gate. A stage dashboard’s **Gate Overview** and **Back to gate overview** links return to the originating gate.
+
+Explicit run and gate preview commands still open the selected saved dashboard. An Internal preview exposes only the explicitly authorised execution. Other primary areas show an unavailable state or an empty dataset when their executions are outside that scope. Public reports do not include this navigation.
+
 Start the loopback preview from the project root and open the URL it prints. **Execution Overview** opens first. Select **Execution History** to query retained execution summaries and results. Set `$run` to a completed independent run ID or `$gate` to a Quality Gate run ID with a saved dashboard.
 
 ```powershell

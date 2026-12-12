@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
-import { collectExecutionHistory, collectHistoryOptions, hasRecordedExecutions, readGate } from '../reporting/execution-history.mjs';
+import { collectExecutionHistory, collectHistoryOptions, hasRecordedExecutions, latestRecordedGate, readGate } from '../reporting/execution-history.mjs';
 import { collectFlakyAnalytics } from '../reporting/flaky-analytics.mjs';
 import { scanText } from '../security/public-content-validation.mjs';
 
@@ -82,19 +82,21 @@ export function createHistoryPreview({ mode, prefix, context }) {
     return mode === 'local' || (mode === 'internal' && context?.kind === kind && context.id === id);
   }
   return {
+    latestGate: () => latestRecordedGate(mode, authorizedExecutions),
     resolve(relative) {
       const match = route.exec(relative);
       if (!match) return null;
       const [, kind, id, path] = match;
       if (!validId(kind, id) || !allowed(kind, id)) return null;
       const root = kind === 'independent' ? project.runPath(id, 'dashboard', mode) : project.gatePath(id, 'dashboard', mode);
+      let gate;
       if (kind === 'independent') {
         if (readRun(id, { maxBytes: 128 * 1024 }).status === 'running') return null;
       } else {
-        readGate(id);
+        gate = readGate(id);
       }
       assertArtifactFile(resolve(root, 'index.html'));
-      return { root, path };
+      return { root, path, gate };
     },
     async serve(request, response, search) {
       if (mode !== 'local' && (mode !== 'internal' || !context)) {

@@ -37,8 +37,9 @@ const application = id => id === null ? 'All applications' : recordedLabel(id);
 const executionEnvironment = row => row.environmentLabel ?? environmentLabel(row.selection.environment);
 const executionApplication = row => row.applicationName ?? application(row.selection.application);
 const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
-let kind = 'independent';
-let view = 'trends';
+const historyContext = document.documentElement.dataset;
+let kind = historyContext.historyKind === 'gate' ? 'gate' : 'independent';
+let view = historyContext.historyView === 'flaky' ? 'flaky' : 'trends';
 let request;
 let current;
 let flakyHistory;
@@ -66,7 +67,7 @@ element('theme').addEventListener('click', () => {
 });
 
 async function fetchHistory(params, signal) {
-  const response = await fetch('./history-data.json?' + params, { cache: 'no-store', signal });
+  const response = await fetch((historyContext.historyApi || './history-data.json') + '?' + params, { cache: 'no-store', signal });
   if (!response.ok) throw new Error('History unavailable.');
   const data = await response.json();
   if (data.schemaVersion !== 1) throw new Error('Unexpected history format.');
@@ -651,7 +652,8 @@ function renderSelectionDetails(target, first, last, count) {
 
 function historyIcon(name) {
   const icon = svg('svg', { class: 'ui-icon', 'aria-hidden': 'true' });
-  icon.append(svg('use', { href: './assets/icons.svg#' + name }));
+  const assets = historyContext.historyApi ? new URL('_navigation/', new URL(historyContext.historyApi, location.href)).pathname : './assets/';
+  icon.append(svg('use', { href: assets + 'icons.svg#' + name }));
   return icon;
 }
 

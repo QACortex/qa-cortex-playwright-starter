@@ -84,6 +84,13 @@ function render(summary) {
     text('overview-title', 'Selected execution');
     byId('gate-parent').hidden = false;
     byId('gate-parent-link').href = summary.gateParent;
+    if (summary.mode === 'local' || summary.mode === 'internal') {
+      const parent = gateIdentity(summary.runtimeExecution?.gateId, gateRunPattern, 'Parent gate ID');
+      if (parent) {
+        byId('gate-identity').hidden = false;
+        byId('gate-id').replaceChildren(parent);
+      }
+    }
   }
   const identity = summary.executionIdentity;
   if ((summary.mode === 'local' || summary.mode === 'internal') && showExecutionId('execution-run', identity?.runId)) {
