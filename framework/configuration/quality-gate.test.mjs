@@ -42,6 +42,14 @@ test('strict decisions distinguish flaky tests, skipped tests, interrupted resul
   const interrupted = makeReport(one('unexpected', ['interrupted']));
   assert.equal(evaluateStage(interrupted, readTestInstances(interrupted), 130, strict).reason, 'interrupted');
   assert.equal(evaluateStage(interrupted, readTestInstances(interrupted), 130, strict).accounting.interruptedInstances, 1);
+  const nativeSkipped = makeReport(one('skipped', ['interrupted']), { ...one('skipped', ['skipped'], 'skipped'), line: 2 });
+  const interruptedStage = evaluateStage(nativeSkipped, readTestInstances(nativeSkipped), 130, strict);
+  assert.equal(interruptedStage.counts.skipped, 2);
+  const reconciled = stageAccounting({ ...interruptedStage, status: 'interrupted', planned: 2 });
+  assert.equal(reconciled.skipped, 1);
+  assert.equal(reconciled.expectedSkipped, 1);
+  assert.equal(reconciled.unexpectedSkipped, 0);
+  assert.equal(reconciled.interruptedInstances, 1);
   assert.throws(() => evaluateStage(flaky, new Map(), 0, strict), /did not match discovery/);
   assert.throws(() => evaluateStage({ ...flaky, stats: {} }, readTestInstances(flaky), 0, strict), /Inconsistent/);
 });
@@ -225,6 +233,7 @@ const { mkdirSync, writeFileSync } = require('node:fs');
 const project = require('./project.cjs');
 const [suite, flag] = process.argv.slice(2);
 const listing = flag === '--list';
+if (listing && suite === process.env.PROBE_DISCOVERY_INTERRUPT) process.exit(130);
 if (suite === 'smoke' && process.env[process.env.ENV.toUpperCase() + '_SERVICE_TOKEN'] !== '') {
   throw new Error('Unused credential was passed through');
 }
@@ -247,6 +256,10 @@ else if (suite !== process.env.PROBE_MISSING) {
   mkdirSync(project.executionArtifactPath('reports', 'playwright'), { recursive: true });
   writeFileSync(project.executionArtifactPath('reports', 'json', 'results.json'), JSON.stringify(report));
   writeFileSync(project.executionArtifactPath('reports', 'playwright', 'index.html'), '<html>UNAPPROVED_RAW_REPORT</html>');
+  if (suite === process.env.PROBE_REPORT_INTERRUPT) {
+    mkdirSync(project.executionArtifactPath('allure-results'), { recursive: true });
+    writeFileSync(project.executionArtifactPath('allure-results', 'fixture-result.json'), '{}');
+  }
 }
 if (failure) process.exitCode = 17;
 else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 130;
@@ -288,6 +301,28 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   const interrupted = execute(fixture.root, 'quick', { PROBE_INTERRUPT: 'smoke' });
   assert.equal(interrupted.code, 130, interrupted.output);
   assert.equal(readRun(interrupted).summary.reason, 'interrupted');
+  const discovery = execute(fixture.root, 'release', { PROBE_DISCOVERY_INTERRUPT: 'sanity' });
+  assert.equal(discovery.code, 130, discovery.output);
+  const discovered = readRun(discovery).summary;
+  assert.equal(discovered.blockingStage, 'sanity');
+  assert.deepEqual(discovered.stages.map(stage => stage.status), ['not-executed', 'interrupted', 'not-executed']);
+  assert.equal(discovered.stages[1].interruptionPhase, 'discovery');
+  assert.ok(discovered.stages.every(stage => !stage.runId && !stage.startedAt));
+  assert.equal(stageAccounting(discovered.stages[0]).neverStarted, 1);
+
+  const allure = join(fixture.root, 'node_modules/allure-commandline');
+  mkdirSync(join(allure, 'bin'), { recursive: true });
+  writeFileSync(join(allure, 'package.json'), '{}');
+  writeFileSync(join(allure, 'bin/allure'), 'process.exitCode = 130;');
+  const reporting = execute(fixture.root, 'release', { PROBE_REPORT_INTERRUPT: 'sanity' });
+  assert.equal(reporting.code, 130, reporting.output);
+  const reportSummary = readRun(reporting).summary;
+  assert.deepEqual(reportSummary.stages.map(stage => stage.status), ['passed', 'interrupted', 'not-executed']);
+  assert.equal(reportSummary.stages[1].interruptionPhase, 'reporting');
+  assert.equal(stageAccounting(reportSummary.stages[1]).interruptedInstances, 0);
+  assert.equal(stageAccounting(reportSummary.stages[1]).executed, 1);
+  assert.equal(stageAccounting(reportSummary.stages[1]).neverStarted, 0);
+  assert.ok(existsSync(join(reporting.root, reportSummary.stages[0].artifacts.playwright)));
   const uat = execute(fixture.root, 'quick', { ENV: 'uat', GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
     GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', UAT_ACCOUNT_TOKEN: '' });
   assert.equal(uat.code, 1);

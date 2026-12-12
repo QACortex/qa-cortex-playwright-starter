@@ -260,7 +260,7 @@ test('report commands resolve exactly one run and legacy reports remain availabl
     assert.equal(readFileSync(join(output, 'index.html'), 'utf8'), 'isolated synthetic HTML');
     attempts = 0;
     assert.equal(reports.execute('allure-generate', chosen, generate, (from, to) => {
-      if (from === staging && ++attempts < 3) throw busy();
+      if (from === staging && ++attempts < 3) throw Object.assign(busy(), { code: attempts === 1 ? 'EPERM' : 'EBUSY' });
       renameSync(from, to);
     }), 0);
     assert.equal(attempts, 3);

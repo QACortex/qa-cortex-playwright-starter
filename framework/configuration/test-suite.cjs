@@ -210,13 +210,16 @@ const child = spawn(process.execPath, [
 let requestedSignal;
 const handlers = new Map(['SIGINT', 'SIGTERM'].map(signal => [signal, () => {
   requestedSignal = signal;
-  child.kill(signal);
+  // Windows broadcasts console Ctrl+C to the attached children. Sending
+  // SIGINT with child.kill would force-terminate Playwright before it can report.
+  if (process.platform !== 'win32' || signal !== 'SIGINT') child.kill(signal);
 }]));
 for (const [signal, handler] of handlers) process.on(signal, handler);
 child.once('error', error => console.error('Could not start Playwright:', error.message));
 child.once('close', async (code, signal) => {
   for (const [name, handler] of handlers) process.off(name, handler);
-  process.exitCode = code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1);
+  const interruption = requestedSignal ?? signal;
+  process.exitCode = interruption ? 128 + (constants.signals[interruption] ?? 0) : code ?? 1;
   if (run) {
     try {
       const summary = await finishRun(run.runId, { code, signal: signal ?? requestedSignal });

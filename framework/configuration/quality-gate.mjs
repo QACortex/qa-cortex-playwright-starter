@@ -69,7 +69,8 @@ let interrupted = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     interrupted = true;
-    child?.kill(signal);
+    // Attached Windows children receive the same console Ctrl+C event.
+    if (process.platform !== 'win32' || signal !== 'SIGINT') child?.kill(signal);
   });
 }
 
@@ -110,9 +111,10 @@ function stageEnvironment(stage) {
   };
 }
 
-function block(stage, reason) {
+function block(stage, reason, interruptionPhase) {
   stage.reason = reason;
   stage.status = reason === 'interrupted' ? 'interrupted' : 'blocked';
+  if (interruptionPhase && stage.status === 'interrupted') stage.interruptionPhase = interruptionPhase;
   summary.status = stage.status;
   summary.blockingStage = stage.suite;
   summary.reason = reason;
@@ -123,12 +125,16 @@ const plans = new Map();
 save();
 try {
   for (const stage of summary.stages) {
-    if (interrupted) break;
+    if (interrupted) {
+      block(stage, 'interrupted', 'discovery');
+      break;
+    }
     try {
       const env = stageEnvironment(stage.suite);
       suitePreflight.loadSuitePreflight()?.clearUnusedCredentials(stage.suite, env);
       const result = await runNode(launcher, [stage.suite, '--list', '--reporter=json', '--pass-with-no-tests'], env, true);
-      if (result.code !== 0) throw new Error('Discovery failed.');
+      if ([130, 143].includes(result.code)) interrupted = true;
+      if (interrupted || result.code !== 0) throw new Error('Discovery failed.');
       const report = JSON.parse(result.stdout);
       const instances = readTestInstances(report);
       if (report.errors.length) throw new Error('Discovery reported errors.');
@@ -146,9 +152,13 @@ try {
     } catch {
       // Evaluate this discovery failure only if the stage is reached.
     }
+    if (interrupted) {
+      block(stage, 'interrupted', 'discovery');
+      break;
+    }
     save();
   }
-  for (const stage of summary.stages) {
+  for (const stage of summary.status === 'interrupted' ? [] : summary.stages) {
     stage.startedAt = new Date().toISOString();
     stage.status = 'running';
     save();
@@ -156,7 +166,7 @@ try {
     const env = stageEnvironment(stage.suite);
     const stagePath = project.gatePath(runId, stage.suite);
     try {
-      if (interrupted) block(stage, 'interrupted');
+      if (interrupted) block(stage, 'interrupted', 'execution');
       else if (stage.planned === null) block(stage, 'discovery-error');
       else if (!stage.planned) block(stage, 'no-tests-discovered');
       else {
@@ -186,16 +196,16 @@ try {
             const report = JSON.parse(readFileSync(resolve(stagePath, paths.json), 'utf8'));
             if (report.config?.metadata?.environment !== environment) throw new Error('Unexpected result environment.');
             Object.assign(stage, evaluateStage(report, plans.get(stage.suite), result.code, policy));
-            if (interrupted || stage.reason) block(stage, interrupted ? 'interrupted' : stage.reason);
+            if (interrupted || stage.reason) block(stage, interrupted ? 'interrupted' : stage.reason, 'execution');
             else stage.status = 'passed';
           } catch {
-            block(stage, interrupted || [130, 143].includes(result.code) ? 'interrupted' : 'missing-or-invalid-result');
+            block(stage, interrupted || [130, 143].includes(result.code) ? 'interrupted' : 'missing-or-invalid-result', 'execution');
           }
           stage.endedAt = new Date().toISOString();
           stage.durationMs = Date.now() - started;
           save();
           const raw = resolve(stagePath, paths.allureResults);
-          if (!interrupted) {
+          if (stage.status !== 'interrupted') {
             let staging;
             let generated = false;
             try {
@@ -206,6 +216,10 @@ try {
                 staging = mkdtempSync(resolve(stagePath, '.allure-staging-'));
                 const cli = resolve(dirname(require.resolve('allure-commandline/package.json')), 'bin/allure');
                 const result = await runNode(cli, ['generate', raw, '--output', staging], env);
+                if (interrupted || [130, 143].includes(result.code)) {
+                  interrupted = true;
+                  throw new Error('Allure generation was interrupted.');
+                }
                 if (result.code !== 0) throw new Error('Check Java and the CLI output.');
                 runSelection.assertArtifactFile(resolve(staging, 'index.html'));
                 runSelection.assertArtifactTree(staging);
@@ -228,12 +242,12 @@ try {
           })) {
             stage.artifacts[key] = existsSync(resolve(stagePath, path)) ? `${stage.suite}/${path}` : null;
           }
-          if (interrupted) block(stage, 'interrupted');
+          if (interrupted && stage.status !== 'interrupted') block(stage, 'interrupted', 'reporting');
         }
       }
     } catch (error) {
       if (!hosted || privateDiagnostics) console.error(error);
-      block(stage, interrupted ? 'interrupted' : 'execution-error');
+      block(stage, interrupted ? 'interrupted' : 'execution-error', 'execution');
     } finally {
       stage.endedAt ??= new Date().toISOString();
       stage.durationMs ??= Date.now() - started;

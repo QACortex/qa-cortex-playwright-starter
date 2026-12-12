@@ -55,6 +55,7 @@ export function evaluateStage(report, plan, exitCode, policy) {
   let retries = 0;
   let executed = 0;
   let unexpectedSkipped = 0;
+  let observedRuntimeSkips = 0;
   let expectedSkipped = 0;
   let started = 0;
   let unresolved = 0;
@@ -67,14 +68,21 @@ export function evaluateStage(report, plan, exitCode, policy) {
     if (test.results.some(result => result.status !== 'skipped')) executed++;
     attempts += test.results.length;
     retries += test.results.filter(result => result.retry > 0).length;
-    // A runtime test.skip() can change expectedStatus in the execution report.
-    if (test.status === 'skipped' && plan.get(key).expectedStatus !== 'skipped') unexpectedSkipped++;
-    const declaredSkip = test.status === 'skipped' && plan.get(key).expectedStatus === 'skipped';
+    const interruptedAttempt = test.results.some(result => result.status === 'interrupted');
+    // Playwright can bucket interrupted attempts under its native skipped total.
+    // Discovery, plus worker evidence for runtime skips, distinguishes the cases.
+    const skipped = test.status === 'skipped' && !interruptedAttempt;
+    const declaredSkip = skipped && plan.get(key).expectedStatus === 'skipped';
+    const workerSkip = skipped && test.results.some(result => Number.isSafeInteger(result.workerIndex) && result.workerIndex >= 0);
+    if (skipped && !declaredSkip) {
+      unexpectedSkipped++;
+      if (workerSkip) observedRuntimeSkips++;
+    }
     if (declaredSkip) expectedSkipped++;
     if (test.results.some(result => result.status !== 'skipped') ||
-        (!declaredSkip && test.results.some(result => Number.isSafeInteger(result.workerIndex) && result.workerIndex >= 0))) started++;
+        (!declaredSkip && workerSkip)) started++;
     else if (!declaredSkip) unresolved++;
-    if (test.results.some(result => result.status === 'interrupted')) interruptedInstances++;
+    if (interruptedAttempt) interruptedInstances++;
     if (test.status !== 'skipped' && !test.results.some(result => result.status !== 'skipped')) {
       throw new Error('Playwright outcome has no corresponding attempt.');
     }
@@ -89,7 +97,9 @@ export function evaluateStage(report, plan, exitCode, policy) {
   else if (policy.failOnFlaky && counts.flaky) reason = 'flaky-tests';
   else reason = gatePolicy.skipViolation(policy, counts.skipped, unexpectedSkipped) ?? (!executed ? 'no-tests-executed' : null);
   const incomplete = reason === 'interrupted' || reason === 'execution-error' || report.errors.length > 0;
+  if (reason === 'interrupted') unexpectedSkipped = observedRuntimeSkips;
   const accounting = { started: !incomplete && !unresolved ? started : null, expectedSkipped, unexpectedSkipped,
+    skipped: reason === 'interrupted' ? (unresolved ? null : expectedSkipped + unexpectedSkipped) : counts.skipped,
     interruptedInstances: interruptedInstances || (incomplete ? null : 0),
     neverStarted: !incomplete && !unresolved ? 0 : null };
   return { counts, executed, attempts, retries, unexpectedSkipped, reason, accounting };
@@ -101,23 +111,26 @@ const accountingKeys = ['planned', 'started', 'executed', 'passed', 'failed', 'f
 
 export function stageAccounting(stage) {
   const planned = count(stage.planned);
-  if (stage.status === 'not-executed' || (!stage.runId && ['credential-error', 'no-tests-discovered'].includes(stage.reason))) {
+  if (stage.status === 'not-executed' || stage.interruptionPhase === 'discovery' ||
+      (!stage.runId && ['credential-error', 'no-tests-discovered'].includes(stage.reason))) {
     return Object.fromEntries(accountingKeys.map(key => [key, key === 'planned' || key === 'neverStarted' ? planned : 0]));
   }
   const final = Object.keys(emptyCounts());
   const saved = stage.accounting;
   const evidence = Boolean(saved) || (final.every(key => count(stage.counts?.[key]) !== null) &&
     final.some(key => stage.counts[key] > 0));
-  const skipped = evidence ? count(stage.counts?.skipped) : null;
+  const skipped = evidence ? count(Object.hasOwn(saved ?? {}, 'skipped') ? saved.skipped : stage.counts?.skipped) : null;
   const unexpected = count(saved?.unexpectedSkipped ?? stage.unexpectedSkipped);
   const split = skipped !== null && unexpected !== null && unexpected <= skipped;
+  const executionInterrupted = stage.status === 'interrupted' && stage.interruptionPhase !== 'reporting';
   return {
-    planned, started: stage.status === 'interrupted' ? null : count(saved?.started),
+    planned, started: executionInterrupted ? null : count(saved?.started),
     executed: evidence ? count(stage.executed) : null,
     ...Object.fromEntries(final.map(key => [key, evidence ? count(stage.counts?.[key]) : null])),
+    skipped,
     expectedSkipped: split ? skipped - unexpected : null, unexpectedSkipped: split ? unexpected : null,
-    neverStarted: stage.status === 'interrupted' ? null : count(saved?.neverStarted),
-    interruptedInstances: stage.status === 'interrupted' && saved?.interruptedInstances === 0
+    neverStarted: executionInterrupted ? null : count(saved?.neverStarted),
+    interruptedInstances: executionInterrupted && saved?.interruptedInstances === 0
       ? null : count(saved?.interruptedInstances),
     retries: evidence ? count(stage.retries) : null,
   };
