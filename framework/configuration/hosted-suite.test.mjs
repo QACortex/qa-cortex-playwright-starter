@@ -118,6 +118,7 @@ test('Public builds require this attempt and cannot publish stale, missing or pr
   assert.ok(names.every(name => !/^(?:summary\.json|latest\.json)$|last-run|runtime-diagnostics|runtime-exports|test-results/.test(name)));
   const path = join(output, 'data/execution-summary.json');
   const original = readFileSync(path, 'utf8');
+  assert.equal(JSON.parse(original).independentOutcomes, undefined);
   assert.equal(JSON.parse(original).reports.playwright, true, result.log);
   assert.doesNotMatch(original, new RegExp(first.id + '|private-synthetic-value|fixture-public-token|reportDigest|workflowRun'));
   for (const overrides of [

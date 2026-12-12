@@ -353,13 +353,14 @@ function chartDetails(plot, record, detail) {
 }
 
 function describeMark(plot, node, detail, record) {
+  const tooltip = record ? [detail, 'Outcome counts: ' + countText(record.counts), 'Duration: ' + duration(record.durationMs)].join(' · ') : detail;
   node.setAttribute('tabindex', '0');
   node.setAttribute('role', record ? 'button' : 'img');
-  node.setAttribute('aria-label', detail);
-  node.append(svg('title', {}, detail));
-  node.addEventListener('focus', () => { plot.readout.textContent = detail; });
+  node.setAttribute('aria-label', tooltip);
+  node.append(svg('title', {}, tooltip));
+  node.addEventListener('focus', () => { plot.readout.textContent = tooltip; });
   node.addEventListener('blur', () => { plot.readout.textContent = ''; });
-  node.addEventListener('pointerenter', () => { plot.readout.textContent = detail; });
+  node.addEventListener('pointerenter', () => { plot.readout.textContent = tooltip; });
   node.addEventListener('pointerleave', () => {
     if (document.activeElement !== node) plot.readout.textContent = '';
   });
@@ -437,7 +438,7 @@ function resultChart(records) {
       zero = true;
       bars.append(svg('circle', { cx: x(index), cy: y(0), r: 4, class: 'zero' }));
     }
-    describeMark(plot, bars, detail + ' · ' + countText(record.counts), record);
+    describeMark(plot, bars, detail, record);
   }
   chartLegend(target, [...outcomes.map(key => [key, label(key)]),
     ...(zero ? [['zero', 'Confirmed zero tests']] : []),
@@ -825,6 +826,22 @@ function browserOccurrences(browsers) {
   return list;
 }
 
+function rankingRate(rate) {
+  const result = html('div');
+  result.className = 'history-ranking-rate';
+  result.append(html('span', flakyPercent(rate)));
+  if (Number.isFinite(rate) && rate >= 0 && rate <= 100) {
+    const meter = html('meter');
+    meter.min = 0;
+    meter.max = 100;
+    meter.value = rate;
+    meter.setAttribute('aria-label', 'Test flaky rate');
+    meter.setAttribute('aria-valuetext', flakyPercent(rate));
+    result.append(meter);
+  }
+  return result;
+}
+
 let rankingDetailSequence = 0;
 function rankingDetails(item, records, testTitle) {
   const references = item.executions;
@@ -909,6 +926,18 @@ function rankingDetails(item, records, testTitle) {
       facts.append(identity);
     }
     panel.append(html('h3', 'Execution details'), facts);
+    if (item.browserRates?.length) {
+      const breakdown = html('dl');
+      breakdown.className = 'history-ranking-browser-rates';
+      breakdown.setAttribute('aria-label', 'Flaky rate by browser for this test');
+      for (const entry of item.browserRates) {
+        const metric = html('div');
+        metric.append(html('dt', browserName(entry.browser)), html('dd',
+          flakyPercent(entry.flakyRate) + ' · ' + number(entry.occurrences) + ' flaky / ' + number(entry.eligibleInstances) + ' eligible'));
+        breakdown.append(metric);
+      }
+      panel.append(breakdown);
+    }
     if (count) {
       panel.append(region, more);
       reveal(3);
@@ -941,7 +970,7 @@ function renderRanking(target, ranking, records, empty, emptyClass) {
       browserOccurrences(item.browsers));
     test.append(ownership);
     const { toggle, row } = rankingDetails(item, byId, title);
-    target.append(dataRow([test, number(item.occurrences), number(item.eligibleInstances), flakyPercent(item.flakyRate), toggle]), row);
+    target.append(dataRow([test, number(item.occurrences), number(item.eligibleInstances), rankingRate(item.flakyRate), toggle]), row);
   }
 }
 

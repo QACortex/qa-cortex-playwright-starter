@@ -136,7 +136,37 @@ th:last-child, td:last-child { text-align: right; white-space: nowrap; }
 tbody th, tbody td { font-size: .88rem; }
 tbody tr:last-child > * { border-bottom: 0; }
 
-.gate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+.gate-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1.5rem; }
+.gate-grid > .gate-card { position: relative; }
+.gate-card + .gate-card::before {
+  content: ''; position: absolute; inset-inline-start: -1.05rem; inset-block-start: 1.4rem;
+  inline-size: .45rem; block-size: .45rem; border-block-start: 1px solid var(--muted);
+  border-inline-end: 1px solid var(--muted); transform: rotate(45deg); pointer-events: none;
+}
+.gate-grid:has(> :nth-child(5)) { grid-auto-flow: row; grid-auto-columns: minmax(0, 1fr); }
+.gate-grid:has(> :nth-child(5)) .gate-card + .gate-card::before {
+  inset-inline-start: 1.35rem; inset-block-start: -1.1rem; transform: rotate(135deg);
+}
+@media (max-width: 60rem) {
+  .gate-grid { grid-auto-flow: row; grid-auto-columns: minmax(0, 1fr); }
+  .gate-grid > .gate-card + .gate-card::before {
+    inset-inline-start: 1.35rem; inset-block-start: -1.1rem; transform: rotate(135deg);
+  }
+}
+.overview-outcomes { margin-block-start: .75rem; padding: .8rem; }
+.overview-outcomes small { display: block; color: var(--muted); }
+.overview-outcomes table { min-inline-size: 44rem; }
+.overview-outcomes td { overflow-wrap: anywhere; }
+.overview-outcomes td:nth-child(3) { white-space: nowrap; }
+@media (min-width: 64rem) {
+  #execution-statistics .stat-grid:has(#overview-retry-stat:not([hidden])) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+.stat button[id^='outcome-'], #overview-outcome-close {
+  color: var(--accent); border: 1px solid var(--line); background: var(--surface-strong);
+  border-radius: .35rem; padding: .25rem .45rem; font: inherit; cursor: pointer;
+}
+.stat button[id^='outcome-']:focus-visible, #overview-outcome-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stat button[id^='outcome-'][aria-pressed='true'] { border-color: var(--accent); }
 .stat-grid.gate-accounting { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
 .gate-accounting .gate-count-unavailable { font-size: 1rem; }
 .gate-accounting [data-metric='passed'] dd { color: var(--positive); }

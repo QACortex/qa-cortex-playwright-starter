@@ -181,6 +181,85 @@ function renderApplicationView(summary, application) {
     text(`${name}-counts`, result?.counts && !['unavailable', 'not-run'].includes(result.status) && ['passed', 'failed', 'flaky', 'skipped'].map(key => `${label(key)} ${displayNumber(result.counts[key])}`).join(' · ') || '—');
   }
   renderDownloads(summary, application?.id);
+  if (summary.runtimeExecution?.type === 'independent' && ['local', 'internal'].includes(summary.mode)) {
+    renderIndependentOutcomes(summary, application);
+  }
+}
+
+let selectedOverviewOutcome;
+function renderIndependentOutcomes(summary, application) {
+  const outcomes = ['passed', 'failed', 'flaky', 'skipped'];
+  const rows = Array.isArray(summary.independentOutcomes) ? summary.independentOutcomes.filter(row =>
+    (!application || row.application === application.id) && (summary.browser === 'all' || row.browser === summary.browser)) : null;
+  const retryStat = byId('overview-retry-stat');
+  retryStat.hidden = false;
+  text('overview-retries', rows ? displayNumber(rows.reduce((count, row) =>
+    count + row.attempts.filter(attempt => attempt.retry > 0).length, 0)) : 'Unavailable');
+  const panel = byId('overview-outcomes');
+  const region = byId('overview-outcome-region');
+  const table = byId('overview-outcome-rows');
+  const applications = new Map((summary.applications ?? []).map(({ id, name }) => [id, name]));
+
+  function show() {
+    panel.hidden = !selectedOverviewOutcome;
+    for (const outcome of outcomes) byId('outcome-' + outcome).setAttribute('aria-pressed', String(outcome === selectedOverviewOutcome));
+    if (panel.hidden) return;
+    const matching = rows?.filter(row => row.outcome === selectedOverviewOutcome);
+    text('overview-outcome-title', label(selectedOverviewOutcome) + ' logical tests');
+    text('overview-outcome-status', !matching ? 'Test outcome details are unavailable for this execution.'
+      : matching.length ? displayNumber(matching.length) + ' matching test instances' : 'No test instances have this outcome.');
+    region.hidden = !matching?.length;
+    table.replaceChildren();
+    for (const item of matching ?? []) {
+      const row = table.insertRow();
+      const identity = row.insertCell();
+      identity.textContent = item.title;
+      const native = document.createElement('small');
+      native.textContent = (item.caseId ? 'Case ID ' + item.caseId + ' · ' : '') + 'Native ID ' + item.nativeId;
+      identity.append(native);
+      for (const value of [applications.get(item.application) ?? (item.application || 'Unavailable'),
+        label(item.browser), displayNumber(item.repeat), label(item.outcome)]) row.insertCell().textContent = value;
+      const evidence = row.insertCell();
+      const attempts = document.createElement('details');
+      const toggle = document.createElement('summary');
+      toggle.textContent = item.attempts.length ? displayNumber(item.attempts.length) +
+        (item.attempts.length === 1 ? ' attempt' : ' attempts') : 'No recorded attempts';
+      attempts.append(toggle);
+      for (const attempt of item.attempts) {
+        const entry = document.createElement('p');
+        entry.textContent = (attempt.retry ? 'Retry ' + attempt.retry : 'Initial attempt') + ' · ' + label(attempt.status) +
+          ' · ' + (attempt.durationMs == null ? 'Duration unavailable' : displayDuration(attempt.durationMs / 1000));
+        for (const file of summary.artifacts ?? []) {
+          if (file.testId === item.nativeId && file.browser === item.browser && file.repeatIndex === item.repeat &&
+              file.retry === attempt.retry && safeDownload(file.path)) entry.append(' · ', download(file, file.type || file.name));
+        }
+        attempts.append(entry);
+      }
+      if (summary.reports?.playwright) {
+        const link = document.createElement('a');
+        link.href = './playwright/' + (item.reportLink ? '#?testId=' + encodeURIComponent(item.nativeId) : '');
+        link.textContent = item.reportLink ? 'Open Playwright test report' : 'Open execution Playwright report';
+        attempts.append(link);
+      }
+      evidence.append(attempts);
+    }
+  }
+  for (const outcome of outcomes) {
+    const button = byId('outcome-' + outcome);
+    button.hidden = false;
+    button.onclick = () => {
+      selectedOverviewOutcome = outcome;
+      show();
+      byId('overview-outcome-title').focus();
+    };
+  }
+  byId('overview-outcome-close').onclick = () => {
+    const trigger = byId('outcome-' + selectedOverviewOutcome);
+    selectedOverviewOutcome = undefined;
+    show();
+    trigger?.focus();
+  };
+  show();
 }
 
 function gateIdentity(id, pattern, label) {

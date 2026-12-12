@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { syntheticSettings, validationEnvironment } from '../security/validation-fixture.mjs';
@@ -138,6 +139,47 @@ test('quick links are opt-in and reject invalid destinations across dashboard ty
   const result = local.build('local', local.original.id);
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(readFileSync(join(local.original.folder, 'dashboard/local/index.html'), 'utf8'), /quick-links|undefined\/actions/);
+});
+
+test('managed independent outcome details retain distinct retries and repetitions without raw errors', async t => {
+  const { root, latest, build } = fixture(t);
+  const { independentOutcomes } = await import(pathToFileURL(join(root, 'framework/dashboard/build-dashboard.mjs')));
+  const reportPath = join(latest.folder, 'reports/json/results.json');
+  const report = JSON.parse(readFileSync(reportPath));
+  const native = (status, ...attempts) => ({ projectName: 'chromium', status,
+    expectedStatus: status === 'skipped' ? 'skipped' : 'passed',
+    results: attempts.map((status, retry) => ({ status, retry, duration: 0, error: { message: 'private-probe-value' } })),
+  });
+  const spec = (id, ...tests) => ({
+    id, title: 'CASE-1 ' + id, file: 'records.spec.ts', line: 1, column: 1, tests,
+  });
+  report.suites[0].specs = [spec('clean', native('expected', 'passed'))];
+  const run = { status: 'completed', application: 'records' };
+  const integrity = { reportIntegrity: true };
+  const retryCount = rows => rows.flatMap(row => row.attempts).filter(attempt => attempt.retry > 0).length;
+  assert.equal(retryCount(independentOutcomes(report, integrity, run, null)), 0);
+  report.config.projects = [{ name: 'chromium', repeatEach: 2 }];
+  report.suites[0].specs[0].tests.push(native('expected', 'passed'));
+  const repeated = independentOutcomes(report, integrity, run, null);
+  assert.deepEqual(repeated.map(row => row.repeat), [0, 1]);
+  assert.equal(retryCount(repeated), 0);
+  report.suites[0].specs[0].tests.pop();
+  report.suites[0].specs.push(spec('failed-a', native('unexpected', 'failed', 'failed')),
+    spec('failed-b', native('unexpected', 'failed', 'failed')),
+    spec('flaky', native('flaky', 'failed', 'passed')), spec('skipped', native('skipped')));
+  Object.assign(report.stats, { expected: 1, unexpected: 2, flaky: 1, skipped: 1 });
+  write(reportPath, JSON.stringify(report));
+  const result = build('local', latest.id);
+  assert.equal(result.status, 0, result.stderr);
+  const view = JSON.parse(readFileSync(join(latest.folder, 'dashboard/local', dataPath)));
+  const rows = view.independentOutcomes;
+  assert.equal(retryCount(rows), 3);
+  assert.equal(rows.length, view.statistics.total);
+  assert.deepEqual(rows.map(row => row.outcome), ['passed', 'failed', 'failed', 'flaky', 'skipped']);
+  assert.deepEqual(rows[3].attempts.map(attempt => attempt.status), ['failed', 'passed']);
+  assert.doesNotMatch(JSON.stringify(rows), /private-probe-value/);
+  delete report.suites[0].specs[0].tests[0].results[0].retry;
+  assert.equal(independentOutcomes(report, integrity, run, null), null);
 });
 
 test('missing private HTML or JSON keeps evidence scoped to the selected run', t => {
@@ -517,6 +559,48 @@ test('dashboard layout and navigation work across widths and themes', {
     assert.equal(await page.getByRole('link', { name: 'Execution History' }).getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('#history-theme').evaluate(button => button.getBoundingClientRect().right), overviewThemeRight);
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+  }
+  await page.goto('http://dashboard.test/index.html');
+  await page.locator('#outcome-passed').click();
+  assert.equal(await page.locator('#overview-retries').innerText(), 'Unavailable');
+  assert.match(await page.locator('#overview-outcome-status').innerText(), /details are unavailable/);
+  assert.equal(await page.locator('#overview-outcome-region').isVisible(), false);
+
+  summary.browser = 'all';
+  summary.applications = [{ id: 'records', name: 'Records', statistics: { passed: 2 } },
+    { id: 'reviews', name: 'Reviews', statistics: { failed: 1 } }];
+  summary.independentOutcomes = [
+    ...[0, 1].map(repeat => ({ nativeId: 'record', title: 'Record', application: 'records', browser: 'chromium',
+      repeat, outcome: 'passed', attempts: [{ retry: 0, status: 'passed' }] })),
+    { nativeId: 'review', title: 'Review', application: 'reviews', browser: 'firefox', repeat: 0, outcome: 'failed',
+      attempts: [{ retry: 0, status: 'failed' }, { retry: 1, status: 'failed' }] },
+  ];
+  await page.goto('http://dashboard.test/index.html');
+  await page.locator('#application-filter').selectOption('records');
+  assert.equal(await page.locator('#overview-retries').innerText(), '0');
+  await page.locator('#outcome-passed').click();
+  assert.deepEqual(await page.locator('#overview-outcome-rows td:nth-child(4)').allTextContents(), ['0', '1']);
+  await page.locator('#application-filter').selectOption('reviews');
+  assert.equal(await page.locator('#overview-retries').innerText(), '1');
+  assert.match(await page.locator('#overview-outcome-status').innerText(), /No test instances/);
+  await page.locator('#outcome-failed').click();
+  assert.deepEqual(await page.locator('#overview-outcome-rows td:nth-child(3)').allTextContents(), ['Firefox']);
+
+  summary.qualityGate = {
+    strategy: 'certification', status: 'interrupted', environment: 'qa', blockingStage: 'verify', reason: 'interrupted',
+    stages: [{ suite: 'prepare', status: 'passed' }, { suite: 'verify', status: 'interrupted' },
+      { suite: 'finish', status: 'not-executed' }],
+  };
+  for (const [width, flow] of [[1280, 'column'], [390, 'row']]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('http://dashboard.test/index.html');
+    const cards = page.locator('#gate-stages .gate-card');
+    await cards.last().waitFor();
+    assert.deepEqual(await cards.locator('h3').allTextContents(), ['Prepare', 'Verify', 'Finish']);
+    assert.deepEqual(await cards.locator('.status').allTextContents(), ['Passed', 'Interrupted', 'Not executed']);
+    assert.equal(await cards.first().evaluate(card => card.ownerDocument.defaultView.getComputedStyle(card, '::before').content), 'none');
+    assert.equal(await cards.nth(1).evaluate(card => card.ownerDocument.defaultView.getComputedStyle(card, '::before').content), '""');
+    assert.equal(await page.locator('#gate-stages').evaluate(grid => grid.ownerDocument.defaultView.getComputedStyle(grid).gridAutoFlow), flow);
   }
 });
 

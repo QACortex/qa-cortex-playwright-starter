@@ -14,7 +14,11 @@ function rates(counts) {
 }
 
 function addEligible(target, eligible) {
-  for (const [identity, count] of eligible) target.set(identity, (target.get(identity) ?? 0) + count);
+  for (const [identity, browsers] of eligible) {
+    if (!target.has(identity)) target.set(identity, new Map());
+    const counts = target.get(identity);
+    for (const [browser, count] of browsers) counts.set(browser, (counts.get(browser) ?? 0) + count);
+  }
 }
 
 function measure(units) {
@@ -92,12 +96,18 @@ function summarize(entries) {
     ranking: [...ranked.values()].sort((a, b) => b.occurrences - a.occurrences ||
       compare(b.lastFlakyAt, a.lastFlakyAt) || compare(a.identity, b.identity))
       .map(({ identity, file, titlePath, applications, applicationName, nativeTestId, occurrences, browsers, lastFlakyAt, executions }) => {
-        const eligibleInstances = eligibleByTest.get(identity);
+        const eligible = eligibleByTest.get(identity) ?? new Map();
+        const eligibleInstances = [...eligible.values()].reduce((count, instances) => count + instances, 0);
+        const browserRates = [...new Set([...eligible.keys(), ...browsers.keys()])].sort(compare).map(browser => {
+          const denominator = eligible.get(browser) ?? null;
+          const occurrences = browsers.get(browser) ?? 0;
+          return { browser, occurrences, eligibleInstances: denominator, flakyRate: denominator ? occurrences / denominator * 100 : null };
+        });
         return {
           file, titlePath, application: applications.size === 1 ? [...applications][0] : null, occurrences, lastFlakyAt,
           ...(applications.size === 1 && applicationName && { applicationName }),
           ...(nativeTestId && { nativeTestId }),
-          eligibleInstances, flakyRate: occurrences / eligibleInstances * 100,
+          eligibleInstances, flakyRate: eligibleInstances ? occurrences / eligibleInstances * 100 : null, browserRates,
           browsers: [...browsers].sort(([a], [b]) => compare(a, b)).map(([browser, occurrences]) => ({ browser, occurrences })),
           executions: [...executions.values()].map(({ id, dashboardAvailable, stages }) => ({ id, dashboardAvailable, stages: [...stages] })),
         };

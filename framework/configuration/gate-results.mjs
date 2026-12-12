@@ -33,7 +33,8 @@ export function readTestInstances(report) {
           }
           repeats.set(base, repeat + 1);
           const key = repeat ? JSON.stringify([test.projectName, caseId, repeat]) : base;
-          instances.set(key, { ...test, caseId });
+          instances.set(key, { ...test, caseId, nativeId: spec.id, file: spec.file, title: spec.title, repeat,
+            reportLink: spec.tests.length === 1 });
         }
       }
       if (suite.suites !== undefined) visit(suite.suites);

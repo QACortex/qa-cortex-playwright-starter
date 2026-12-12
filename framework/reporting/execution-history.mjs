@@ -209,7 +209,11 @@ function resultMetrics(report, { testScope, application: recordedApplication, ap
             if (!testLevel.browsers.has(test.projectName)) testLevel.browsers.set(test.projectName, emptyCounts());
             testLevel.browsers.get(test.projectName)[outcome]++;
             testLevel.counts[outcome]++;
-            if (outcome !== 'skipped') testLevel.eligibleByTest.set(identity, (testLevel.eligibleByTest.get(identity) ?? 0) + 1);
+            if (outcome !== 'skipped') {
+              if (!testLevel.eligibleByTest.has(identity)) testLevel.eligibleByTest.set(identity, new Map());
+              const eligible = testLevel.eligibleByTest.get(identity);
+              eligible.set(test.projectName, (eligible.get(test.projectName) ?? 0) + 1);
+            }
             if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null,
               applicationName: applicationSnapshot?.[application]?.name, browser: test.projectName,
               nativeTestId: typeof spec.id === 'string' && /^[a-z0-9_-]{1,100}$/i.test(spec.id) ? spec.id : null });

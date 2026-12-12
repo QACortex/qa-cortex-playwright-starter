@@ -102,6 +102,14 @@
 .history-axis-label:nth-of-type(2) { text-align: center; }
 .history-chart-readout { overflow-wrap: anywhere; }
 .history-chart-readout:empty { display: none; }
+.history-ranking-rate { display: grid; gap: .2rem; }
+.history-ranking-rate meter { inline-size: 100%; min-inline-size: 3rem; block-size: .55rem; }
+.history-ranking-rate meter::-webkit-meter-bar { background: var(--surface-strong); border: 1px solid var(--line); }
+.history-ranking-rate meter::-webkit-meter-optimum-value { background: var(--accent); }
+.history-ranking-rate meter::-moz-meter-bar { background: var(--accent); }
+.history-ranking-browser-rates { display: flex; flex-wrap: wrap; gap: .45rem 1.1rem; }
+.history-ranking-browser-rates dt { font-weight: 650; }
+.history-ranking-browser-rates dd { margin: 0; }
 .history-chart svg [role='button'] { cursor: pointer; }
 .history-point-details { margin-top: .65rem; padding: .65rem; border: 1px solid var(--line); border-radius: .4rem; overflow-wrap: anywhere; }
 .history-point-details p { margin-block: .3rem; }

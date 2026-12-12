@@ -343,7 +343,7 @@ test('charts render confirmed zero, missing evidence, and disconnected series se
     { id: '1/2', breakBefore: null, points: [{ id: 'latest', flakyRate: 0 }] },
   ] }] });
   assert.match(has(svg('flaky-rate'), 'class', 'point')[0].attributes.get('aria-label'), /Flaky rate: 0%/);
-  assert.match(has(svg('flaky-occurrences'), 'class', 'point')[0].attributes.get('aria-label'), /Flaky test instances: 0$/);
+  assert.match(has(svg('flaky-occurrences'), 'class', 'point')[0].attributes.get('aria-label'), /Flaky test instances: 0 · Outcome counts:/);
   assert.match(field('flaky-rate').children.at(-1).textContent, /A trend line needs two eligible points/);
   field('filters').handlers.get('change')();
   await respond(flaky(null));
@@ -402,6 +402,12 @@ test('chart activation reveals recorded details and opens only the exact authori
   await show(href);
   const chart = field('outcomes');
   const mark = () => chart.children[1].children[0].children.find(node => node.attributes.get('role') === 'button');
+  const required = /UTC.*Outcome counts: Passed 2 · Failed 0 · Flaky 0 · Skipped 1 · Duration: 2.5 s/;
+  assert.match(mark().attributes.get('aria-label'), required);
+  for (const event of ['focus', 'pointerenter']) {
+    mark().handlers.get(event)();
+    assert.match(chart.children[3].textContent, required);
+  }
   let cancelled = false;
   mark().handlers.get('keydown')({ key: 'Enter', preventDefault() { cancelled = true; } });
   assert.equal(cancelled, true);
@@ -552,6 +558,22 @@ test('ranking expands a full-width panel and progressively reveals all saved ref
   toggle.handlers.get('click')();
   assert.equal(detail.hidden, true);
   assert.equal(toggle.attributes.get('aria-expanded'), 'false');
+});
+
+test('compact ranking uses accessible bars on a shared scale and does not make an unavailable value zero', async () => {
+  const { field, respond } = dashboard(undefined, { historyView: 'flaky' });
+  const row = (flakyRate, index) => ({ titlePath: ['Case ' + index], browsers: [], executions: [],
+    occurrences: 3 - index, eligibleInstances: 5, flakyRate });
+  await respond(options);
+  await respond(flaky(1, criteria, [0, 40, 100, null].map(row)));
+  const rows = field('flaky-ranking').children.filter((_, index) => index % 2 === 0);
+  const rates = rows.map(row => row.children[3].children[0]);
+  assert.deepEqual(rates.map(rate => rate.children[0].textContent), ['0%', '40%', '100%', 'Unavailable']);
+  assert.deepEqual(rates.slice(0, 3).map(rate => {
+    const meter = rate.children[1];
+    return [meter.min, meter.max, meter.value, meter.attributes.get('aria-valuetext')];
+  }), [[0, 100, 0, '0%'], [0, 100, 40, '40%'], [0, 100, 100, '100%']]);
+  assert.equal(rates[3].children.length, 1);
 });
 
 test('execution coverage abbreviates display IDs and copies the unchanged execution ID', async () => {

@@ -164,6 +164,32 @@ test('per-test rates include prior passes and failures but exclude skips and unr
   assert.equal(latest.browserBreakdown[0].flakyRate, 25);
 });
 
+test('ranked test browser rates use verified eligible instances, including browsers with zero occurrences', async () => {
+  const { run, collect } = await fixture();
+  const instances = [];
+  for (const [browser, eligible, flaky] of [['chromium', 8, 2], ['firefox', 8, 6], ['webkit', 4, 0]]) {
+    instances.push(...Array.from({ length: eligible }, (_, index) => instance(index < flaky ? 'flaky' : 'expected', browser)));
+  }
+  // Each report has four genuine repetitions per browser, including a
+  // separate report with declared skips that supplies no eligible instances.
+  const scenarios = tests => [spec('banking/example.spec.ts', 'Browser coverage', ...tests)];
+  const options = { repeatEach: 4, applicationSnapshot: snapshot, browsers: ['chromium', 'firefox', 'webkit'] };
+  run(1, scenarios([...instances.slice(0, 4), ...instances.slice(8, 12), ...instances.slice(16)]), options);
+  run(2, scenarios([...instances.slice(4, 8), ...instances.slice(12, 16)]), { ...options, browsers: options.browsers.slice(0, 2) });
+  run(3, scenarios([instance('skipped')]), { ...options, repeatEach: 1, browsers: ['chromium'] });
+  const metrics = collect().metrics.independent;
+  const row = metrics.ranking[0];
+  assert.equal(row.flakyRate, 40);
+  assert.equal(row.eligibleInstances, 20);
+  assert.deepEqual(row.browserRates, [
+    { browser: 'chromium', occurrences: 2, eligibleInstances: 8, flakyRate: 25 },
+    { browser: 'firefox', occurrences: 6, eligibleInstances: 8, flakyRate: 75 },
+    { browser: 'webkit', occurrences: 0, eligibleInstances: 4, flakyRate: 0 },
+  ]);
+  const narrowed = collect({ filters: { suite: 'critical', environment: 'sit', application: 'banking', browsers: ['firefox'] }, limit: 5 });
+  assert.deepEqual(narrowed.metrics.independent.ranking[0].browserRates, [row.browserRates[1]]);
+});
+
 test('trends keep compatible series, settings breaks, missing gaps and failed-test reruns separate', async () => {
   const { run, collect } = await fixture();
   const pass = [spec('one.spec.ts', 'Same test', instance('expected'))];

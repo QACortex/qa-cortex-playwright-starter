@@ -85,12 +85,25 @@
       </div>
       <dl class="stat-grid">
         <div class="stat"><dt>Total tests</dt><dd id="total">—</dd></div>
-        <div class="stat"><dt>Passed</dt><dd id="passed">—</dd></div>
-        <div class="stat"><dt>Failed</dt><dd id="failed">—</dd></div>
-        <div class="stat"><dt>Flaky</dt><dd id="flaky">—</dd></div>
-        <div class="stat"><dt>Skipped</dt><dd id="skipped">—</dd></div>
+        <div class="stat"><dt>Passed <button type="button" id="outcome-passed" aria-label="Passed test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="passed">—</dd></div>
+        <div class="stat"><dt>Failed <button type="button" id="outcome-failed" aria-label="Failed test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="failed">—</dd></div>
+        <div class="stat"><dt>Flaky <button type="button" id="outcome-flaky" aria-label="Flaky test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="flaky">—</dd></div>
+        <div class="stat"><dt>Skipped <button type="button" id="outcome-skipped" aria-label="Skipped test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="skipped">—</dd></div>
         <div class="stat"><dt>Pass rate</dt><dd id="pass-percentage">—</dd></div>
+        <div class="stat" id="overview-retry-stat" hidden><dt>Additional retries</dt><dd id="overview-retries">Unavailable</dd></div>
       </dl>
+      <section class="panel overview-outcomes" id="overview-outcomes" aria-labelledby="overview-outcome-title" hidden>
+        <div class="heading-row"><h3 id="overview-outcome-title" tabindex="-1"></h3>
+          <button type="button" id="overview-outcome-close">Close details</button>
+        </div>
+        <p class="hint" id="overview-outcome-status" role="status"></p>
+        <div class="export-table" id="overview-outcome-region" tabindex="0" role="region" aria-label="Logical test instances" hidden>
+          <table><thead><tr><th scope="col">Test case</th><th scope="col">Application</th><th scope="col">Browser</th>
+            <th scope="col">Repeat</th><th scope="col">Final outcome</th><th scope="col">Attempts and evidence</th></tr></thead>
+            <tbody id="overview-outcome-rows"></tbody>
+          </table>
+        </div>
+      </section>
       <p class="hint">Pass rate is the share of executed tests that passed without a flaky outcome. Skipped tests are excluded.</p>
     </section>
 

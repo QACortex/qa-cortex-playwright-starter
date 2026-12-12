@@ -10,7 +10,7 @@ import { isReportOutputFile, preparePublicReports } from '../security/public-rep
 import { scanJson } from '../security/public-content-validation.mjs';
 import { recordedFrameworkVersion } from '../utilities/version.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
-import { additionalGateViolations, gateAccounting, stageAccounting } from '../configuration/gate-results.mjs';
+import { additionalGateViolations, gateAccounting, readTestInstances, stageAccounting } from '../configuration/gate-results.mjs';
 import gatePolicy from '../configuration/gate-policy.cjs';
 
 const browsers = project.settings.execution.browsers;
@@ -242,6 +242,31 @@ function selectBrowser(report, selection, supported = browsers) {
   walk(report?.suites);
   return names.size === 1 ? [...names][0] : 'all';
 }
+
+export function independentOutcomes(report, summary, run, applications) {
+  if (run.status !== 'completed' || !summary.reportIntegrity || report?.errors?.length !== 0) return null;
+  try {
+    const instances = [...readTestInstances(report).values()];
+    const nativeIds = new Map();
+    const rows = instances.map(test => {
+      const { nativeId, title, file, repeat, projectName, results, status, reportLink } = test;
+      if (!/^[a-z0-9_-]{1,128}$/i.test(nativeId) || !title.trim() || title.length > 1024 || /\p{Cc}/u.test(title) ||
+          results.some(attempt => attempt.status === 'interrupted') ||
+          (!results.length && (status !== 'skipped' || test.expectedStatus !== 'skipped'))) {
+        throw new Error('Unverified native test instance.');
+      }
+      nativeIds.set(nativeId, (nativeIds.get(nativeId) ?? 0) + 1);
+      return { nativeId, title, browser: projectName, repeat, outcome: resultKeys[status], reportLink,
+        caseId: title.match(/^([a-z][a-z0-9]*[-_]\d+)\b/i)?.[1],
+        application: run.application ?? project.applicationForTestFile(file, applications),
+        attempts: results.map(({ retry, status, duration }) => ({ retry, status, durationMs: milliseconds(duration) ? duration : null })),
+      };
+    });
+    return rows.map(row => ({ ...row, reportLink: row.reportLink && nativeIds.get(row.nativeId) === 1 }));
+  } catch {
+    return null;
+  }
+}
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js', 'assets/icons.svg'];
 const historyFiles = ['history.html', 'assets/history.css', 'assets/history.js'];
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
@@ -399,6 +424,7 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
       runId: run.runId,
       ...(rerun && { rerun: true, ...(run.sourceRunId && { sourceRunId: run.sourceRunId }) }),
     };
+    if (run.executionType === 'independent') summary.independentOutcomes = independentOutcomes(report, summary, run, applicationMappings);
   }
   if (gate) {
     summary.gateParent = reservedStagePaths.has(gate.stage) ? '../../' : '../';
