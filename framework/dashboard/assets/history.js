@@ -100,9 +100,10 @@ function populate(options, preserve) {
 }
 
 function dashboardLink(record, compact = false) {
-  if (typeof record.dashboardHref !== 'string') return html('span', missing);
+  if (typeof record.dashboardHref !== 'string' || !URL.canParse(record.dashboardHref, location.href)) return html('span', missing);
   const url = new URL(record.dashboardHref, location.href);
-  if (url.origin !== location.origin || !/^\/[a-z0-9_-]+\/_executions\/(?:independent|gate)\/(?:run-[A-Za-z0-9-]+|gate-[a-f0-9]{32})\/$/.test(url.pathname)) {
+  const route = /^\/[a-z0-9_-]+\/_executions\/(independent|gate)\/(run-[A-Za-z0-9-]+|gate-[a-f0-9]{32})\/$/.exec(url.pathname);
+  if (url.origin !== location.origin || !route || route[2] !== record.id || (record.kind && route[1] !== record.kind)) {
     return html('span', missing);
   }
   const link = html('a', compact ? undefined : 'Open dashboard');
@@ -327,12 +328,33 @@ function axis(target, count, max, format, title, units, bars = false) {
     return caption;
   };
   target.replaceChildren(axisLabel(units), viewport, axisLabel('Execution order · oldest to newest'), readout);
-  return { chart, x, y, top, bottom, readout, barWidth };
+  return { chart, x, y, top, bottom, readout, barWidth, target };
 }
 
-function describeMark(plot, node, detail) {
+function chartDetails(plot, record, detail) {
+  if (!plot.details) {
+    plot.details = html('div');
+    plot.details.className = 'history-point-details';
+    plot.details.tabIndex = -1;
+    plot.details.setAttribute('role', 'group');
+    plot.details.setAttribute('aria-label', 'Chart execution details');
+    plot.target.append(plot.details);
+  }
+  const browsers = record.selection.browsers ?? [...new Set(record.stages?.flatMap(stage =>
+    stage.browsers ?? stage.browserResults?.map(result => result.browser) ?? []) ?? [])];
+  const dashboard = dashboardLink(record);
+  plot.details.replaceChildren(html('p', detail.replace(' · ' + record.id + ' · ', ' · ')), executionIdentifier(record.id), html('p', [
+    comparableLabel(record), record.kind === 'gate' && browsers.length ? browserSet(browsers) : '',
+    'Execution outcome ' + label(record.outcome), countText(record.counts), 'Duration ' + duration(record.durationMs),
+    record.comparison?.seriesId ? 'Eligible for comparison' : comparisonReason(record),
+  ].filter(Boolean).join(' · ')), dashboard);
+  if (!dashboard.href) dashboard.textContent = 'Dashboard unavailable';
+  (dashboard.href ? dashboard : plot.details).focus();
+}
+
+function describeMark(plot, node, detail, record) {
   node.setAttribute('tabindex', '0');
-  node.setAttribute('role', 'img');
+  node.setAttribute('role', record ? 'button' : 'img');
   node.setAttribute('aria-label', detail);
   node.append(svg('title', {}, detail));
   node.addEventListener('focus', () => { plot.readout.textContent = detail; });
@@ -341,13 +363,22 @@ function describeMark(plot, node, detail) {
   node.addEventListener('pointerleave', () => {
     if (document.activeElement !== node) plot.readout.textContent = '';
   });
+  if (record) {
+    const activate = () => chartDetails(plot, record, detail);
+    node.addEventListener('click', activate);
+    node.addEventListener('keydown', event => {
+      if (!['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      activate();
+    });
+  }
   plot.chart.append(node);
 }
 
-function gap(plot, x, title, boundary = false) {
+function gap(plot, x, title, boundary = false, record) {
   const marker = svg('line', { x1: x, x2: x, y1: plot.top, y2: plot.bottom, class: 'break',
     'data-history-marker': boundary ? 'break' : 'gap' });
-  describeMark(plot, marker, title);
+  describeMark(plot, marker, title, record);
 }
 
 function chartNote(target, message) {
@@ -391,7 +422,7 @@ function resultChart(records) {
     const detail = 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' + record.id;
     if (!record.counts) {
       unavailable = true;
-      gap(plot, x(index), detail + ' · Outcome counts unavailable');
+      gap(plot, x(index), detail + ' · Outcome counts unavailable', false, record);
       continue;
     }
     const bars = svg('g', {});
@@ -406,7 +437,7 @@ function resultChart(records) {
       zero = true;
       bars.append(svg('circle', { cx: x(index), cy: y(0), r: 4, class: 'zero' }));
     }
-    describeMark(plot, bars, detail + ' · ' + countText(record.counts));
+    describeMark(plot, bars, detail + ' · ' + countText(record.counts), record);
   }
   chartLegend(target, [...outcomes.map(key => [key, label(key)]),
     ...(zero ? [['zero', 'Confirmed zero tests']] : []),
@@ -457,14 +488,14 @@ function trend(target, records, group, settings) {
       const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: 4,
         class: outcome ? 'point ' + outcome : 'point' });
       describeMark(plot, dot, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
-        ' · ' + record.id + ' · ' + (outcome ? label(outcome) + ' · ' : '') + units + ': ' + format(record[field]));
+        ' · ' + record.id + ' · ' + (outcome ? label(outcome) + ' · ' : '') + units + ': ' + format(record[field]), record);
     }
   }
   for (const [index, record] of records.entries()) {
     if (!record.comparison.seriesId || !Number.isFinite(record[field])) {
       hasGap = true;
       gap(plot, x(index), 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' +
-        record.id + ' · ' + (record.comparison.seriesId ? unavailableMetricReason(record) : comparisonReason(record)));
+        record.id + ' · ' + (record.comparison.seriesId ? unavailableMetricReason(record) : comparisonReason(record)), false, record);
     }
   }
   chartLegend(target, [...(outcomeLegend ?? [['point', 'Comparable result']]),
@@ -766,21 +797,21 @@ function coverageExecution(row) {
 }
 
 function renderFlakyTrend() {
-  const group = flakyHistory.trend.find(item => item.groupId === element('flaky-group').value);
-  const selected = new Map(group?.series.flatMap(series => series.points.map(point => [point.id, point])));
-  const records = flakyHistory.records.filter(row => row.comparison.groupId === group?.groupId).reverse()
+  const choice = flakyChoices.find(item => item.series.id === element('flaky-group').value);
+  const selected = new Map(choice?.series.points.map(point => [point.id, point]));
+  const records = flakyHistory.records.filter(row => selected.has(row.id)).reverse()
     .map(row => ({ ...row, flakyRate: selected.get(row.id)?.flakyRate,
       occurrences: selected.get(row.id)?.flakyRate != null ? row.counts?.flaky : null }));
-  const eligible = records.filter(row => selected?.get(row.id));
+  const eligible = records.filter(row => Number.isFinite(row.flakyRate));
   renderSelectionDetails('flaky-group-details', eligible[0], eligible.at(-1), eligible.length);
-  const series = group && { series: group.series.map(item => ({ ...item, runIds: item.points.map(point => point.id) })) };
+  const series = choice && { series: [{ ...choice.series, runIds: [...selected.keys()] }] };
   trend(element('flaky-rate'), records, series, {
-    field: 'flakyRate', max: () => 100, format: flakyPercent, title: 'Flaky rate for the selected comparison group',
+    field: 'flakyRate', max: () => 100, format: flakyPercent, title: 'Flaky rate for the selected comparison series',
     units: 'Flaky rate', matching: flakyHistory.totals[kind]?.matchingExecutions,
   });
   trend(element('flaky-occurrences'), records, series, {
     field: 'occurrences', max: values => Math.ceil(values.reduce((maximum, row) => Math.max(maximum, row.occurrences), 4) / 4) * 4,
-    format: number, title: 'Confirmed flaky occurrences for the selected comparison group',
+    format: number, title: 'Confirmed flaky occurrences for the selected comparison series',
     units: 'Flaky test instances', matching: flakyHistory.totals[kind]?.matchingExecutions,
   });
 }
@@ -817,8 +848,24 @@ function rankingDetails(item, records, testTitle) {
   row.append(cell);
   cell.append(panel);
 
-  const list = html('ul');
-  list.className = 'history-execution-references';
+  const region = html('div');
+  region.className = 'history-reference-region';
+  region.tabIndex = 0;
+  region.setAttribute('role', 'region');
+  region.setAttribute('aria-label', 'Execution references');
+  const table = html('table');
+  table.className = 'history-execution-references';
+  const head = html('thead');
+  const headings = html('tr');
+  for (const title of ['Execution ID', 'Completed (UTC)', 'Stage', 'Execution outcome', 'Dashboard action']) {
+    const heading = html('th', title);
+    heading.scope = 'col';
+    headings.append(heading);
+  }
+  head.append(headings);
+  const body = html('tbody');
+  table.append(head, body);
+  region.append(table);
   const more = html('button');
   more.type = 'button';
   more.className = 'history-ranking-toggle';
@@ -829,17 +876,17 @@ function rankingDetails(item, records, testTitle) {
     for (; rendered < end; rendered++) {
       const reference = references[rendered];
       const record = records.get(reference.id);
-      const entry = html('li');
-      entry.append(executionIdentifier(reference.id), executionTimestamp(record?.completedAt),
-        outcomeBadge(record?.outcome), dashboardLink(reference, true));
-      if (reference.stages?.length) entry.append(html('small', reference.stages.map(recordedLabel).join(' · ')));
-      list.append(entry);
+      const stages = reference.stages?.map(recordedLabel).join(' · ');
+      const dashboard = dashboardLink({ ...reference, kind: record?.kind }, true);
+      if (!dashboard.href) dashboard.textContent = 'Dashboard unavailable';
+      body.append(dataRow([executionIdentifier(reference.id), executionTimestamp(record?.completedAt, true),
+        stages || (record?.kind === 'independent' ? 'Not applicable' : missing), outcomeBadge(record?.outcome), dashboard]));
     }
     const remaining = count - rendered;
     more.textContent = remaining <= 12 ? 'Show ' + number(remaining) + ' more ' + (remaining === 1 ? 'execution' : 'executions')
       : 'Show 12 more (' + number(remaining) + ' remaining)';
     more.hidden = !remaining;
-    return list.children[previous];
+    return body.children[previous];
   }
   more.addEventListener('click', () => {
     const first = reveal(12);
@@ -856,12 +903,16 @@ function rankingDetails(item, records, testTitle) {
     const browsers = html('div');
     browsers.append(html('strong', 'Occurrences by browser'), browserOccurrences(item.browsers));
     facts.append(last, browsers);
-    panel.append(html('h3', 'Execution details'), facts, list, more);
-    if (count) reveal(3);
-    else {
-      more.hidden = true;
-      panel.append(html('p', 'Execution references unavailable.'));
+    if (item.nativeTestId) {
+      const identity = html('div');
+      identity.append(html('strong', 'Native test ID'), html('div', item.nativeTestId));
+      facts.append(identity);
     }
+    panel.append(html('h3', 'Execution details'), facts);
+    if (count) {
+      panel.append(region, more);
+      reveal(3);
+    } else panel.append(html('p', 'Execution references unavailable.'));
   });
   return { toggle, row };
 }
@@ -886,7 +937,7 @@ function renderRanking(target, ranking, records, empty, emptyClass) {
     if (item.file) test.append(html('small', item.file));
     const ownership = html('div');
     ownership.className = 'history-ranking-ownership';
-    ownership.append(html('span', item.application ? applications.get(item.application) ?? application(item.application) : missing),
+    ownership.append(html('span', item.applicationName ?? (item.application ? applications.get(item.application) ?? application(item.application) : missing)),
       browserOccurrences(item.browsers));
     test.append(ownership);
     const { toggle, row } = rankingDetails(item, byId, title);
@@ -894,6 +945,8 @@ function renderRanking(target, ranking, records, empty, emptyClass) {
   }
 }
 
+let flakyChoices = [];
+let explicitFlakySeries = null;
 function renderFlaky(data) {
   flakyHistory = data;
   const metrics = data.metrics[kind === 'gate' ? 'qualityGate' : 'independent'];
@@ -937,15 +990,19 @@ function renderFlaky(data) {
   element('flaky-rerun-summary').textContent = `Flaky occurrences ${number(reruns.flakyOccurrences)} · Eligible instances ${number(reruns.eligibleInstances)} · Flaky rate ${flakyPercent(reruns.flakyRate)}`;
 
   const groupSelect = element('flaky-group');
-  const previous = groupSelect.value;
   const records = new Map(data.records.map(record => [record.id, record]));
-  const choices = data.trend.filter(group => group.series.length).map(group => {
-    const last = records.get(group.series.at(-1).points.at(-1).id);
-    const first = records.get(group.series[0].points[0].id);
-    return new Option(selectionCaption(first, last), group.groupId);
-  });
+  flakyChoices = data.trend.flatMap(group => group.series.map(series => ({
+    series, eligible: series.points.filter(point => Number.isFinite(point.flakyRate) && records.has(point.id)),
+  }))).filter(choice => choice.eligible.length)
+    .sort((a, b) => Date.parse(records.get(b.eligible.at(-1).id).completedAt) - Date.parse(records.get(a.eligible.at(-1).id).completedAt)
+      || records.get(b.eligible.at(-1).id).id.localeCompare(records.get(a.eligible.at(-1).id).id));
+  const choices = flakyChoices.map(({ series, eligible }) =>
+    new Option(selectionCaption(records.get(eligible[0].id), records.get(eligible.at(-1).id)), series.id));
+  const retained = explicitFlakySeries && flakyChoices.find(choice =>
+    choice.eligible.some(point => explicitFlakySeries.has(point.id)));
+  explicitFlakySeries = retained ? new Set(retained.eligible.map(point => point.id)) : null;
   groupSelect.replaceChildren(...(choices.length ? choices : [new Option(missing, '')]));
-  if (choices.some(option => option.value === previous)) groupSelect.value = previous;
+  groupSelect.value = retained?.series.id ?? choices[0]?.value ?? '';
   groupSelect.disabled = !choices.length;
   renderFlakyTrend();
   showMatching(data);
@@ -1004,7 +1061,11 @@ for (const step of ['setup', 'suite', 'report']) {
 form.addEventListener('submit', event => event.preventDefault());
 form.addEventListener('change', () => void refresh(false));
 seriesSelect.addEventListener('change', renderComparison);
-element('flaky-group').addEventListener('change', renderFlakyTrend);
+element('flaky-group').addEventListener('change', () => {
+  const choice = flakyChoices.find(item => item.series.id === element('flaky-group').value);
+  explicitFlakySeries = choice ? new Set(choice.eligible.map(point => point.id)) : null;
+  renderFlakyTrend();
+});
 for (const name of ['trends', 'flaky']) {
   element(name + '-view').addEventListener('click', () => {
     if (view === name) return;
@@ -1017,6 +1078,7 @@ for (const name of ['independent', 'gate']) {
   element(name).addEventListener('click', () => {
     if (kind === name) return;
     kind = name;
+    explicitFlakySeries = null;
     seriesSelect.value = '';
     for (const choice of ['independent', 'gate']) element(choice).setAttribute('aria-pressed', String(choice === kind));
     void refresh(true);

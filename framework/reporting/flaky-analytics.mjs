@@ -64,14 +64,18 @@ function summarize(entries) {
       if (!browserCounts.has(browser)) browserCounts.set(browser, emptyCounts());
       addCounts(browserCounts.get(browser), result);
     }
-    for (const { identity, file, titlePath, application, browser, completedAt, suite } of measurement.flaky) {
+    for (const { identity, file, titlePath, application, applicationName, nativeTestId, browser, completedAt, suite } of measurement.flaky) {
       if (!ranked.has(identity)) ranked.set(identity, { file, titlePath, applications: new Set(), occurrences: 0,
-        browsers: new Map(), lastFlakyAt: null, executions: new Map(), identity });
+        browsers: new Map(), lastFlakyAt: null, executions: new Map(), identity, applicationName: null, nativeTestId });
       const item = ranked.get(identity);
+      if (item.nativeTestId !== nativeTestId) item.nativeTestId = null;
       item.applications.add(application);
       item.occurrences++;
       item.browsers.set(browser, (item.browsers.get(browser) ?? 0) + 1);
-      if (item.lastFlakyAt === null || completedAt > item.lastFlakyAt) item.lastFlakyAt = completedAt;
+      if (item.lastFlakyAt === null || completedAt > item.lastFlakyAt) {
+        item.lastFlakyAt = completedAt;
+        item.applicationName = applicationName ?? null;
+      }
       if (lastFlakyAt === null || completedAt > lastFlakyAt) lastFlakyAt = completedAt;
       if (!item.executions.has(record.id)) item.executions.set(record.id, {
         id: record.id, dashboardAvailable: record.dashboardAvailable, stages: new Set(),
@@ -87,10 +91,12 @@ function summarize(entries) {
       .map(([browser, counts]) => ({ browser, counts, ...rates(counts) })),
     ranking: [...ranked.values()].sort((a, b) => b.occurrences - a.occurrences ||
       compare(b.lastFlakyAt, a.lastFlakyAt) || compare(a.identity, b.identity))
-      .map(({ identity, file, titlePath, applications, occurrences, browsers, lastFlakyAt, executions }) => {
+      .map(({ identity, file, titlePath, applications, applicationName, nativeTestId, occurrences, browsers, lastFlakyAt, executions }) => {
         const eligibleInstances = eligibleByTest.get(identity);
         return {
           file, titlePath, application: applications.size === 1 ? [...applications][0] : null, occurrences, lastFlakyAt,
+          ...(applications.size === 1 && applicationName && { applicationName }),
+          ...(nativeTestId && { nativeTestId }),
           eligibleInstances, flakyRate: occurrences / eligibleInstances * 100,
           browsers: [...browsers].sort(([a], [b]) => compare(a, b)).map(([browser, occurrences]) => ({ browser, occurrences })),
           executions: [...executions.values()].map(({ id, dashboardAvailable, stages }) => ({ id, dashboardAvailable, stages: [...stages] })),
@@ -113,7 +119,7 @@ export function collectFlakyAnalytics(options) {
     categories[category].push({ record, measurement });
     return {
       id: record.id, kind: record.kind, executionType: record.executionType, sourceRunId: record.sourceRunId,
-      completedAt: record.completedAt, selection: record.selection, dashboardAvailable: record.dashboardAvailable,
+      completedAt: record.completedAt, durationMs: record.durationMs, selection: record.selection, dashboardAvailable: record.dashboardAvailable,
       environmentLabel: record.environmentLabel, applicationName: record.applicationName,
       status: record.status, outcome: record.outcome, metricsStatus: record.metricsStatus, passRate: record.passRate,
       frameworkVersion: record.frameworkVersion, configurationSchemaVersion: record.configurationSchemaVersion,
@@ -121,7 +127,7 @@ export function collectFlakyAnalytics(options) {
       counts: measurement.counts, ...rates(measurement.counts),
       ...(testStages && { strategy: record.strategy, stages: testStages.map(({ suite, status, data }, index) => {
         const observed = measure([{ data }]);
-        return { suite, status, populationVerification: record.stages[index].populationVerification,
+        return { suite, status, browsers: record.stages[index].browsers, populationVerification: record.stages[index].populationVerification,
           coverage: observed.coverage, counts: observed.counts, ...rates(observed.counts) };
       }) }),
     };

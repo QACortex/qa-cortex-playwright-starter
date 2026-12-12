@@ -240,6 +240,88 @@ test('execution artifacts group the permitted manifest, expose details, and prev
   assert.match(node('artifact-status').textContent, /reporting policy/);
 });
 
+test('artifact facets combine recorded metadata, retain unavailable evidence, and reset', () => {
+  const { node, render } = fixture();
+  const files = [
+    { ...first, path: 'artifacts/evidence/first.zip', name: 'trace.zip', type: 'Trace ZIP',
+      attemptOutcome: 'failed', finalOutcome: 'flaky' },
+    { ...second, path: 'artifacts/evidence/second.zip', name: 'trace.zip', type: 'Trace ZIP',
+      attemptOutcome: 'passed', finalOutcome: 'passed' },
+    { path: 'artifacts/evidence/legacy.md', name: 'error-context.md', size: 10 },
+    { path: 'artifacts/proof.pdf', name: 'proof.pdf', size: 10 },
+    first,
+  ];
+  render({ ...summaryFor([first]), artifacts: files });
+  const change = (key, value) => {
+    const select = node('artifact-' + key);
+    assert.ok(select.options.some(option => option?.value === value));
+    select.value = value;
+    select.onchange();
+  };
+  assert.equal(node('artifact-count').textContent, '4 artifacts');
+  for (const [key, value] of [['purpose', 'Technical'], ['format', 'ZIP'], ['test', first.testId],
+    ['browser', 'chromium'], ['repeat', '0'], ['retry', '0'], ['attempt-outcome', 'failed'], ['final-outcome', 'flaky']]) change(key, value);
+  assert.equal(node('artifact-count').textContent, 'Showing 1 of 4 artifacts');
+  const body = node('artifact-groups').children[0].children[1].children[0].children[1];
+  assert.equal(body.children[0].children[3].children[0].children[0].href, './artifacts/evidence/first.zip?download=trace.zip');
+  node('artifact-group-attempt').checked = true;
+  node('artifact-group-attempt').onchange();
+  const grouped = node('artifact-groups').children[0].children[1].children[0].children[1];
+  assert.equal(grouped.children[0].children[0].scope, 'rowgroup');
+  assert.match(grouped.children[0].children[0].textContent, /CASE-1.*Chromium.*Repeat 0 · Retry 0/);
+  change('retry', '1');
+  assert.equal(node('artifact-empty').hidden, false);
+  node('artifact-reset').onclick();
+  assert.equal(node('artifact-count').textContent, '4 artifacts');
+  change('browser', 'Unavailable');
+  assert.equal(node('artifact-count').textContent, 'Showing 2 of 4 artifacts');
+  render({ ...summaryFor([], 'public'), artifacts: files });
+  assert.equal(node('artifact-count').textContent, '1 artifact');
+  assert.equal(node('artifact-test').options.filter(Boolean).length, 0);
+});
+
+test('artifact reset clears all nine filters and grouping repeatedly without affecting runtime filters', () => {
+  const { node, render, filter } = fixture();
+  render({ ...summaryFor([first, second]), artifacts: [
+    { ...first, path: 'artifacts/evidence/first.md', name: 'error-context.md', attemptOutcome: 'failed', finalOutcome: 'failed' },
+    { ...second, path: 'artifacts/evidence/second.zip', name: 'trace.zip', attemptOutcome: 'passed', finalOutcome: 'passed' },
+  ] });
+  filter('browser', 'firefox');
+  const reset = node('artifact-reset');
+  const group = node('artifact-group-attempt');
+  const values = {
+    category: 'Reports and diagnostics', purpose: 'Technical', format: 'Markdown', test: first.testId,
+    browser: 'chromium', repeat: '0', retry: '1', 'attempt-outcome': 'failed', 'final-outcome': 'failed',
+  };
+  const assertReset = () => {
+    reset.onclick();
+    for (const key of Object.keys(values)) assert.equal(node('artifact-' + key).value, '');
+    assert.equal(group.checked, false);
+    assert.equal(reset.disabled, true);
+    assert.equal(node('artifact-empty').hidden, true);
+    assert.equal(node('artifact-count').textContent, '2 artifacts');
+    assert.equal(node('artifact-groups').children.length, 2);
+    assert.equal(node('filter-browser').value, 'firefox');
+  };
+  group.checked = true;
+  group.onchange();
+  assert.equal(reset.disabled, false);
+  assertReset();
+  for (let cycle = 0; cycle < 3; cycle++) {
+    for (const [key, value] of Object.entries(values)) {
+      const select = node('artifact-' + key);
+      assert.ok(select.options.some(option => option?.value === value));
+      select.value = value;
+      select.onchange();
+    }
+    group.checked = true;
+    group.onchange();
+    assert.equal(node('artifact-count').textContent, 'Showing 0 of 2 artifacts');
+    assert.equal(node('artifact-empty').hidden, false);
+    assertReset();
+  }
+});
+
 test('error-context Markdown is private, distinguishable by attempt, and displayed as inert text', async () => {
   const pending = new Map();
   const { node, render } = fixture(url => new Promise(resolve => pending.set(url, resolve)));
@@ -264,12 +346,12 @@ test('error-context Markdown is private, distinguishable by attempt, and display
     assert.equal(download.download, 'error-context.md');
     const [metadata, technical] = inspectDetails(rows[index * 2 + 1], toggle);
     assert.deepEqual(metadata, [
-      'Exact file size', '123 bytes', 'Environment', 'Integration East', 'Test title', 'Case <img>',
+      'Exact file size', '123 bytes', 'Environment', 'Integration East', 'Consumer case ID', 'Unavailable', 'Test title', 'Case <img>',
       'Application', 'Unavailable', 'Browser', 'Chromium', 'Execution timestamp', 'Unavailable',
       'Repeat index', 'Unavailable', 'Retry index', String(index), 'Attempt outcome', 'Unavailable', 'Final test outcome', 'Unavailable',
     ]);
     assert.deepEqual(technical, ['Original filename', 'error-context.md', 'Relative path', artifacts[index].sourcePath,
-      'Execution ID', runId, 'Test case ID', 'Unavailable']);
+      'Execution ID', runId, 'Native test ID', 'Unavailable']);
   }
 
   const view = evidenceRows.map(row => row.children[3].children[0].children[0]);

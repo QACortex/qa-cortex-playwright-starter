@@ -264,6 +264,8 @@ test('verified gate stages attribute flaky tests from the saved mapping and reje
   assert.equal(verifiedAnalytics.records[0].comparison.coverageVerified, true);
   assert.deepEqual(verifiedAnalytics.metrics.qualityGate.ranking.map(row => [row.titlePath.at(-1), row.application]),
     [['Balance', 'original'], ['Transfer', 'payments'], ['Status', null]]);
+  assert.deepEqual(verifiedAnalytics.metrics.qualityGate.ranking.map(row => [row.applicationName, row.nativeTestId]),
+    [['Original banking', 'a'], [snapshot.payments.name, 'b'], [undefined, 'c']]);
   const rejected = forGate(mismatch);
   assert.equal(rejected.records[0].comparison.eligibility, 'unavailable');
   assert.equal(rejected.metrics.qualityGate.counts, null);

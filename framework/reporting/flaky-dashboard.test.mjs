@@ -20,6 +20,7 @@ class Element {
   get selectedOptions() { return this.children.filter(child => child.value === this.value); }
   set length(value) { this.children.length = value; }
   setAttribute(key, value) { this.attributes.set(key, value); }
+  focus() { this.focused = true; }
   addEventListener(event, handler) { this.handlers.set(event, handler); }
   append(...children) { this.children.push(...children); }
   querySelector() { return null; }
@@ -375,7 +376,7 @@ test('small charts fill the measured width and dense charts keep a scrollable pl
   await show(records.slice(0, 2));
   const chart = () => target.children[1].children[0];
   assert.equal(chart().attributes.get('width'), 900);
-  const bars = chart().children.filter(mark => mark.attributes.get('role') === 'img').map(mark => mark.children[0]);
+  const bars = chart().children.filter(mark => mark.attributes.get('role') === 'button').map(mark => mark.children[0]);
   const [first, last] = bars.map(bar => bar.attributes.get('x'));
   assert.ok(last - first > 650);
   assert.ok(bars[0].attributes.get('width') > 30);
@@ -384,7 +385,70 @@ test('small charts fill the measured width and dense charts keep a scrollable pl
   await show(records);
   assert.ok(chart().attributes.get('width') > 320);
   assert.equal(target.children[1].tabIndex, 0);
-  assert.equal(chart().children.filter(mark => mark.attributes.get('role') === 'img').length, 30);
+  assert.equal(chart().children.filter(mark => mark.attributes.get('role') === 'button').length, 30);
+});
+
+test('chart activation reveals recorded details and opens only the exact authorised execution', async () => {
+  const { field, respond } = dashboard();
+  const id = 'run-20260101T100000000Z-' + 'a'.repeat(32);
+  const href = '/synthetic-project/_executions/independent/' + id + '/';
+  const record = {
+    id, kind: 'independent', completedAt: '2026-01-01T10:00:00Z', outcome: 'passed', durationMs: 2500,
+    selection: { suite: 'sanity', environment: 'sit', browsers: ['chromium'] },
+    counts: { passed: 2, failed: 0, flaky: 0, skipped: 1 }, comparison: { seriesId: '1/1' },
+  };
+  await respond(options);
+  const show = dashboardHref => respond({ records: [{ ...record, dashboardHref }], totals: totals(1), groups: [] });
+  await show(href);
+  const chart = field('outcomes');
+  const mark = () => chart.children[1].children[0].children.find(node => node.attributes.get('role') === 'button');
+  let cancelled = false;
+  mark().handlers.get('keydown')({ key: 'Enter', preventDefault() { cancelled = true; } });
+  assert.equal(cancelled, true);
+  const info = chart.children.at(-1);
+  assert.match(info.children[0].textContent, /UTC/);
+  assert.match(info.children[2].textContent, /Sanity · SIT.*Chromium.*Passed 2.*Duration 2.5 s.*Eligible for comparison/);
+  assert.equal(info.children.at(-1).href, href);
+  assert.equal(info.children.at(-1).focused, true);
+  field('filters').handlers.get('change')();
+  await show(href.replace('a'.repeat(32), 'b'.repeat(32)));
+  mark().handlers.get('click')();
+  const unavailable = chart.children.at(-1);
+  assert.equal(unavailable.children.at(-1).textContent, 'Dashboard unavailable');
+  assert.equal(unavailable.children.at(-1).href, undefined);
+  assert.equal(unavailable.focused, true);
+});
+
+test('flaky defaults follow the newest finite eligible series and retain explicit choices through filter changes', async () => {
+  const { field, respond } = dashboard(undefined, { historyView: 'flaky' });
+  const record = (id, day) => ({
+    id, kind: 'independent', completedAt: '2026-01-0' + day + 'T00:00:00Z',
+    selection: { suite: 'sanity', environment: 'sit', application: null, browsers: ['chromium'] },
+    comparison: { seriesId: id }, counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
+  });
+  const older = record('older', 1);
+  const latest = record('latest', 2);
+  const missing = record('missing', 3);
+  const series = (id, run, flakyRate) => ({ groupId: id, series: [{ id, points: [{ id: run.id, flakyRate }] }] });
+  const records = [missing, latest, older];
+  const show = trend => respond({ ...flaky(0), records, trend, totals: totals(3) });
+  await respond(options);
+  await show([series('older-id', older, 50), series('ineligible-id', missing, null), series('latest-id', latest, 0)]);
+  const select = field('flaky-group');
+  assert.equal(select.value, 'latest-id');
+  assert.equal(select.children.length, 2);
+  select.value = 'older-id';
+  select.handlers.get('change')();
+  field('filters').handlers.get('change')();
+  await show([series('older-renumbered', older, 50), series('latest-renumbered', latest, 0)]);
+  assert.equal(select.value, 'older-renumbered');
+  field('filters').handlers.get('change')();
+  await show([series('older-renumbered', missing, null), series('latest-renumbered', latest, 0)]);
+  assert.equal(select.value, 'latest-renumbered');
+  field('filters').handlers.get('change')();
+  await show([series('only-unavailable', missing, null)]);
+  assert.equal(select.value, '');
+  assert.equal(select.disabled, true);
 });
 
 test('history explains recorded eligibility and presents browser names without changing selectors', async () => {
@@ -449,10 +513,15 @@ test('ranking expands a full-width panel and progressively reveals all saved ref
   await respond(options);
   const executions = Array.from({ length: 107 }, (_, index) => ({ id: 'gate-' + index.toString(16).padStart(32, '0'),
     stages: ['regression'], dashboardHref: null }));
-  await respond(flaky(1, criteria, [{
+  const first = executions[0];
+  first.dashboardHref = '/synthetic-project/_executions/gate/' + first.id + '/';
+  const payload = flaky(1, criteria, [{
     titlePath: ['Case'], file: 'case.spec.ts', application: 'ledger', browsers: [{ browser: 'chromium', occurrences: 107 }],
-    executions, occurrences: 107, eligibleInstances: 107, flakyRate: 100, lastFlakyAt: '2026-01-01T10:00:00Z',
-  }]));
+    executions, occurrences: 107, eligibleInstances: 107, flakyRate: 100, lastFlakyAt: '2026-01-01T10:00:00Z', nativeTestId: 'native-1',
+  }]);
+  payload.records = [{ ...first, kind: 'gate', strategy: 'release', outcome: 'blocked', completedAt: '2026-01-01T10:00:00Z',
+    selection: { environment: 'sit', application: null }, comparison: {} }];
+  await respond(payload);
   const [row, detail] = field('flaky-ranking').children;
   assert.equal(row.children.length, 5);
   const toggle = row.children[4].children[0];
@@ -463,13 +532,23 @@ test('ranking expands a full-width panel and progressively reveals all saved ref
   assert.equal(panel.children.length, 0);
   toggle.handlers.get('click')();
   assert.equal(toggle.attributes.get('aria-expanded'), 'true');
-  const [, , list, more] = panel.children;
-  assert.equal(list.children.length, 3);
-  assert.deepEqual(list.children[0].children.slice(1).map(child => child.textContent),
-    ['Unavailable', 'Unavailable', 'Unavailable', 'Regression']);
+  const [, facts, region, more] = panel.children;
+  assert.equal(facts.children.at(-1).children[1].textContent, 'native-1');
+  assert.equal(region.attributes.get('aria-label'), 'Execution references');
+  const [head, body] = region.children[0].children;
+  assert.deepEqual(head.children[0].children.map(child => [child.scope, child.textContent]),
+    ['Execution ID', 'Completed (UTC)', 'Stage', 'Execution outcome', 'Dashboard action'].map(title => ['col', title]));
+  assert.equal(body.children.length, 3);
+  const cells = body.children[0].children;
+  assert.equal(cells.length, 5);
+  assert.equal(cells[1].children[0].dateTime, payload.records[0].completedAt);
+  assert.equal(cells[2].children[0], 'Regression');
+  assert.equal(cells[3].children[0].textContent, 'Blocked');
+  assert.equal(cells[4].children[0].href, first.dashboardHref);
+  assert.equal(body.children[1].children[4].children[0].textContent, 'Dashboard unavailable');
   while (!more.hidden) more.handlers.get('click')();
-  assert.equal(list.children.length, executions.length);
-  assert.equal(list.children.at(-1).children[0].children[0].children[1].children[0].textContent, executions.at(-1).id);
+  assert.equal(body.children.length, executions.length);
+  assert.equal(body.children.at(-1).children[0].children[0].children[0].children[1].children[0].textContent, executions.at(-1).id);
   toggle.handlers.get('click')();
   assert.equal(detail.hidden, true);
   assert.equal(toggle.attributes.get('aria-expanded'), 'false');

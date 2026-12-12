@@ -64,6 +64,8 @@ function protectRanking(metrics, links) {
     for (const row of ranking) {
       row.file = safeLabel(row.file);
       row.titlePath = row.titlePath.map(safeLabel);
+      if (row.applicationName) row.applicationName = safeLabel(row.applicationName);
+      if (row.nativeTestId) row.nativeTestId = safeLabel(row.nativeTestId);
       for (const execution of row.executions) execution.dashboardHref = links.get(execution.id) ?? null;
     }
   }

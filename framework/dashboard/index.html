@@ -170,11 +170,28 @@
       <div class="panel exports">
         <p id="artifact-status" role="status">Not generated</p>
         <div id="artifact-controls" hidden>
-          <label>Category <select id="artifact-category"><option value="">All categories</option></select></label>
-          <button type="button" id="artifact-reset" disabled>Reset category</button>
+          <div class="artifact-filter-grid">
+            <label>Category <select id="artifact-category"><option value="">All categories</option></select></label>
+            <label>Purpose <select id="artifact-purpose"><option value="">All purposes</option></select></label>
+            <label>Format <select id="artifact-format"><option value="">All formats</option></select></label>
+            <label hidden>Test case <select id="artifact-test"><option value="">All tests</option></select></label>
+            <label hidden>Browser <select id="artifact-browser"><option value="">All browsers</option></select></label>
+            <label hidden>Repeat <select id="artifact-repeat"><option value="">All repeats</option></select></label>
+            <label hidden>Retry <select id="artifact-retry"><option value="">All retries</option></select></label>
+            <label hidden>Attempt outcome <select id="artifact-attempt-outcome"><option value="">All attempt outcomes</option></select></label>
+            <label hidden>Final test outcome <select id="artifact-final-outcome"><option value="">All final outcomes</option></select></label>
+          </div>
+          <div class="artifact-filter-actions">
+            <label id="artifact-grouping-control" hidden><input type="checkbox" id="artifact-group-attempt"> Group by test and attempt</label>
+            <button type="button" id="artifact-reset" disabled>
+              <svg class="ui-icon" aria-hidden="true"><use href="./assets/icons.svg#reset"></use></svg>
+              Reset artifact filters
+            </button>
+          </div>
           <p id="artifact-count" class="hint" role="status"></p>
         </div>
         <div id="artifact-groups" hidden></div>
+        <p id="artifact-empty" class="hint" hidden>No artifacts match the selected filters.</p>
       </div>
     </section>
     {{QUICK_LINKS}}

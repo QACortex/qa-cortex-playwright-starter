@@ -833,10 +833,12 @@ function artifactDetails(table, actions, name, file, summary) {
   const stored = value => typeof value === 'string' && value.trim() && value !== '—' ? value : 'Unavailable';
   evidenceDetails(table, actions, name, 'Artifact details', [
     ['Exact file size', Number.isSafeInteger(file.size) && file.size >= 0 && displayNumber(file.size) + ' bytes'],
+    ...(privateMode && file.type === 'Trace ZIP' ? [['Open trace', 'Download the ZIP, then run npx playwright show-trace <downloaded-file.zip>.']] : []),
     ...(privateMode ? [
       ['Environment', stored(environmentName(summary.environment, summary))],
     ] : []),
     ...(privateMode && attemptEvidence ? [
+      ['Consumer case ID', artifactCaseId(file.title)],
       ['Test title', stored(file.title)],
       ['Application', stored(file.application)],
       ['Browser', stored(Object.hasOwn(labels, file.browser) ? label(file.browser) : file.browser)],
@@ -851,7 +853,7 @@ function artifactDetails(table, actions, name, file, summary) {
     ...(privateMode ? [
       ['Execution ID', stored(file.runId ?? summary.executionIdentity?.runId)],
       ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate ID', stored(summary.runtimeExecution.gateId)]] : []),
-      ...(attemptEvidence ? [['Test case ID', stored(file.testId)]] : []),
+      ...(attemptEvidence ? [['Native test ID', stored(file.testId)]] : []),
     ] : []),
   ]);
 }
@@ -860,7 +862,7 @@ function artifactName(file, summary) {
   const name = file.type || file.name?.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Artifact';
   if (!['local', 'internal'].includes(summary.mode)) return name;
   const title = typeof file.title === 'string' ? file.title.trim() : '';
-  const caseLabel = title.match(/^([a-z][a-z0-9]*[-_]\d+)\b/i)?.[1] || title || file.testId;
+  const caseLabel = artifactCaseId(title) || title || file.testId;
   const context = [
     caseLabel,
     file.repeatIndex > 0 && Number.isSafeInteger(file.repeatIndex) && 'Repeat ' + file.repeatIndex,
@@ -892,6 +894,10 @@ function artifactActions(file, format, name) {
   return actions;
 }
 
+const artifactValue = value => typeof value === 'string' && value.trim() ? value.trim() : 'Unavailable';
+const artifactIndex = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : 'Unavailable';
+const artifactCaseId = title => typeof title === 'string' && title.trim().match(/^([a-z][a-z0-9]*[-_]\d+)\b/i)?.[1];
+
 function renderArtifacts(summary) {
   const privateMode = summary.mode === 'local' || summary.mode === 'internal';
   const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
@@ -902,7 +908,10 @@ function renderArtifacts(summary) {
     const format = Object.hasOwn(artifactFormats, extension) ? artifactFormats[extension] : extension?.toUpperCase() ?? 'File';
     const category = Object.hasOwn(artifactCategories, format) ? artifactCategories[format] : 'Other files';
     if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push({ file, format });
+    groups.get(category).push({ file, format, category, purpose: category === 'Business documents' ? 'Business' : 'Technical',
+      test: artifactValue(file.testId ?? file.title), testTitle: artifactValue(file.title ?? file.testId), browser: artifactValue(file.browser),
+      repeat: artifactIndex(file.repeatIndex), retry: artifactIndex(file.retry),
+      'attempt-outcome': artifactValue(file.attemptOutcome), 'final-outcome': artifactValue(file.finalOutcome) });
   }
   const status = summary.artifactStatus;
   text('artifact-status', artifacts.length ? label(status) : status === 'blocked-policy'
@@ -912,22 +921,47 @@ function renderArtifacts(summary) {
   byId('artifact-controls').hidden = !artifacts.length;
   const list = byId('artifact-groups');
   list.hidden = !artifacts.length;
-  const filter = byId('artifact-category');
   const reset = byId('artifact-reset');
-  const current = filter.value;
-  filter.length = 1;
-  for (const [category, items] of groups) filter.add(new Option(category + ' (' + displayNumber(items.length) + ')', category));
-  filter.value = groups.has(current) ? current : '';
+  const groupAttempt = byId('artifact-group-attempt');
+  byId('artifact-grouping-control').hidden = !privateMode;
+  groupAttempt.checked = privateMode && groupAttempt.checked;
+  const entries = [...groups.values()].flat();
+  const basic = ['category', 'purpose', 'format'];
+  const keys = [...basic, 'test', 'browser', 'repeat', 'retry', 'attempt-outcome', 'final-outcome'];
+  const filters = new Map(keys.map(key => [key, byId('artifact-' + key)]));
+  const testTitles = new Map(entries.map(item => [item.test, item.testTitle]));
+  const titleCounts = new Map();
+  for (const title of testTitles.values()) titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+  for (const [key, select] of filters) {
+    const counts = new Map();
+    if (privateMode || basic.includes(key)) {
+      for (const item of entries) counts.set(item[key], (counts.get(item[key]) ?? 0) + 1);
+    }
+    const previous = select.value;
+    select.length = 1;
+    if (select.parentElement) select.parentElement.hidden = counts.size === 0;
+    for (const [value, count] of counts) {
+      const testTitle = testTitles.get(value);
+      const caption = key === 'test' ? testTitle + (titleCounts.get(testTitle) > 1 ? ' · ' + value.slice(-12) : '')
+        : Object.hasOwn(labels, value) ? label(value) : value;
+      select.add(new Option(caption + ' (' + displayNumber(count) + ')', value));
+    }
+    select.value = counts.has(previous) ? previous : '';
+    select.onchange = showGroups;
+  }
 
   function showGroups() {
-    reset.disabled = !filter.value;
+    const active = [...filters].filter(([, select]) => select.value);
+    reset.disabled = !active.length && !groupAttempt.checked;
     list.replaceChildren();
-    const shown = filter.value ? groups.get(filter.value) ?? [] : artifacts;
+    const shown = entries.filter(item => active.every(([key, select]) => select.value === item[key]));
+    byId('artifact-empty').hidden = !entries.length || !!shown.length;
     text('artifact-count', shown.length === artifacts.length
       ? displayNumber(artifacts.length) + (artifacts.length === 1 ? ' artifact' : ' artifacts')
       : 'Showing ' + displayNumber(shown.length) + ' of ' + displayNumber(artifacts.length) + ' artifacts');
-    for (const [category, items] of groups) {
-      if (filter.value && filter.value !== category) continue;
+    for (const category of groups.keys()) {
+      const items = shown.filter(item => item.category === category);
+      if (!items.length) continue;
       const group = document.createElement('details');
       group.className = 'artifact-group';
       group.open = list.children.length === 0;
@@ -946,21 +980,42 @@ function renderArtifacts(summary) {
         cell.textContent = column;
         heading.append(cell);
       }
-      const body = table.createTBody();
-      for (const { file, format } of items) {
-        const row = body.insertRow();
-        const name = artifactName(file, summary);
-        for (const value of [name, format, artifactSize(file.size)]) row.insertCell().textContent = value;
-        const actions = artifactActions(file, format, name);
-        row.insertCell().append(actions);
-        artifactDetails(body, actions, name, file, summary);
+      const subgroups = new Map();
+      for (const item of items) {
+        const heading = groupAttempt.checked ? [item.testTitle, label(item.browser) === '—' ? item.browser : label(item.browser),
+          'Repeat ' + item.repeat, 'Retry ' + item.retry].join(' · ') : '';
+        const key = heading ? JSON.stringify([item.file.testId, heading]) : '';
+        if (!subgroups.has(key)) subgroups.set(key, { caption: heading, members: [] });
+        subgroups.get(key).members.push(item);
+      }
+      for (const { caption, members } of subgroups.values()) {
+        const body = table.createTBody();
+        if (caption) {
+          const header = document.createElement('th');
+          header.scope = 'rowgroup';
+          header.colSpan = 4;
+          header.textContent = caption;
+          body.insertRow().append(header);
+        }
+        for (const { file, format } of members) {
+          const row = body.insertRow();
+          const name = artifactName(file, summary);
+          for (const value of [name, format, artifactSize(file.size)]) row.insertCell().textContent = value;
+          const actions = artifactActions(file, format, name);
+          row.insertCell().append(actions);
+          artifactDetails(body, actions, name, file, summary);
+        }
       }
       region.append(table);
       group.append(toggle, region);
       list.append(group);
     }
   }
-  filter.onchange = showGroups;
-  reset.onclick = () => { filter.value = ''; showGroups(); };
+  reset.onclick = () => {
+    for (const select of filters.values()) select.value = '';
+    groupAttempt.checked = false;
+    showGroups();
+  };
+  groupAttempt.onchange = showGroups;
   showGroups();
 }

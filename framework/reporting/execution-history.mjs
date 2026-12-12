@@ -210,7 +210,9 @@ function resultMetrics(report, { testScope, application: recordedApplication, ap
             testLevel.browsers.get(test.projectName)[outcome]++;
             testLevel.counts[outcome]++;
             if (outcome !== 'skipped') testLevel.eligibleByTest.set(identity, (testLevel.eligibleByTest.get(identity) ?? 0) + 1);
-            if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null, browser: test.projectName });
+            if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null,
+              applicationName: applicationSnapshot?.[application]?.name, browser: test.projectName,
+              nativeTestId: typeof spec.id === 'string' && /^[a-z0-9_-]{1,100}$/i.test(spec.id) ? spec.id : null });
           }
         }
         if (!projects.has(test.projectName)) projects.set(test.projectName, emptyCounts());
@@ -356,6 +358,7 @@ function gateMetrics(record, raw, scope) {
     return {
       row: {
         suite: stage.suite, status: stage.status, startedAt, completedAt, reason: gatePolicy.recordedGateReason(stage.reason),
+        ...(Array.isArray(stage.browsers) && { browsers: stage.browsers.filter(browser => browsers.includes(browser)) }),
         additionalViolations: additionalGateViolations(stage, record.policy),
         durationMs: executed && integer(stage.durationMs) ? stage.durationMs : null, planned,
         executed: executed && integer(stage.executed) ? stage.executed : null,
