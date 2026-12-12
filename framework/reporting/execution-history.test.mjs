@@ -102,6 +102,36 @@ function hashTree(root) {
   return files;
 }
 
+test('gate history uses recorded policy compatibility and retains the exact recorded blocker', async () => {
+  const { root, gate, collect } = await fixture();
+  const first = gate(1);
+  const revise = (n, changes) => {
+    const id = gate(n);
+    const path = join(root, 'artifacts/quality-gates', id, 'summary.json');
+    const summary = JSON.parse(readFileSync(path, 'utf8'));
+    json(path, { ...summary, ...changes });
+    return id;
+  };
+  const second = revise(2, { status: 'blocked', blockingStage: 'regression', reason: 'unexpected-skips',
+    policy: { failOnFlaky: true, skipPolicy: 'unexpected-only' } });
+  const strict = revise(3, { policy: { failOnFlaky: true, skipPolicy: 'all' } });
+  const legacy = revise(4, { durationMs: undefined, policy: undefined });
+  const noDuration = revise(5, { durationMs: -1 });
+  const { records } = collect({ filters: { kind: 'gate' } });
+  const byId = new Map(records.map(record => [record.id, record]));
+  const record = byId.get(second);
+  assert.equal(record.blockingStage, 'regression');
+  assert.equal(record.reason, 'unexpected-skips');
+  assert.equal(record.passRate, 1);
+  assert.ok(record.comparison.seriesId);
+  assert.equal(record.comparison.seriesId, byId.get(first).comparison.seriesId);
+  assert.notEqual(record.comparison.groupId, byId.get(strict).comparison.groupId);
+  assert.equal(byId.get(legacy).policy, null);
+  assert.equal(byId.get(legacy).comparison.seriesId, null);
+  assert.equal(byId.get(noDuration).durationMs, null);
+  assert.equal(byId.get(noDuration).comparison.seriesId, null);
+});
+
 test('reconciles native outcomes, averages comparable executions and isolates changed populations and settings', async () => {
   const { root, collect, run } = await fixture();
   const initial = run(1, { outcome: 'passed' });

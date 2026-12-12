@@ -15,7 +15,7 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'specs'));
   const files = [
-    'framework/configuration/project.cjs', 'framework/configuration/defaults.ts',
+    'framework/configuration/project.cjs', 'framework/configuration/defaults.ts', 'framework/configuration/gate-policy.cjs',
     'framework/configuration/independent-run.cjs', 'framework/configuration/run-selection.cjs',
     'framework/configuration/execution-git.cjs',
     'framework/reporting/runtime-data.setup.ts', 'framework/reporting/runtime-data.reporter.ts',

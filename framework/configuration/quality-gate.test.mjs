@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { evaluateStage, fingerprintTestPopulation, readTestInstances } from './gate-results.mjs';
+import { evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances, stageAccounting } from './gate-results.mjs';
 import { repository, syntheticProject } from '../security/validation-fixture.mjs';
 import { loadFrameworkVersion } from '../utilities/version.mjs';
 
@@ -41,6 +41,7 @@ test('strict decisions distinguish flaky tests, skipped tests, interrupted resul
   assert.equal(evaluateStage(runtimeSkip, runtimePlan, 0, strict).reason, 'unexpected-skips');
   const interrupted = makeReport(one('unexpected', ['interrupted']));
   assert.equal(evaluateStage(interrupted, readTestInstances(interrupted), 130, strict).reason, 'interrupted');
+  assert.equal(evaluateStage(interrupted, readTestInstances(interrupted), 130, strict).accounting.interruptedInstances, 1);
   assert.throws(() => evaluateStage(flaky, new Map(), 0, strict), /did not match discovery/);
   assert.throws(() => evaluateStage({ ...flaky, stats: {} }, readTestInstances(flaky), 0, strict), /Inconsistent/);
 });
@@ -51,6 +52,60 @@ test('rejects invalid gate configuration on load', async () => {
     for (const name of ['quick', 'release', 'failOnFlaky', 'failOnSkipped']) assert.match(error.message, new RegExp('qualityGates\\.' + name + ':'));
     return true;
   });
+});
+
+test('reconciles repeats, browsers, skip intent and retry attempts using native evidence', () => {
+  const instance = (projectName, status, expectedStatus, attempts) => ({ projectName, status, expectedStatus,
+    results: attempts.map((status, retry) => ({ status, retry, workerIndex: 0 })) });
+  const native = {
+    errors: [], config: { projects: [{ name: 'chromium', repeatEach: 2 }, { name: 'firefox', repeatEach: 1 }] },
+    stats: { expected: 1, unexpected: 0, flaky: 1, skipped: 4 },
+    suites: [{ specs: [
+      { id: 'a', file: 'native.spec.ts', title: 'case', line: 1, column: 1, tests: [
+        instance('chromium', 'flaky', 'passed', ['failed', 'passed']),
+        instance('chromium', 'expected', 'passed', ['passed']),
+        instance('firefox', 'skipped', 'skipped', ['skipped']),
+      ] },
+      { id: 'b', file: 'native.spec.ts', title: 'declared', line: 2, column: 1, tests: [
+        instance('chromium', 'skipped', 'skipped', ['skipped']),
+        instance('chromium', 'skipped', 'skipped', ['skipped']),
+        instance('firefox', 'skipped', 'skipped', ['skipped']),
+      ] },
+    ] }],
+  };
+  const plan = readTestInstances(native);
+  [...plan.values()][2].expectedStatus = 'passed';
+  assert.equal(plan.size, 6);
+  const run = mode => evaluateStage(native, plan, 0, { skipPolicy: mode, failOnFlaky: false });
+  assert.equal(run('none').reason, null);
+  assert.equal(run('unexpected-only').reason, 'unexpected-skips');
+  assert.equal(run('all').reason, 'skipped-tests');
+  const stage = { status: 'passed', planned: 6, ...run('none') };
+  assert.deepEqual(stageAccounting(stage), {
+    planned: 6, started: 3, executed: 2, passed: 1, failed: 0, flaky: 1, skipped: 4,
+    expectedSkipped: 3, unexpectedSkipped: 1, neverStarted: 0, interruptedInstances: 0, retries: 1,
+  });
+  const stopped = { status: 'not-executed', planned: 12 };
+  assert.equal(gateAccounting([stage, stopped]).neverStarted, 12);
+  assert.equal(gateAccounting([{ ...stage, status: 'interrupted' }, stopped]).neverStarted, null);
+  assert.equal(stageAccounting({ ...stage, accounting: undefined }).started, null);
+  native.suites[0].specs[0].tests[2].results[0].workerIndex = -1;
+  assert.equal(run('none').accounting.neverStarted, null);
+});
+
+test('skip modes reject all-skipped stages and reject explicit conflicts on load', async () => {
+  const report = { errors: [], stats: { expected: 0, unexpected: 0, flaky: 0, skipped: 1 },
+    suites: [{ specs: [{ id: 'x', file: 'x.spec.ts', title: 'declared', line: 1, column: 1,
+      tests: [{ projectName: 'chromium', status: 'skipped', expectedStatus: 'skipped', results: [] }] }] }] };
+  const plan = readTestInstances(report);
+  for (const [skipPolicy, reason] of [['none', 'no-tests-executed'], ['unexpected-only', 'no-tests-executed'], ['all', 'skipped-tests']]) {
+    assert.equal(evaluateStage(report, plan, 0, { skipPolicy, failOnFlaky: false }).reason, reason);
+  }
+  for (const [skipPolicy, failOnSkipped] of [['all', true], ['unknown', undefined]]) {
+    const fixture = syntheticProject({ qualityGates: { quick: ['smoke'], release: ['smoke'],
+      failOnFlaky: false, skipPolicy, failOnSkipped } });
+    await assert.rejects(fixture.load('configuration/project.cjs'), /qualityGates\.skipPolicy:/);
+  }
 });
 
 function execute(root, strategy, overrides = {}, ...extra) {
@@ -247,6 +302,9 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   assert.equal(publicQa.code, 0, publicQa.output);
   const { dashboard } = readRun(publicQa, 'public');
   assert.equal(dashboard.runId, undefined);
+  assert.equal(dashboard.accounting, undefined);
+  assert.equal(dashboard.policy, undefined);
+  assert.ok(dashboard.stages.every(stage => stage.accounting === undefined));
   assert.ok(dashboard.stages.every(stage => !stage.runId && !stage.evidence && !stage.reports.playwright && !stage.reports.allure));
   for (const suite of ['smoke', 'sanity']) {
     const site = join(publicQa.root, 'dashboard', 'public', suite);

@@ -87,6 +87,14 @@
         <figure class="panel history-chart"><h2>Pass rate trend</h2><div id="history-pass-rate"></div></figure>
         <figure class="panel history-chart"><h2>Wall-clock duration trend</h2><div id="history-duration"></div></figure>
       </section>
+      <section class="section" id="history-approval" aria-labelledby="history-approval-title" hidden>
+        <h2 id="history-approval-title">Gate approval</h2>
+        <dl class="stat-grid history-stats" id="history-approval-stats"></dl>
+        <p class="hint" id="history-approval-scope"></p>
+        <figure class="panel history-chart"><h3>Gate approval history</h3><div id="history-approval-chart"></div>
+          <figcaption class="hint">Each point is one eligible gate in the selected series. Passed is 100%; blocked is 0%.</figcaption>
+        </figure>
+      </section>
       <section class="section" aria-labelledby="history-table-title">
         <h2 id="history-table-title">Executions</h2>
         <div class="panel export-table history-table history-results-table" tabindex="0" role="region" aria-label="Historical execution results">

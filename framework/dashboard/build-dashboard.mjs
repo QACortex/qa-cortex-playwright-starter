@@ -10,6 +10,8 @@ import { isReportOutputFile, preparePublicReports } from '../security/public-rep
 import { scanJson } from '../security/public-content-validation.mjs';
 import { recordedFrameworkVersion } from '../utilities/version.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
+import { additionalGateViolations, gateAccounting, stageAccounting } from '../configuration/gate-results.mjs';
+import gatePolicy from '../configuration/gate-policy.cjs';
 
 const browsers = project.settings.execution.browsers;
 const resultKeys = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
@@ -52,14 +54,6 @@ function recordedStageBrowsers(stage) {
   const devices = Object.keys(project.defaults.browserDevices);
   return Array.isArray(stage.browsers) && stage.browsers.length &&
     stage.browsers.every(browser => devices.includes(browser)) ? [...new Set(stage.browsers)] : undefined;
-}
-
-function gateViolations(stage, policy) {
-  const violations = [];
-  if (stage.counts?.failed > 0) violations.push('failed-tests');
-  if (policy?.failOnFlaky === true && stage.counts?.flaky > 0) violations.push('flaky-tests');
-  if (policy?.failOnSkipped === true && stage.unexpectedSkipped > 0) violations.push('unexpected-skips');
-  return violations.filter(reason => reason !== stage.reason);
 }
 
 function dashboardGit(git, execution, mode) {
@@ -539,7 +533,8 @@ export async function buildGateDashboard(gate, mode, decisions) {
     const stageRunId = status !== 'not-executed' && isRunId(stage.runId) ? stage.runId : undefined;
     const view = { suite, status, reason, durationMs, planned, executed, counts, retries, browsers,
       ...(mode !== 'public' && stageRunId && { runId: stageRunId }),
-      additionalViolations: gateViolations(stage, gate.policy), reports: {} };
+      ...(mode !== 'public' && { accounting: stageAccounting(stage) }),
+      additionalViolations: additionalGateViolations(stage, gate.policy), reports: {} };
     stages.push(view);
     if (status === 'not-executed' || stage.exitCode === null) continue;
     try {
@@ -581,7 +576,8 @@ export async function buildGateDashboard(gate, mode, decisions) {
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
   writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
     schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate), gate, mode),
-    qualityGate: { ...(mode !== 'public' && { runId: gate.runId }), strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
+    qualityGate: { ...(mode !== 'public' && { runId: gate.runId, accounting: gateAccounting(gate.stages),
+      policy: gatePolicy.recordedGatePolicy(gate.policy) }), strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
   }, null, 2) + '\n');
   return output;

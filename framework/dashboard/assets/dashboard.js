@@ -209,7 +209,16 @@ function gateIdentity(id, pattern, label) {
 
 const gateRunPattern = /^gate-[a-f0-9]{32}$/;
 const stageRunPattern = /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/;
-const policyLabels = { 'failed-tests': 'Failed tests', 'flaky-tests': 'Flaky tests', 'unexpected-skips': 'Unexpected skips' };
+const policyLabels = { 'failed-tests': 'Failed tests', 'flaky-tests': 'Flaky tests', 'unexpected-skips': 'Unexpected skips',
+  'skipped-tests': 'Skipped tests', 'no-tests-executed': 'No tests executed' };
+const accountingMetrics = [
+  ['planned', 'Planned'], ['executed', 'Executed'], ['passed', 'Passed'], ['failed', 'Failed'],
+  ['flaky', 'Flaky'], ['skipped', 'Skipped'], ['neverStarted', 'Never started'],
+];
+const accountingText = (accounting, metrics) => metrics.map(([key, name]) =>
+  name + ' ' + (accounting[key] == null ? 'Unavailable' : displayNumber(accounting[key]))).join(' · ');
+const secondaryAccounting = [['started', 'Started'], ['expectedSkipped', 'Expected skipped'],
+  ['unexpectedSkipped', 'Unexpected skipped'], ['interruptedInstances', 'Interrupted instances'], ['retries', 'Retries']];
 
 function gateLink(parent, href, caption) {
   const link = document.createElement('a');
@@ -253,6 +262,28 @@ function renderGate(gate, mode, artifacts) {
     if (link.getAttribute('href') !== '#overview') link.hidden = true;
   }
   byId('gate').hidden = false;
+  if (privateMode && gate.accounting) {
+    text('data-note', 'Test instance accounting is shown below.');
+    const grid = byId('gate-accounting');
+    grid.hidden = false;
+    for (const [key, caption] of accountingMetrics) {
+      const item = document.createElement('div');
+      item.className = 'stat';
+      item.dataset.metric = key;
+      const name = document.createElement('dt');
+      name.textContent = caption;
+      const value = document.createElement('dd');
+      if (gate.accounting[key] == null) value.className = 'gate-count-unavailable';
+      value.textContent = gate.accounting[key] == null ? 'Unavailable' : displayNumber(gate.accounting[key]);
+      item.append(name, value);
+      grid.append(item);
+    }
+    byId('gate-accounting-detail').hidden = false;
+    text('gate-accounting-detail', accountingText(gate.accounting, secondaryAccounting));
+    byId('gate-policy').hidden = false;
+    text('gate-policy', gate.policy ? 'Recorded policy · Skips: ' + gate.policy.skipPolicy +
+      ' · Flaky tests: ' + (gate.policy.failOnFlaky ? 'block' : 'allowed') : 'Recorded policy · Unavailable');
+  }
   if (gate.blockingStage) {
     const reason = typeof gate.reason === 'string' ? gate.reason.replaceAll('-', ' ') : 'unavailable';
     text('gate-blocker', `Blocked at ${selectorLabel(gate.blockingStage)} (${reason}).`);
@@ -271,8 +302,22 @@ function renderGate(gate, mode, artifacts) {
     badge.textContent = label(stage.status);
     const metrics = document.createElement('p');
     const duration = stage.durationMs == null ? '—' : displayDuration(stage.durationMs / 1000);
-    metrics.textContent = `Planned ${displayNumber(stage.planned)} · Executed ${displayNumber(stage.executed)} · ${counts(stage)} · Retries ${displayNumber(stage.retries)} · ${duration}`;
+    metrics.textContent = stage.accounting ? accountingText(stage.accounting, accountingMetrics) + ' · Duration ' +
+      (stage.durationMs == null ? 'Unavailable' : duration) :
+      `Planned ${displayNumber(stage.planned)} · Executed ${displayNumber(stage.executed)} · ${counts(stage)} · Retries ${displayNumber(stage.retries)} · ${duration}`;
     panel.append(heading, badge, metrics);
+    if (privateMode && stage.accounting) {
+      const detail = document.createElement('p');
+      detail.textContent = accountingText(stage.accounting, secondaryAccounting);
+      panel.append(detail);
+      const stageReason = document.createElement('p');
+      if (stage.status === 'not-executed') {
+        stageReason.textContent = gate.blockingStage && gate.reason
+          ? 'Progression stopped at ' + selectorLabel(gate.blockingStage) + ' (' + gate.reason + ').'
+          : 'Progression reason unavailable.';
+      } else if (stage.reason) stageReason.textContent = 'Recorded reason: ' + stage.reason;
+      if (stageReason.textContent) panel.append(stageReason);
+    }
     if (privateMode && stage.status !== 'not-executed') {
       const stageIdentity = gateIdentity(stage.runId, stageRunPattern, 'Run ID');
       if (stageIdentity) panel.append(stageIdentity);
@@ -326,7 +371,7 @@ function renderGate(gate, mode, artifacts) {
     byId('gate-evidence-links').append(evidence);
     byId('gate-stages').append(panel);
   }
-  text('gate-evidence-note', 'Execution evidence is organised by stage.');
+  text('gate-evidence-note', 'Native reports, runtime exports and execution artifacts belong to their individual stage executions.');
 }
 
 if (byId('execution-status')) {

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
 import runSelection from './run-selection.cjs';
 import executionGit from './execution-git.cjs';
-import { emptyCounts, evaluateStage, fingerprintTestPopulation, readTestInstances } from './gate-results.mjs';
+import { emptyCounts, evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
@@ -49,7 +49,7 @@ const summary = {
   applicationSnapshot: runSelection.captureApplicationSnapshot(),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
-  policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
+  policy: { failOnFlaky: policy.failOnFlaky, skipPolicy: policy.skipPolicy },
   sequence,
   stages: sequence.map(suite => ({
     suite, browsers: project.settings.execution.suites[suite].browsers, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
@@ -82,6 +82,7 @@ function save() {
   }
   summary.counts = emptyCounts();
   for (const stage of summary.stages) for (const key of Object.keys(summary.counts)) summary.counts[key] += stage.counts[key];
+  if (summary.endedAt) summary.accounting = gateAccounting(summary.stages);
   const temporary = summaryPath + '.tmp';
   writeFileSync(temporary, JSON.stringify(summary, null, 2) + '\n');
   renameSync(temporary, summaryPath);

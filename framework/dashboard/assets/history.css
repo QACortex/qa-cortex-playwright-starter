@@ -54,9 +54,10 @@
 .history-selection-details > details > summary span { color: var(--muted); }
 .history-boundary-ids { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .6rem; padding-block: .25rem; }
 .history-boundary-ids .history-id-reference { grid-template-columns: minmax(0, max-content) auto; justify-content: start; }
-.history-metric-groups { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); gap: .75rem; }
+.history-metric-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .history-metric-groups > dl { margin: .5rem 0 0; gap: .55rem; }
-.history-metric-groups .history-summary-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.history-metric-groups .history-summary-kpis, #history-approval-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.history-results-table [data-kind='gate'] td small { display: block; margin-top: .25rem; }
 .history-metric-groups .history-outcome-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .history-metric-groups .stat[data-outcome] { border-color: var(--outcome-ink); background: var(--outcome-surface); }
 .history-metric-groups .stat[data-outcome] dt { color: var(--outcome-ink); }
@@ -93,6 +94,7 @@
 .history-chart svg [data-history-marker="break"] { stroke: var(--muted); stroke-dasharray: 2 5; }
 .history-chart svg [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .history-chart svg .passed { fill: var(--positive); }
+.history-chart svg .point.blocked { fill: var(--negative); }
 .history-chart svg .failed { fill: var(--negative); }
 .history-chart svg .flaky { fill: var(--warning); }
 .history-chart svg .skipped { fill: var(--muted); }
@@ -113,6 +115,8 @@
 .history-legend li::before { content: '■'; margin-right: .35rem; color: var(--muted); }
 .history-legend [data-outcome="passed"]::before { color: var(--positive); }
 .history-legend [data-outcome="failed"]::before { color: var(--negative); }
+#history-approval-chart .history-legend [data-outcome="passed"]::before { content: '●'; }
+#history-approval-chart .history-legend [data-outcome="blocked"]::before { content: '●'; color: var(--negative); }
 .history-legend [data-outcome="flaky"]::before { color: var(--warning); }
 .history-legend [data-outcome="point"]::before { content: '●'; color: var(--accent); }
 .history-legend [data-outcome="zero"]::before { content: '○'; color: var(--accent); }
@@ -229,7 +233,8 @@
   .history-results-table table[data-kind='independent'] { min-width: 66rem; }
 }
 @media (max-width: 37rem) {
-  .history-metric-groups .history-outcome-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-metric-groups :is(.history-outcome-kpis, .history-summary-kpis),
+  #history-approval-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .history-id-reference .icon-action { inline-size: 2.75rem; min-block-size: 2.75rem; }
   .history-ranking-table table { min-width: 35rem; }
   .history-ranking-toggle { min-height: 2.75rem; }

@@ -16,7 +16,7 @@ qualityGates: {
     certification: ['critical', 'functional', 'e2e'],
   },
   failOnFlaky: true,
-  failOnSkipped: true,
+  skipPolicy: 'unexpected-only',
 },
 ```
 
@@ -29,7 +29,11 @@ Gate IDs start with a lowercase letter and contain up to 40 lowercase letters, d
 
 The runner discovers each stage without executing tests and uses the plan to verify the stage's structured Playwright JSON. Each executed stage runs with its suite browsers, workers, credential preflight, and native retries. The next stage starts after a pass. The generic command accepts only the gate ID, and aliases accept no additional arguments. Gates always cover all configured applications.
 
-Both strictness flags are required when defining gates and are set to `true` in the starter. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression. `failOnFlaky` controls tests that pass on retry. `failOnSkipped` controls unexpected skips. Declared skips are recorded, and a stage still needs at least one executed instance. The summary records native stage exit codes separately from the gate exit code.
+`failOnFlaky` is required when defining gates and controls whether tests that pass on retry block progression. `skipPolicy` defaults to `unexpected-only`. Use `none` to allow both declared and runtime skips, `unexpected-only` to block unexpected skips, or `all` to block any skip. Existing `failOnSkipped: true` maps to `unexpected-only` and `false` maps to `none`. Remove the legacy setting when selecting a conflicting mode. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression under every skip policy. New gate summaries record the resolved policy and native stage exit codes.
+
+Each planned instance represents a discovered test case, project and repeat within its stage. Retries are attempts of that instance. Started instances have a non-skipped attempt or worker-backed runtime skip evidence. Executed instances have at least one non-skipped attempt. Declared skips follow discovery, and runtime skips are unexpected when discovery did not declare them. A stage prevented from running contributes its verified discovery count to Never started. A completed and reconciled result reports zero never-started instances when every planned instance is accounted for. Interrupted instances require a native interrupted attempt. An interrupted stage can leave that count and other totals unavailable. Gate totals aggregate stage instances, so a case selected in multiple stages contributes once per selected stage and project/repeat.
+
+Open **Quality Gates** for ordered stages, the recorded policy, and the exact reason progression stopped. Open the relevant stage for its Playwright and Allure reports, runtime exports, and execution artifacts. Historical gates with no saved policy show it as unavailable.
 
 ## Artifacts and dashboard
 

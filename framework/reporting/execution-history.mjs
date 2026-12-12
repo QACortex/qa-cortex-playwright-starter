@@ -4,7 +4,8 @@ import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
 import version from '../utilities/version-metadata.cjs';
-import { fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
+import { additionalGateViolations, fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
+import gatePolicy from '../configuration/gate-policy.cjs';
 
 const { readArtifactJson, assertArtifactFile, readRun } = selection;
 const { paths } = project.defaults.reporting;
@@ -41,8 +42,8 @@ export function readGate(id) {
       !project.isSuiteId(gate.strategy) || !['passed', 'blocked', 'interrupted'].includes(gate.status) ||
       !project.allowedEnvironmentName(gate.environment) || !timestamp(gate.startedAt) || !timestamp(gate.endedAt) ||
       (gate.applicationSnapshot !== undefined && !selection.validApplicationSnapshot(gate.applicationSnapshot)) ||
-      gate.endedAt < gate.startedAt || !integer(gate.durationMs) ||
-      typeof gate.policy?.failOnFlaky !== 'boolean' || typeof gate.policy?.failOnSkipped !== 'boolean' ||
+      gate.endedAt < gate.startedAt ||
+      (gate.policy != null && !gatePolicy.recordedGatePolicy(gate.policy)) ||
       !Array.isArray(gate.sequence) || !gate.sequence.length || !gate.sequence.every(project.isSuiteId) ||
       new Set(gate.sequence).size !== gate.sequence.length || !Array.isArray(gate.stages) ||
       !same(gate.sequence, gate.stages.map(stage => stage?.suite)) ||
@@ -124,7 +125,7 @@ function readSummary(kind, id, mode) {
     kind, id, executionType: gate ? 'quality-gate' : raw.executionType, sourceRunId: gate ? null : raw.sourceRunId ?? null,
     status: raw.status, outcome: gate ? raw.status : raw.outcome,
     startedAt: raw.startedAt, completedAt,
-    durationMs: gate ? raw.durationMs : Date.parse(completedAt) - Date.parse(raw.startedAt),
+    durationMs: gate ? (integer(raw.durationMs) ? raw.durationMs : null) : Date.parse(completedAt) - Date.parse(raw.startedAt),
     frameworkVersion: version.isFrameworkVersion(raw.frameworkVersion) ? raw.frameworkVersion : null,
     configurationSchemaVersion: version.isSchemaVersion(raw.configurationSchemaVersion) ? raw.configurationSchemaVersion : null,
     selection: {
@@ -133,7 +134,8 @@ function readSummary(kind, id, mode) {
       scope: gate ? null : raw.selectionScope ?? 'unknown', repeatEach: gate ? null : raw.repeatEach ?? null,
     },
     ...(gate && { strategy: raw.strategy, sequence: raw.sequence,
-      policy: { failOnFlaky: raw.policy.failOnFlaky, failOnSkipped: raw.policy.failOnSkipped } }),
+      policy: gatePolicy.recordedGatePolicy(raw.policy), blockingStage: raw.blockingStage ?? null,
+      reason: gatePolicy.recordedGateReason(raw.reason) }),
   };
   return { record, raw };
 }
@@ -353,7 +355,8 @@ function gateMetrics(record, raw, scope) {
       ? report.populationVerification ?? 'unavailable' : 'legacy';
     return {
       row: {
-        suite: stage.suite, status: stage.status, startedAt, completedAt,
+        suite: stage.suite, status: stage.status, startedAt, completedAt, reason: gatePolicy.recordedGateReason(stage.reason),
+        additionalViolations: additionalGateViolations(stage, record.policy),
         durationMs: executed && integer(stage.durationMs) ? stage.durationMs : null, planned,
         executed: executed && integer(stage.executed) ? stage.executed : null,
         metricsStatus, populationVerification, counts, passRate: passRate(counts), browserResults: report.breakdown ?? null,
@@ -381,7 +384,8 @@ function gateMetrics(record, raw, scope) {
 }
 
 function groupKey(record) {
-  if (record.kind === 'gate') return JSON.stringify(['gate', record.strategy, record.selection.environment, record.sequence, record.policy]);
+  if (record.kind === 'gate') return record.policy
+    ? JSON.stringify(['gate', record.strategy, record.selection.environment, record.sequence, record.policy]) : null;
   if (record.executionType !== 'independent' || record.status !== 'completed' || record.selection.scope !== 'suite' ||
       !record.selection.browsers || !['passed', 'failed'].includes(record.outcome)) return null;
   const { suite, environment, application, browsers, scope } = record.selection;
@@ -407,6 +411,7 @@ function comparisons(details) {
     // Playwright JSON does not record whether .only narrowed the run when
     // focused tests were allowed. Gate stages reconcile against discovery.
     const ready = complete && population && record.frameworkVersion && record.configurationSchemaVersion &&
+      (record.kind !== 'gate' || integer(record.durationMs)) &&
       (Array.isArray(runner) ? runner.every(knownRunner) : knownRunner(runner));
     if (!ready || !coverageVerified) {
       if (ready && missingFocusGuard) record.comparison.reason = 'forbid-only-unverified';

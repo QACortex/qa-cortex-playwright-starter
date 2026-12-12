@@ -162,6 +162,8 @@ function comparisonReason(record) {
   const { comparison, selection, stages } = record;
   if (record.executionType === 'failed-test-rerun') return 'Reruns cover recorded failures only.';
   if (record.status === 'interrupted' || record.status === 'aborted') return 'The execution did not complete.';
+  if (record.kind === 'gate' && !record.policy) return 'The historical gate policy is unavailable.';
+  if (record.kind === 'gate' && record.durationMs === null) return 'A valid gate duration was not recorded.';
   if (record.outcome === 'timedout') return 'The execution timed out.';
   if (selection?.scope === 'filtered') return 'The execution used a restricted test scope.';
   if (selection?.scope === 'unknown') return 'Full-suite selection was not recorded.';
@@ -238,11 +240,20 @@ function table(records) {
         const note = gatePopulationNotes[stage.populationVerification];
         const details = [recordedLabel(stage.suite), label(stage.status), countText(stage.counts)];
         if (note) details.push(note);
+        if (stage.reason) details.push(stage.reason);
+        if (stage.additionalViolations?.length) details.push('Additional violations: ' + stage.additionalViolations.join(', '));
         list.append(html('li', details.join(' · ')));
       }
       stages.append(list);
+      if (record.blockingStage) stages.append(html('p', 'Stopped at ' + recordedLabel(record.blockingStage) +
+        ' · ' + (record.reason ?? missing)));
+      stages.append(html('p', record.policy ? 'Recorded policy · Skips: ' + record.policy.skipPolicy +
+        ' · Flaky tests: ' + (record.policy.failOnFlaky ? 'block' : 'allowed') : 'Recorded policy · Unavailable'));
       stages.append(comparisonNote(record));
-      cells.push(recordedLabel(record.strategy) + ' Gate', executionEnvironment(record), outcomeBadge(record.outcome), countText(record.counts),
+      const outcome = html('div');
+      outcome.append(outcomeBadge(record.outcome));
+      if (record.blockingStage) outcome.append(html('small', recordedLabel(record.blockingStage) + ' · ' + (record.reason ?? missing)));
+      cells.push(recordedLabel(record.strategy) + ' Gate', executionEnvironment(record), outcome, countText(record.counts),
         duration(record.durationMs), stages);
     } else {
       const execution = html('details');
@@ -403,7 +414,7 @@ function resultChart(records) {
 }
 
 function trend(target, records, group, settings) {
-  const { field, max, format, tickFormat = format, title, units, matching } = settings;
+  const { field, max, format, tickFormat = format, title, units, matching, connect = true, outcomeLegend } = settings;
   chartRedraw.set(target, () => trend(target, records, group, settings));
   const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
   if (!available.length) {
@@ -435,16 +446,18 @@ function trend(target, records, group, settings) {
       gap(plot, first ? (x(first - 1) + x(first)) / 2 : x(first) - 5, label(series.breakBefore), true);
     }
     for (const line of lines) {
-      if (line.length < 2) continue;
+      if (!connect || line.length < 2) continue;
       hasLine = true;
       chart.append(svg('polyline', {
         points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: 'trend',
       }));
     }
     for (const [index, record] of points) {
-      const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: 4, class: 'point' });
+      const outcome = outcomeLegend ? record.outcome : null;
+      const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: 4,
+        class: outcome ? 'point ' + outcome : 'point' });
       describeMark(plot, dot, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
-        ' · ' + record.id + ' · ' + units + ': ' + format(record[field]));
+        ' · ' + record.id + ' · ' + (outcome ? label(outcome) + ' · ' : '') + units + ': ' + format(record[field]));
     }
   }
   for (const [index, record] of records.entries()) {
@@ -454,10 +467,10 @@ function trend(target, records, group, settings) {
         record.id + ' · ' + (record.comparison.seriesId ? unavailableMetricReason(record) : comparisonReason(record)));
     }
   }
-  chartLegend(target, [['point', 'Comparable result'],
+  chartLegend(target, [...(outcomeLegend ?? [['point', 'Comparable result']]),
     ...(hasGap ? [['gap', 'Unavailable or ineligible result']] : []),
     ...(hasBreak ? [['break', 'Series break']] : [])]);
-  if (!hasLine) chartNote(target, available.length === 1
+  if (connect && !hasLine) chartNote(target, available.length === 1
     ? 'One comparable execution. A trend line needs two eligible points in the same series.'
     : 'No two eligible points form a continuous series in this range.');
 }
@@ -523,11 +536,18 @@ function renderComparison() {
     : 'No comparable series is available in the selected range. See the execution table for exclusion reasons.';
   const latestReason = series && newestSeries && latest === null
     ? 'The newest matching execution has unavailable metrics.' : missingSeries;
+  const indexes = new Map(records.map(row => [row.id, row]));
+  const selectedRecords = (series?.runIds ?? []).map(id => indexes.get(id)).filter(Boolean);
+  const durations = selectedRecords.map(record => record.durationMs).filter(value => Number.isSafeInteger(value) && value >= 0);
+  const durationSampleLabel = 'Average duration (' + number(durations.length) +
+    (durations.length === 1 ? ' sample)' : ' samples)');
+  const averageDuration = durations.length ? durations.reduce((sum, value) => sum + value / durations.length, 0) : null;
   element('latest-pass-rate').textContent = '';
   renderMetricCards('stats', [
     ['Matching executions', matching],
     ['Comparable executions in series', series?.contributingExecutions, number, missingSeries],
     ['Average pass rate', series?.averagePassRate, percent, missingSeries],
+    [durationSampleLabel, averageDuration, duration, missingSeries ?? 'No verified durations in the selected series.'],
     ['Latest pass rate', latest, percent, latestReason, 'latest'],
     ...outcomes.map(key => [label(key), series?.counts?.[key], number, missingSeries, key]),
   ]);
@@ -536,7 +556,6 @@ function renderComparison() {
     ...(series.breakBefore ? [label(series.breakBefore) + '.'] : []),
   ] : [];
   element('series-note').textContent = notes.join(' ');
-  const indexes = new Map(records.map(row => [row.id, row]));
   const first = indexes.get(series?.runIds[0]);
   const last = indexes.get(series?.runIds.at(-1));
   renderSelectionDetails('series-details', first, last, series?.contributingExecutions);
@@ -549,6 +568,29 @@ function renderComparison() {
     field: 'durationMs', max: durationAxisMax,
     format: duration, tickFormat: value => number(value / 1000), title: 'Wall-clock duration for the selected comparison group',
     units: 'Duration (seconds)', matching: totals[kind].matchingExecutions,
+  });
+  element('approval').hidden = kind !== 'gate';
+  if (kind === 'gate') renderGateApproval(records, selectedRecords, series);
+}
+
+function renderGateApproval(records, selectedRecords, series) {
+  const approvals = selectedRecords.filter(record => ['passed', 'blocked'].includes(record.outcome))
+    .map(record => ({ ...record, approval: Number(record.outcome === 'passed') }));
+  const passed = approvals.filter(record => record.approval === 1).length;
+  const interrupted = records.filter(record => record.status === 'interrupted').length;
+  const unavailable = records.filter(record => record.status !== 'interrupted' && !record.comparison.seriesId).length;
+  element('approval-stats').replaceChildren(
+    card('Latest gate outcome in series', label(approvals.at(-1)?.outcome)),
+    card('Approval rate', approvals.length ? percent(passed / approvals.length) : missing),
+    card('Eligible gates in series', number(approvals.length)),
+    card('Passed / eligible', number(passed) + ' / ' + number(approvals.length)),
+  );
+  element('approval-scope').textContent = 'Selected series approval uses passed and blocked gates only. In the displayed range: ' +
+    number(interrupted) + ' interrupted · ' + number(unavailable) + ' with comparison unavailable.';
+  trend(element('approval-chart'), approvals, { series: [{ ...series, breakBefore: null }] }, {
+    field: 'approval', max: () => 1, format: percent, title: 'Individual gate outcomes in the selected series',
+    units: 'Gate approval', matching: records.length, connect: false,
+    outcomeLegend: [['passed', 'Passed (100%)'], ['blocked', 'Blocked (0%)']],
   });
 }
 

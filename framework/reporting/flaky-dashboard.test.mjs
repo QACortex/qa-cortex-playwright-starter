@@ -31,7 +31,7 @@ class Option {
   constructor(textContent, value) { Object.assign(this, { textContent, value }); }
 }
 
-function dashboard(writeText = async () => {}) {
+function dashboard(writeText = async () => {}, dataset = {}) {
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -46,7 +46,7 @@ function dashboard(writeText = async () => {}) {
   runInNewContext(script, {
     AbortController, Intl, Option, URL, URLSearchParams,
     location: { href: 'http://127.0.0.1/synthetic-project/history.html', origin: 'http://127.0.0.1' },
-    document: { documentElement: { dataset: {} }, getElementById: element,
+    document: { documentElement: { dataset }, getElementById: element,
       createElement: () => new Element(), createElementNS: () => new Element() },
     localStorage: { getItem: () => null },
     navigator: { clipboard: { writeText } },
@@ -190,7 +190,7 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
   await respond(trends);
   assert.deepEqual(content('stats'), [['Matching executions', '0']]);
   assert.deepEqual(content('stats-reasons'), [[
-    'Comparable executions in series, Average pass rate, Latest pass rate, Passed, Failed, Flaky, Skipped',
+    'Comparable executions in series, Average pass rate, Average duration (0 samples), Latest pass rate, Passed, Failed, Flaky, Skipped',
     'No executions match the selected filters.',
   ]]);
 
@@ -205,7 +205,8 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
   field('filters').handlers.get('change')();
   await respond(selection);
   assert.equal(field('stats-unavailable').hidden, true);
-  assert.deepEqual(content('stats').slice(1), [['Comparable executions in series', '1'], ['Average pass rate', '0%']]);
+  assert.deepEqual(content('stats').slice(1), [['Comparable executions in series', '1'], ['Average pass rate', '0%'],
+    ['Average duration (1 sample)', '1 s']]);
   assert.deepEqual(content('outcome-stats'), [['Passed', '0'], ['Failed', '1'], ['Flaky', '0'], ['Skipped', '0']]);
   assert.equal(field('latest-pass-rate').textContent, 'Latest pass rate 0%');
 
@@ -213,7 +214,7 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
   const newest = { ...row, id: 'missing', counts: null, metricsStatus: 'unavailable', passRate: null,
     comparison: { eligibility: 'unavailable', groupId: '1', seriesId: null } };
   await respond({ ...selection, records: [newest, row], totals: totals(2), groups: [{ ...selection.groups[0], latestPassRate: null }] });
-  assert.equal(content('stats').length, 3);
+  assert.equal(content('stats').length, 4);
   assert.deepEqual(content('stats-reasons'), [['Latest pass rate', 'The newest matching execution has unavailable metrics.']]);
 
   field('flaky-view').handlers.get('click')();
@@ -237,6 +238,53 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
     'Unique flaky tests, Flaky occurrences, Eligible test instances, Overall flaky rate',
     'Native results are unavailable or have been cleaned.',
   ]]);
+});
+
+test('gate approval distinguishes clean test results, unavailable outcomes and the selected series', async () => {
+  const { field, respond } = dashboard(undefined, { historyKind: 'gate' });
+  const counts = { passed: 1, failed: 0, flaky: 0, skipped: 1 };
+  const row = (n, status, eligible, durationMs = n * 1000) => ({
+    kind: 'gate', id: 'gate-' + n, strategy: 'release', outcome: status, status, passRate: 1, counts, durationMs,
+    completedAt: '2026-01-0' + n + 'T00:00:00.000Z', selection: { environment: 'sit' }, stages: [],
+    blockingStage: status === 'blocked' ? 'regression' : null, reason: 'unexpected-skips',
+    policy: { skipPolicy: 'unexpected-only', failOnFlaky: true },
+    comparison: { groupId: '1', seriesId: eligible ? '1/1' : null },
+  });
+  const blocked = [row(2, 'blocked', true), row(1, 'blocked', true)];
+  const passed = [row(5, 'passed', true, null), row(4, 'passed', true), row(3, 'passed', true)];
+  const interrupted = row(7, 'interrupted', false);
+  const unavailable = row(6, 'blocked', false);
+  const payload = (records, comparable) => ({
+    records, totals: { gate: { matchingExecutions: records.length, returnedExecutions: records.length } },
+    groups: comparable.length ? [{ id: '1', latestPassRate: 1, series: [{
+      id: '1/1', runIds: comparable.map(record => record.id).reverse(),
+      contributingExecutions: comparable.length, averagePassRate: 1, counts,
+    }] }] : [],
+  });
+  const approval = () => field('approval-stats').children.map(item => item.children[1].textContent);
+  await respond(options);
+  await respond(payload(blocked, blocked));
+  assert.equal(field('approval-stats').children[0].children[0].textContent, 'Latest gate outcome in series');
+  assert.deepEqual(approval(), ['Blocked', '0%', '2', '0 / 2']);
+  assert.equal(field('stats').children[2].children[1].textContent, '100%');
+  field('filters').handlers.get('change')();
+  await respond(payload([interrupted, unavailable, ...passed, ...blocked], [...passed, ...blocked]));
+  assert.deepEqual(approval(), ['Passed', '60%', '5', '3 / 5']);
+  assert.match(field('approval-scope').textContent, /1 interrupted · 1 with comparison unavailable/);
+  assert.deepEqual(field('stats').children[3].children.map(item => item.textContent), ['Average duration (4 samples)', '2.5 s']);
+  const descendants = node => [node, ...node.children.filter(child => child instanceof Element).flatMap(descendants)];
+  const chart = field('approval-chart');
+  const markers = descendants(chart).filter(node => node.attributes.get('class')?.startsWith('point '));
+  assert.deepEqual(markers.map(node => node.attributes.get('class')),
+    ['point blocked', 'point blocked', 'point passed', 'point passed', 'point passed']);
+  assert.match(markers[0].attributes.get('aria-label'), /gate-1 · Blocked · Gate approval: 0%/);
+  assert.match(markers.at(-1).attributes.get('aria-label'), /gate-5 · Passed · Gate approval: 100%/);
+  const legend = chart.children.find(node => node.className === 'history-legend');
+  assert.deepEqual(legend.children.map(node => [node.dataset.outcome, node.textContent]),
+    [['passed', 'Passed (100%)'], ['blocked', 'Blocked (0%)']]);
+  field('filters').handlers.get('change')();
+  await respond(payload([interrupted, unavailable], []));
+  assert.deepEqual(approval(), ['Unavailable', 'Unavailable', '0', '0 / 0']);
 });
 
 test('charts render confirmed zero, missing evidence, and disconnected series separately', async () => {

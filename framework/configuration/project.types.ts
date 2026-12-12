@@ -51,7 +51,7 @@ export type ProjectConfig = {
     Pick<PlaywrightTestOptions, 'actionTimeout' | 'navigationTimeout'> &
     Partial<Pick<PlaywrightTestOptions, 'testIdAttribute'>>;
   evidence: { screenshot: ScreenshotMode; video: VideoMode; trace: TraceMode };
-  qualityGates?: { failOnFlaky: boolean; failOnSkipped: boolean } & (
+  qualityGates?: { failOnFlaky: boolean; failOnSkipped?: boolean; skipPolicy?: 'none' | 'unexpected-only' | 'all' } & (
     { gates: Readonly<Record<string, readonly string[]>>; quick?: never; release?: never } |
     { gates?: never; quick: readonly string[]; release: readonly string[] }
   );

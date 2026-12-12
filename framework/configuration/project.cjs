@@ -214,7 +214,7 @@ function validateProject() {
     }
     const namedGates = objectRecord(qualityGates) && Object.hasOwn(qualityGates, 'gates');
     const gateKeys = namedGates ? ['gates'] : ['quick', 'release'];
-    if (qualityGates !== undefined && record('qualityGates', qualityGates, [...gateKeys, 'failOnFlaky', 'failOnSkipped'])) {
+    if (qualityGates !== undefined && record('qualityGates', qualityGates, [...gateKeys, 'failOnFlaky', 'failOnSkipped', 'skipPolicy'])) {
       const definitions = namedGates ? qualityGates.gates : Object.fromEntries(gateKeys.map(id => [id, qualityGates[id]]));
       const base = namedGates ? 'qualityGates.gates' : 'qualityGates';
       if (expect(base, definitions, objectRecord(definitions) && Object.keys(definitions).length > 0, 'a non-empty map of gate definitions')) {
@@ -225,8 +225,18 @@ function validateProject() {
           'a non-empty sequence of distinct IDs defined in execution.suites');
         }
       }
-      for (const key of ['failOnFlaky', 'failOnSkipped']) {
-        expect(`qualityGates.${key}`, qualityGates[key], typeof qualityGates[key] === 'boolean', 'a boolean');
+      const { skipPolicies } = require('./gate-policy.cjs');
+      const { failOnFlaky, failOnSkipped, skipPolicy } = qualityGates;
+      expect('qualityGates.failOnFlaky', failOnFlaky, typeof failOnFlaky === 'boolean', 'a boolean');
+      if (failOnSkipped !== undefined) {
+        expect('qualityGates.failOnSkipped', failOnSkipped, typeof failOnSkipped === 'boolean', 'a boolean');
+      }
+      if (skipPolicy !== undefined) {
+        expect('qualityGates.skipPolicy', skipPolicy, skipPolicies.includes(skipPolicy), 'none, unexpected-only or all');
+        if (skipPolicies.includes(skipPolicy) && typeof failOnSkipped === 'boolean') {
+          expect('qualityGates.skipPolicy', skipPolicy, skipPolicy === (failOnSkipped ? 'unexpected-only' : 'none'),
+            'a value consistent with failOnSkipped, or remove the legacy setting');
+        }
       }
     }
     if (settings.suitePreflight !== undefined) {
@@ -279,7 +289,7 @@ const gateSettings = settings.qualityGates;
 const qualityGates = gateSettings && {
   gates: gateSettings.gates ?? { quick: gateSettings.quick, release: gateSettings.release },
   failOnFlaky: gateSettings.failOnFlaky,
-  failOnSkipped: gateSettings.failOnSkipped,
+  skipPolicy: gateSettings.skipPolicy ?? (gateSettings.failOnSkipped === false ? 'none' : 'unexpected-only'),
 };
 
 function resolveGate(id) {
