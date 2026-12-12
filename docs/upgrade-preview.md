@@ -13,16 +13,16 @@ If you keep a pristine copy of the original release, store it separately when in
 **Two-way preview**
 
 ```powershell
-npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.1.0"
+npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.2.0"
 ```
 
 **Three-way preview**
 
 ```powershell
-npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.1.0" --baseline="C:\Downloads\qa-cortex-v1.0.0"
+npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.2.0" --baseline="C:\Downloads\qa-cortex-v1.1.0"
 ```
 
-On macOS or Linux, use local paths such as `"$HOME/Downloads/qa-cortex-v1.1.0"`. Use `npm run framework:upgrade:preview -- --help` to see the arguments.
+On macOS or Linux, use local paths such as `"$HOME/Downloads/qa-cortex-v1.2.0"`. Use `npm run framework:upgrade:preview -- --help` to see the arguments.
 
 ## Interpret the results
 

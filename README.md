@@ -1,7 +1,7 @@
 <div align="center">
   <h1>QA Cortex Playwright Starter</h1>
   <p>A reusable, configuration-driven test automation framework built on Playwright and TypeScript.</p>
-  <p><strong>Framework v1.1.0</strong></p>
+  <p><strong>Framework v1.2.0</strong></p>
   <p>
     <a href="package.json"><img src="https://img.shields.io/badge/Playwright-45ba4b" alt="Built with Playwright"></a>
     <a href="tsconfig.json"><img src="https://img.shields.io/badge/TypeScript-3178c6" alt="Written in TypeScript"></a>
@@ -71,23 +71,21 @@ The comparison starts with a [newly initialized Playwright project](https://play
 
 ## Quick start
 
-1. **Download and extract the framework.** On GitHub, choose **Code → Download ZIP**, extract it, and open a terminal in the folder containing `package.json`. Install Node.js with npm using the version in [`.nvmrc`](.nvmrc). Git is optional. [Framework repository](https://github.com/QACortex/qa-cortex-playwright-starter)
-2. **Install the framework.** Run `npm run setup` to install dependencies and browsers, validate the project, and create `.env` if it is missing.
-3. **Run Smoke.** Run `npm run test:smoke`. The bundled Lab scenario runs in Chromium and requires no credentials.
-4. **Configure an existing Shop user.** Open `.env` next to `package.json`. With `ENV=qa`, set `QA_USERNAME` to the demo account email and `QA_PASSWORD` to its password. For `ENV=uat`, use `UAT_USERNAME` and `UAT_PASSWORD`. Find the demo sign-in credentials on the [QA Cortex Shop website](https://qacortex.com/shop/) and keep your `.env` local. Please refer .env.example file in the root path. 
-5. **Run Sanity.** Run `npm run test:sanity` with the existing-user credentials.
-6. **Configure a new Shop user for Regression.** Keep the existing-user settings and add `QA_REGISTRATION_EMAIL` and `QA_REGISTRATION_PASSWORD` for QA, or `UAT_REGISTRATION_EMAIL` and `UAT_REGISTRATION_PASSWORD` for UAT. Use a synthetic email different from the sign-in email and a password that meets the Shop registration form's requirements. The test creates the account in its browser context. If the form reports a duplicate, use another synthetic email and rerun. Please refer .env.example file in the root path. 
-7. **Run Regression.** Run `npm run test:regression` with both credential pairs.
-8. **Run All.** Run `npm run test:all` with the same credential pairs.
-9. **Open the dashboard.** Run `npm run dashboard` to open the latest execution. It generates Allure HTML when needed if raw results are available and Java is installed. Use the dashboard's report links to open the Playwright HTML report and any available Allure report. If the browser stays closed, open the URL printed in the terminal.
+1. Download and extract the starter ZIP, or use a checkout. Open a terminal in the directory containing `package.json`. Install Node.js with npm using the version in [`.nvmrc`](.nvmrc). Git is optional.
+2. Run `npm run setup` to install dependencies and browsers, validate the project, and create a local `.env` if needed.
+3. Run `npm run framework:version` and `npm run doctor`, then use `npm run test:smoke -- --list` to check the configured Smoke selection.
+4. Run `npm run test:smoke` to try the bundled Lab example. It uses Chromium and needs no credentials. If you are adopting QA Cortex for your own application, configure your endpoints and suite before running it.
+5. Run `npm run dashboard` to open the execution results. Java is optional for Playwright reporting and required to generate Allure HTML.
 
-[Execution-to-dashboard walkthrough](docs/execution-walkthrough.md) · [Setup](docs/setup.md) · [Configure credentials for Shop](docs/test-data-management.md#environment-and-credentials) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
+[Setup](docs/setup.md) · [Bundled application walkthrough](docs/execution-walkthrough.md) · [Bring your own application](#bring-your-own-application) · [Framework Doctor](docs/doctor.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ## Framework architecture
 
 ![QA Cortex architecture diagram showing consumer configuration and automation, native Playwright execution, isolated evidence, and reporting](docs/assets/qa-cortex-architecture-v4.1.svg)
 
 [PNG alternative](docs/assets/qa-cortex-architecture-v4.1.png) · [Download the standalone Architecture Explorer V4.1 HTML and open it locally](docs/assets/qa-cortex-architecture-explorer-v4.1.html)
+
+Consumer configuration and automation feed Playwright through the framework execution layer. Suite and gate orchestration record per-run or per-stage evidence. Reporting builds dashboards and analytics from available evidence, while publication policies govern what can leave the private workspace. Setup, diagnostics and version checks support these layers.
 
 The explorer simulates execution paths and lets you inspect individual architecture components. Download the HTML file and open it in a browser. The counters and gate outcomes in the explorer are illustrative.
 
@@ -164,17 +162,21 @@ npm run gate:release
 npm run gate -- release
 ```
 
-Each gate stage writes isolated evidence. When a stage is blocked, subsequent stages remain **not executed**. Consumers can configure custom ordered gates. [Quality gate configuration and reports](docs/quality-gates.md)
+Each gate stage writes isolated evidence. When a stage is blocked, subsequent stages remain **not executed**. Consumers can configure custom ordered gates and choose whether to block on no skips, unexpected skips, or all skips. A stage with zero executed instances remains blocked. A graceful interruption stops further stages and preserves evidence already recorded. [Quality gate configuration and reports](docs/quality-gates.md)
 
 ## Reporting and dashboards
 
 Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw results, and configured failure screenshots, videos, and traces. A dashboard can include matching runtime JSON and eligible PDF evidence.
 
-Run `npm run dashboard` to build and open the local dashboard for the latest execution, or use `npm run dashboard -- --run=<run-id>` to select a saved run. The command generates Allure HTML when the selected execution has raw results and needs a report. Install Java for Allure generation. If generation fails or raw results are unavailable, the dashboard can still show other available reports. If your browser does not open automatically, use the URL printed in the terminal.
+Run `npm run dashboard` to build and open the local dashboard for the latest independent execution. Use `npm run dashboard -- --run=<run-id>` for a saved independent run or `npm run dashboard -- <gate-id>` for a saved gate. The command generates Allure HTML when the selected execution has raw results and needs a report. Install Java for Allure generation. If generation fails or raw results are unavailable, the dashboard can still show other available reports. If your browser does not open automatically, use the URL printed in the terminal.
+
+- **Execution Overview** shows the selected independent execution, browser and application results, retry counts, individual attempts and their available evidence.
+- **Execution History** shows independent runs, comparable trends and flaky-test insights.
+- **Quality Gates** shows the selected gate, ordered stages with direct evidence links, and separate gate history and flaky insights. Gate approval rate measures eligible gate decisions, while clean pass rate measures test outcomes.
 
 ![Example QA Cortex execution dashboard showing results by browser and links to available reports](docs/assets/qa-cortex-execution-overview.png)
 
-*Example execution dashboard.* [View the live dashboard](https://qacortex.github.io/qa-cortex-playwright-starter/)
+*Illustrative execution dashboard from the previous release.* [View the live dashboard](https://qacortex.github.io/qa-cortex-playwright-starter/)
 
 | Command | Purpose |
 | --- | --- |
@@ -256,10 +258,10 @@ Keep your application changes in consumer-owned configuration, automation, and w
 | Test data | [Environment and test data](docs/test-data-management.md) · [Static and dynamic data](docs/test-data.md) · [Runtime exports](docs/runtime-data-export.md) |
 | Execution and reporting | [Quality gates](docs/quality-gates.md) · [Reporting and analytics](docs/reporting.md) |
 | CI/CD and publication | [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md) |
-| Developer tools and maintenance | [Code scaffolding](docs/code-generation.md) · [Version management](docs/version-management.md) · [Upgrade preview](docs/upgrade-preview.md) · [Development roadmap](docs/development-roadmap.md) |
+| Developer tools and maintenance | [Code scaffolding](docs/code-generation.md) · [Version management](docs/version-management.md) · [Upgrade preview](docs/upgrade-preview.md) · [Historical development roadmap](docs/development-roadmap.md) |
 
 ## Version, roadmap and licence
 
-**v1.1.0** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
+**v1.2.0** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
 
-[v1.1.0 release notes](docs/release-notes-v1.1.0.md) · [Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)
+[v1.2.0 release notes](docs/release-notes-v1.2.0.md) · [Migrate from v1.1.0](docs/migrate-v1.1-to-v1.2.md) · [v1.1.0 release notes](docs/release-notes-v1.1.0.md) · [Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)

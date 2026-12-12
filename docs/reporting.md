@@ -149,6 +149,8 @@ Direct Playwright, `npm run test:ui`, and `npm run test:debug` retain native beh
 
 ## Execution History
 
+In **Execution Overview**, Passed, Failed, Flaky and Skipped count logical test instances. **Additional retries** counts attempts beyond the initial attempt. Expand an outcome to inspect its tests and attempts. Attempt attribution and exact native Playwright links depend on the retained source evidence. Older runs can still show a summary when those details are unavailable.
+
 The private loopback preview provides three primary areas. **Execution Overview** opens the latest completed independent dashboard. **Execution History** opens independent trends and flaky tests. **Quality Gates** opens the latest validated gate by its recorded completion time and offers **Gate Overview**, **Gate History**, and **Flaky Insights**. Use a Gate History row to open an earlier saved gate. A stage dashboard’s **Gate Overview** and **Back to gate overview** links return to the originating gate.
 
 Explicit run and gate preview commands still open the selected saved dashboard. An Internal preview exposes only the explicitly authorised execution. Other primary areas show an unavailable state or an empty dataset when their executions are outside that scope. Public reports do not include this navigation.
