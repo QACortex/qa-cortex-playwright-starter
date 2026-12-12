@@ -38,7 +38,7 @@ function dashboard(writeText = async () => {}, dataset = {}) {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
-  const names = ['suite', 'strategy', 'environment', 'application', 'browsers', 'limit'];
+  const names = ['suite', 'strategy', 'policy', 'environment', 'application', 'browsers', 'limit'];
   const field = name => element('history-' + name);
   field('limit').value = '10';
   element('history-filters').elements = { namedItem: field };
@@ -191,14 +191,15 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
   await respond(trends);
   assert.deepEqual(content('stats'), [['Matching executions', '0']]);
   assert.deepEqual(content('stats-reasons'), [[
-    'Comparable executions in series, Average pass rate, Average duration (0 samples), Latest pass rate, Passed, Failed, Flaky, Skipped',
+    'Comparable executions in series, Average clean pass rate, Average overall pass rate, Average duration (0 samples), Latest overall pass rate, Latest clean pass rate, Passed, Clean passed, Failed, Flaky, Skipped',
     'No executions match the selected filters.',
   ]]);
 
   const row = {
     id: 'run', kind: 'independent', executionType: 'independent', completedAt: '2026-01-01T00:00:00.000Z',
     selection: { suite: 'settlement', environment: 'preview', application: null, browsers: ['chromium'], scope: 'suite' },
-    status: 'completed', outcome: 'failed', counts: { passed: 0, failed: 1, flaky: 0, skipped: 0 }, passRate: 0, durationMs: 1000,
+    status: 'completed', outcome: 'failed', metricsStatus: 'complete',
+    counts: { passed: 0, failed: 1, flaky: 0, skipped: 0 }, passRate: 0, durationMs: 1000,
     comparison: { eligibility: 'comparable', groupId: '1', seriesId: '1/1', coverageVerified: true },
   };
   const series = { id: '1/1', runIds: [row.id], counts: row.counts, contributingExecutions: 1, averagePassRate: 0, latestPassRate: 0 };
@@ -206,17 +207,22 @@ test('metric cards consolidate only unavailable values with genuinely shared rea
   field('filters').handlers.get('change')();
   await respond(selection);
   assert.equal(field('stats-unavailable').hidden, true);
-  assert.deepEqual(content('stats').slice(1), [['Comparable executions in series', '1'], ['Average pass rate', '0%'],
+  assert.deepEqual(content('stats').slice(1), [['Comparable executions in series', '1'], ['Average clean pass rate', '0%'],
+    ['Average overall pass rate', '0%'],
     ['Average duration (1 sample)', '1 s']]);
-  assert.deepEqual(content('outcome-stats'), [['Passed', '0'], ['Failed', '1'], ['Flaky', '0'], ['Skipped', '0']]);
-  assert.equal(field('latest-pass-rate').textContent, 'Latest pass rate 0%');
+  assert.deepEqual(content('outcome-stats'), [['Passed', '0'], ['Clean passed', '0'], ['Failed', '1'], ['Flaky', '0'], ['Skipped', '0']]);
+  assert.equal(field('latest-pass-rate').textContent, 'Latest overall pass rate 0% · Latest clean pass rate 0%');
+  const passChart = field('pass-rate');
+  const marks = passChart.children[1].children[0].children.filter(node => node.attributes.get('role') === 'button');
+  assert.deepEqual(marks.map(node => node.attributes.get('class')), ['point clean-rate', 'point overall-rate']);
 
   field('filters').handlers.get('change')();
   const newest = { ...row, id: 'missing', counts: null, metricsStatus: 'unavailable', passRate: null,
     comparison: { eligibility: 'unavailable', groupId: '1', seriesId: null } };
   await respond({ ...selection, records: [newest, row], totals: totals(2), groups: [{ ...selection.groups[0], latestPassRate: null }] });
-  assert.equal(content('stats').length, 4);
-  assert.deepEqual(content('stats-reasons'), [['Latest pass rate', 'The newest matching execution has unavailable metrics.']]);
+  assert.equal(content('stats').length, 5);
+  assert.deepEqual(content('stats-reasons'), []);
+  assert.match(field('series-note').textContent, /The newest matching execution has unavailable metrics/);
 
   field('flaky-view').handlers.get('click')();
   await respond(options);
@@ -325,12 +331,12 @@ test('charts render confirmed zero, missing evidence, and disconnected series se
   assert.ok(field('series').children.every(option => !/Group 1, series/.test(option.textContent)));
   assert.equal(has(results, 'data-history-marker', 'gap').length, 1);
   const zero = results.children.find(mark => mark.children.some(child => child.attributes.get('class') === 'zero'));
-  assert.match(zero.attributes.get('aria-label'), /zero.*Passed 0/);
+  assert.match(zero.attributes.get('aria-label'), /zero.*Clean passed 0/);
   const passRate = svg('pass-rate');
-  const points = has(passRate, 'class', 'point');
+  const points = has(passRate, 'class', 'point clean-rate');
   assert.ok(passRate.children.some(node => node.textContent === '100%'));
   assert.equal(points.length, 2);
-  assert.match(points[0].attributes.get('aria-label'), /failed.*Pass rate: 0%/);
+  assert.match(points[0].attributes.get('aria-label'), /failed.*Clean pass rate: 0%/);
   points[0].handlers.get('focus')();
   assert.equal(field('pass-rate').children[3].textContent, points[0].attributes.get('aria-label'));
   assert.equal(has(passRate, 'class', 'trend').length, 0);
@@ -402,7 +408,7 @@ test('chart activation reveals recorded details and opens only the exact authori
   await show(href);
   const chart = field('outcomes');
   const mark = () => chart.children[1].children[0].children.find(node => node.attributes.get('role') === 'button');
-  const required = /UTC.*Outcome counts: Passed 2 · Failed 0 · Flaky 0 · Skipped 1 · Duration: 2.5 s/;
+  const required = /UTC.*Outcome counts: Clean passed 2 · Failed 0 · Passed on retry \(Flaky\) 0 · Skipped 1 · Duration: 2.5 s/;
   assert.match(mark().attributes.get('aria-label'), required);
   for (const event of ['focus', 'pointerenter']) {
     mark().handlers.get(event)();

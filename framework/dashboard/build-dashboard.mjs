@@ -147,7 +147,9 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
   const complete = reported > 0 && !incomplete && reconciled && startedAt !== null && durationSeconds !== null
     && selected.every(project => total(projects[project].counts) > 0);
   const dataStatus = complete ? 'complete' : reported > 0 ? 'partial' : 'unavailable';
-  const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
+  const outcome = resultStatus(counts);
+  const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed'
+    : !complete ? dataStatus : outcome === 'flaky' ? 'passed' : outcome;
   const runId = /^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '') ? env.GITHUB_RUN_ID : null;
   const recordedApplication = report?.config?.metadata?.application;
   const visibleBrowsers = Array.isArray(configuredBrowsers)

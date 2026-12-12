@@ -117,6 +117,7 @@ test('gate history uses recorded policy compatibility and retains the exact reco
   const strict = revise(3, { policy: { failOnFlaky: true, skipPolicy: 'all' } });
   const legacy = revise(4, { durationMs: undefined, policy: undefined });
   const noDuration = revise(5, { durationMs: -1 });
+  const tolerant = revise(6, { policy: { failOnFlaky: false, skipPolicy: 'unexpected-only' } });
   const { records } = collect({ filters: { kind: 'gate' } });
   const byId = new Map(records.map(record => [record.id, record]));
   const record = byId.get(second);
@@ -130,6 +131,12 @@ test('gate history uses recorded policy compatibility and retains the exact reco
   assert.equal(byId.get(legacy).comparison.seriesId, null);
   assert.equal(byId.get(noDuration).durationMs, null);
   assert.equal(byId.get(noDuration).comparison.seriesId, null);
+  assert.notEqual(record.comparison.groupId, byId.get(tolerant).comparison.groupId);
+  const filtered = policy => collect({ filters: { kind: 'gate', policy }, limit: 5 }).records.map(row => row.id);
+  assert.deepEqual(filtered('tolerant'), [tolerant]);
+  assert.deepEqual(filtered('unavailable'), [legacy]);
+  assert.deepEqual(new Set(filtered('strict')), new Set([first, second, strict, noDuration]));
+  assert.throws(() => collect({ filters: { kind: 'independent', policy: 'strict' } }), /Invalid recorded gate policy/);
 });
 
 test('reconciles native outcomes, averages comparable executions and isolates changed populations and settings', async () => {
@@ -423,9 +430,9 @@ test('combined history reconciles saved application counts and keeps exact execu
   assert.equal(details.tag, 'details');
   assert.equal(details.children[0].textContent, 'Application breakdown');
   assert.deepEqual(details.children[1].children.map(item => item.textContent), [
-    'Original Accounts · Passed 0 · Failed 0 · Flaky 1 · Skipped 0',
-    'Ledger · Passed 0 · Failed 1 · Flaky 0 · Skipped 0',
-    'Unassigned · Passed 1 · Failed 0 · Flaky 0 · Skipped 1',
+    'Original Accounts · Passed 1 · Clean passed 0 · Failed 0 · Flaky 1 · Skipped 0',
+    'Ledger · Passed 0 · Clean passed 0 · Failed 1 · Flaky 0 · Skipped 0',
+    'Unassigned · Passed 1 · Clean passed 1 · Failed 0 · Flaky 0 · Skipped 1',
   ]);
   assert.equal(singleCell.children.length, 0);
   assert.equal(legacyCell.children[0].textContent, 'Application breakdown unavailable');

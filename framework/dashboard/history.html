@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{NAME}} · Execution History</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./assets/styles.css">
   <link rel="stylesheet" href="./assets/history.css">
   <script src="./assets/history.js" defer></script>
@@ -54,6 +55,7 @@
       <form class="panel history-filters" id="history-filters" aria-label="Filter history">
         <div id="history-suite-field"><label for="history-suite">Suite</label><select id="history-suite" name="suite"><option value="">Any suite</option></select></div>
         <div id="history-strategy-field" hidden><label for="history-strategy">Strategy</label><select id="history-strategy" name="strategy"><option value="">Any strategy</option></select></div>
+        <div id="history-policy-field" hidden><label for="history-policy">Recorded policy</label><select id="history-policy" name="policy"><option value="">Any policy</option></select></div>
         <div><label for="history-environment">Environment</label><select id="history-environment" name="environment"><option value="">Any environment</option></select></div>
         <div id="history-application-field"><label for="history-application">Application selection</label><select id="history-application" name="application"><option value="">Any selection</option></select></div>
         <div id="history-browsers-field"><label for="history-browsers">Browser selection</label><select id="history-browsers" name="browsers"><option value="">Any selection</option></select></div>
@@ -84,7 +86,7 @@
         <figure class="panel history-chart"><h2>Execution results</h2><div id="history-outcomes"></div>
           <figcaption class="hint">Each position represents one execution. Focus or hover on a mark for details, or check the table for exact counts.</figcaption>
         </figure>
-        <figure class="panel history-chart"><h2>Pass rate trend</h2><div id="history-pass-rate"></div></figure>
+        <figure class="panel history-chart"><h2>Overall and clean pass rates</h2><div id="history-pass-rate"></div></figure>
         <figure class="panel history-chart"><h2>Wall-clock duration trend</h2><div id="history-duration"></div></figure>
       </section>
       <section class="section" id="history-approval" aria-labelledby="history-approval-title" hidden>
@@ -106,7 +108,8 @@
         <section class="section" aria-labelledby="history-flaky-title">
           <h2 id="history-flaky-title">Flaky test results</h2>
           <p class="hint" id="history-flaky-coverage"></p>
-          <p class="hint">Flaky rate is flaky instances divided by passed, failed, and flaky instances. Retries do not increase the denominator.</p>
+          <p class="hint">Flaky rate = flaky instances / (clean passed + flaky + failed). Retries and skipped tests do not increase the denominator.</p>
+          <p class="hint">Summary, browser breakdown and rankings cover the filtered executions.</p>
           <dl class="stat-grid history-stats" id="history-flaky-stats"></dl>
           <section class="history-metric-notice" id="history-flaky-stats-unavailable" aria-labelledby="history-flaky-unavailable-title" hidden>
             <h3 id="history-flaky-unavailable-title">Unavailable metrics</h3>
@@ -119,6 +122,7 @@
             <div><label for="history-flaky-group">Comparison series</label><select id="history-flaky-group"></select></div>
           </div>
           <div id="history-flaky-group-details" class="history-selection-details" hidden></div>
+          <p class="hint">These charts cover the selected comparable series.</p>
           <div class="history-chart-grid history-flaky-charts">
             <figure class="panel history-chart"><h3>Flaky rate</h3><div id="history-flaky-rate"></div></figure>
             <figure class="panel history-chart"><h3>Flaky occurrences</h3><div id="history-flaky-occurrences"></div></figure>

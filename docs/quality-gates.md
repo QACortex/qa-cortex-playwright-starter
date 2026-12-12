@@ -15,7 +15,7 @@ qualityGates: {
     deployment: ['critical', 'functional'],
     certification: ['critical', 'functional', 'e2e'],
   },
-  failOnFlaky: true,
+  failOnFlaky: false,
   skipPolicy: 'unexpected-only',
 },
 ```
@@ -29,7 +29,9 @@ Gate IDs start with a lowercase letter and contain up to 40 lowercase letters, d
 
 The runner discovers each stage without executing tests and uses the plan to verify the stage's structured Playwright JSON. Each executed stage runs with its suite browsers, workers, credential preflight, and native retries. The next stage starts after a pass. The generic command accepts only the gate ID, and aliases accept no additional arguments. Gates always cover all configured applications.
 
-`failOnFlaky` is required when defining gates and controls whether tests that pass on retry block progression. `skipPolicy` defaults to `unexpected-only`. Use `none` to allow both declared and runtime skips, `unexpected-only` to block unexpected skips, or `all` to block any skip. Existing `failOnSkipped: true` maps to `unexpected-only` and `false` maps to `none`. Remove the legacy setting when selecting a conflicting mode. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression under every skip policy. New gate summaries record the resolved policy and native stage exit codes.
+`failOnFlaky` defaults to `false` (Tolerant). A test that passes on retry contributes to overall passed and remains classified as flaky. Set `failOnFlaky: true` for Strict policy, which blocks progression on any flaky outcome without reclassifying it as a failed test. A strict gate can be Blocked at 100% overall pass rate. Explicit consumer settings are retained and historical gates keep their recorded policy and approval outcome.
+
+`skipPolicy` defaults to `unexpected-only`. Use `none` to allow both declared and runtime skips, `unexpected-only` to block unexpected skips, or `all` to block any skip. Existing `failOnSkipped: true` maps to `unexpected-only` and `false` maps to `none`. Remove the legacy setting when selecting a conflicting mode. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression under every skip policy. New gate summaries record the resolved policy and native stage exit codes. Gate approval does not authorise Public publication.
 
 Each planned instance represents a discovered test case, project and repeat within its stage. Retries are attempts of that instance. Started instances have a non-skipped attempt or worker-backed runtime skip evidence. Executed instances have at least one non-skipped attempt. Declared skips follow discovery, and runtime skips are unexpected when discovery did not declare them. A stage prevented from running contributes its verified discovery count to Never started. A completed and reconciled result reports zero never-started instances when every planned instance is accounted for. Interrupted instances require a native interrupted attempt. An interrupted stage can leave that count and other totals unavailable. Gate totals aggregate stage instances, so a case selected in multiple stages contributes once per selected stage and project/repeat.
 

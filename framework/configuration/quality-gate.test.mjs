@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances, stageAccounting } from './gate-results.mjs';
-import { repository, syntheticProject } from '../security/validation-fixture.mjs';
+import { repository, syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
 import { loadFrameworkVersion } from '../utilities/version.mjs';
 
 const strict = { failOnFlaky: true, failOnSkipped: true };
@@ -149,6 +149,7 @@ import { stageRuntimeData } from '../../framework/utilities/data-export.mts';
 test('smoke case', { tag: ['@smoke', '@regression'] }, async ({}, info) => {
   await stageRuntimeData(info, { ref: 'synthetic' }, 'CASE-1');
 });
+
 test('sanity case', { tag: ['@sanity', '@regression'] }, async ({}, info) => {
   await stageRuntimeData(info, { differentSchema: [1, 2] }, 'CASE-2');
 });
@@ -192,6 +193,54 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, async ({}, info) => {
   assert.equal(dashboard.stages[0].downloads, './smoke/#runtime');
   assert.equal(dashboard.stages[0].evidence, './smoke/#artifacts');
   assert.ok(!existsSync(join(fixture.root, 'artifacts', 'reports')));
+});
+
+test('native flaky success advances tolerant gates and blocks strict gates without changing logical outcomes', async () => {
+  const { execution, qualityGates } = syntheticSettings;
+  const fixture = syntheticProject({
+    execution: { ...execution, localRetries: 2 },
+    qualityGates: { gates: { ...qualityGates.gates, custom: ['smoke', 'sanity'] } },
+  });
+  copyFileSync(new URL('../../playwright.config.ts', import.meta.url), join(fixture.root, 'playwright.config.ts'));
+  const specs = join(fixture.root, 'automation', 'tests');
+  mkdirSync(specs);
+  writeFileSync(join(specs, 'retry.spec.ts'), `
+import { expect, test } from '@playwright/test';
+import { stageRuntimeData } from '../../framework/utilities/data-export.mts';
+test('recovers on second retry', { tag: '@smoke' }, async ({}, info) => {
+  expect(info.retry).toBe(2);
+  await stageRuntimeData(info, { fixture: true }, 'CASE-1');
+});
+test('later stage', { tag: ['@sanity', '@regression'] }, async () => {});
+`);
+  const independent = spawnSync(process.execPath, ['framework/configuration/test-suite.cjs', 'smoke', '--forbid-only'], {
+    cwd: fixture.root, env, encoding: 'utf8', timeout: 120_000,
+  });
+  assert.equal(independent.status, 0, independent.stdout + independent.stderr);
+  const tolerant = execute(fixture.root, 'quick');
+  assert.equal(tolerant.code, 0, tolerant.output);
+  const { summary, dashboard } = readRun(tolerant);
+  assert.equal(summary.policy.failOnFlaky, false);
+  assert.deepEqual(summary.stages.map(stage => stage.status), ['passed', 'passed']);
+  assert.deepEqual(summary.stages[0].counts, { passed: 0, failed: 0, flaky: 1, skipped: 0 });
+  assert.equal(summary.stages[0].retries, 2);
+  assert.equal(dashboard.stages[0].reports.playwright, './smoke/playwright/');
+  const stageDashboard = JSON.parse(readFileSync(join(tolerant.root, 'dashboard/local/smoke/data/execution-summary.json')));
+  assert.equal(stageDashboard.status, 'passed');
+  assert.equal(stageDashboard.runtime[0].retry, 2);
+  const config = join(fixture.root, 'config/project.config.ts');
+  const current = JSON.parse(readFileSync(config, 'utf8').replace(/^module.exports = /, ''));
+  current.qualityGates.failOnFlaky = true;
+  writeFileSync(config, 'module.exports = ' + JSON.stringify(current));
+  const strictRun = execute(fixture.root, 'custom');
+  assert.equal(strictRun.code, 1, strictRun.output);
+  const { summary: blocked } = readRun(strictRun);
+  assert.equal(blocked.policy.failOnFlaky, true);
+  assert.equal(blocked.reason, 'flaky-tests');
+  assert.deepEqual(blocked.stages.map(stage => stage.status), ['blocked', 'not-executed']);
+  assert.deepEqual(blocked.stages[0].counts, summary.stages[0].counts);
+  assert.equal(blocked.stages[0].exitCode, 0);
+  assert.deepEqual(readRun(tolerant).summary, summary);
 });
 
 test('gate overview preserves the primary reason and shows only configured additional violations', async () => {

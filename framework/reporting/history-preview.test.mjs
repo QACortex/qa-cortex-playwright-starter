@@ -170,6 +170,10 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   assert.equal(gates.totals.gate.matchingExecutions, 1);
   assert.deepEqual(gates.records[0].stages.map(stage => stage.status), ['passed', 'blocked', 'not-executed']);
   assert.equal(gates.records[0].dashboardHref, prefix + gateURL);
+  const strictGates = await (await server.get('history-data.json?kind=gate&policy=strict')).json();
+  assert.deepEqual(strictGates.records.map(row => row.id), gates.records.map(row => row.id));
+  const noTolerantGates = await (await server.get('history-data.json?kind=gate&policy=tolerant')).json();
+  assert.deepEqual(noTolerantGates.records, []);
   assert.equal((await server.get(gateURL)).status, 200);
   const nested = await server.get(gateURL + nestedTrace);
   assert.equal(nested.headers.get('content-disposition'), 'attachment; filename="trace.zip"');
@@ -201,7 +205,9 @@ test('Local history filters before limits, keeps groups and gates separate, and 
     assert.equal(await server.raw(path), 404, path);
   }
   for (const query of ['limit=100', 'suite=../x', 'environment=qa&environment=uat', 'browsers=unknown', 'kind=gate&application=all',
-    'options=1&limit=5', 'mode=public']) assert.equal((await server.get('history-data.json?' + query)).status, 400);
+    'options=1&limit=5', 'mode=public', 'policy=strict', 'kind=gate&policy=invalid']) {
+    assert.equal((await server.get('history-data.json?' + query)).status, 400);
+  }
   assert.deepEqual(hashes(), before);
   rmSync(join(prior, 'index.html'));
   assert.equal((await server.get(runURL(earlier.id))).status, 404);
@@ -432,7 +438,7 @@ test('consumer dashboards and history survive changed and removed selectors with
   assert.equal(oldDashboard.applications, undefined);
 
   const dom = new Map();
-  const node = () => ({ children: [], dataset: {}, childrenOptions: [], classList: { add() {} },
+  const node = () => ({ children: [], dataset: {}, style: {}, childrenOptions: [], classList: { add() {} },
     add(option) { this.childrenOptions.push(option); },
     setAttribute(name, value) { this[name] = String(value); },
     append(...children) { this.children.push(...children); },

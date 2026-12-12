@@ -14,7 +14,7 @@ const validId = (kind, id) => kind === 'independent' ? isRunId(id) : /^gate-[a-f
 function query(search) {
   if (search.length > 1024) return null;
   const params = new URLSearchParams(search);
-  const allowed = ['kind', 'options', 'limit', 'suite', 'environment', 'application', 'browsers', 'strategy', 'view'];
+  const allowed = ['kind', 'options', 'limit', 'suite', 'environment', 'application', 'browsers', 'strategy', 'view', 'policy'];
   if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) return null;
   const kind = params.get('kind') ?? 'independent';
   if (!['independent', 'gate'].includes(kind)) return null;
@@ -27,6 +27,11 @@ function query(search) {
   const range = params.get('limit') ?? '10';
   if (!['5', '10', '30', 'all'].includes(range)) return null;
   const filters = { kind };
+  if (params.has('policy')) {
+    const policy = params.get('policy');
+    if (kind !== 'gate' || !['tolerant', 'strict', 'unavailable'].includes(policy)) return null;
+    filters.policy = policy;
+  }
   for (const key of ['suite', 'environment', 'application', 'strategy']) {
     if (!params.has(key)) continue;
     const value = params.get(key);

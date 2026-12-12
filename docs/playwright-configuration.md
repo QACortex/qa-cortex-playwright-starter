@@ -109,7 +109,7 @@ npx playwright test --fully-parallel --workers='50%'
 |---|---|---|
 | `forbidOnly` | Boolean. Enabled on CI to reject accidental `test.only()` and `test.describe.only()`. Playwright defaults to `false`. | `--forbid-only` |
 | `retries` | Non-negative integer. The project config sets `execution.localRetries` to `0` and `execution.ciRetries` to `2` retries after the initial attempt. | `--retries=2` |
-| `failOnFlakyTests` | Boolean. The project uses the default `false`. Enable it to fail the run if any test is flaky. | `--fail-on-flaky-tests` |
+| `failOnFlakyTests` | Boolean. The project uses the default `false`. Enable it to fail the native invocation if any test is flaky. The separate QA Cortex gate option `qualityGates.failOnFlaky` controls gate approval. | `--fail-on-flaky-tests` |
 | `retryStrategy` | Optional. `'immediate'` (default) schedules retries as workers become available. `'isolated'` runs retries one at a time after the main run. | Set in the config |
 
 A test that succeeds on its first attempt is **passed**, one that succeeds after an initial failure is **flaky**, and one that exhausts its attempts is **failed**. A test retry reruns the test. A retrying assertion keeps checking its condition within the current test attempt and uses its own timeout. Investigate flaky results even when the run exits successfully.

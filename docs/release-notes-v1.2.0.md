@@ -10,6 +10,8 @@ This release extends the managed Playwright execution, Quality Gates and reporti
 
 ## Quality Gates
 
+- Quality Gates default to Tolerant policy. Tests that pass on retry count towards overall passed and remain flaky in reliability analytics. Opt into Strict policy with `failOnFlaky: true`. Strict gates can block while all executed tests eventually pass. Permanent failures still block and saved gate outcomes remain unchanged.
+
 - A dedicated overview presents stages in execution order with visual connectors. Each stage shows counts, its execution identity and available links to its dashboard, reports, artifacts and runtime exports.
 - Gate results distinguish planned, executed, skipped, interrupted and never-started instances. Declared and unexpected skips are counted separately. Configure gates to block on all skips, unexpected skips only, or neither.
 - Gate summaries show the primary blocking reason and additional violations. Gate history separates approval from clean test pass rate. Approval measures passed gates among passed or blocked gates in the selected eligible series.

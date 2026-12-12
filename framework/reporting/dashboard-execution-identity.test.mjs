@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { syntheticSettings, validationEnvironment } from '../security/validation-fixture.mjs';
@@ -69,7 +69,8 @@ function render(directory, summary) {
   const elements = new Map();
   function node() {
     return {
-      dataset: {}, children: [], add() {}, setAttribute() {}, classList: { add() {} },
+      dataset: {}, style: {}, children: [], add() {}, setAttribute() {}, classList: { add() {} },
+      set id(value) { elements.set(value, this); },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       createTHead: node, createTBody: node, insertRow: node, insertCell: node,
@@ -93,6 +94,31 @@ function render(directory, summary) {
   });
   return elements;
 }
+
+test('functional pass rates reconcile with independent native outcome counts', () => {
+  const directory = new URL('../dashboard/', import.meta.url);
+  const scenarios = [
+    [[95, 5, 0, 0], ['100', '100%', '95%', '5%']],
+    [[85, 7, 5, 3], ['92', '94.85%', '87.63%', '7.22%']],
+    [[0, 1, 0, 0], ['1', '100%', '0%', '100%']],
+    [[1, 0, 0, 0], ['1', '100%', '100%', '0%']],
+    [[0, 0, 1, 0], ['0', '0%', '0%', '0%']],
+    [[0, 0, 0, 1], ['0', 'Unavailable', 'Unavailable', 'Unavailable']],
+  ];
+  for (const [[passed, flaky, failed, skipped], expected] of scenarios) {
+    const statistics = { total: passed + flaky + failed + skipped, passed, flaky, failed, skipped };
+    const elements = render(fileURLToPath(directory), {
+      schemaVersion: 1, mode: 'public', dataStatus: 'complete', status: failed ? 'failed' : 'passed', statistics,
+    });
+    assert.deepEqual(['passed', 'pass-percentage', 'clean-pass-rate', 'flaky-rate']
+      .map(id => elements.get(id).textContent), expected);
+    const [panel, note] = elements.get('execution-outcome-summary').children;
+    const segments = panel.children[1].children;
+    assert.equal(segments.reduce((total, segment) => total + Number(segment.style.flexGrow), 0), statistics.total);
+    assert.equal(Boolean(note), flaky > 0);
+    if (note) assert.equal(note.children.includes(' All tests eventually passed.'), failed === 0 && skipped === 0);
+  }
+});
 
 test('quick links are opt-in and reject invalid destinations across dashboard types', t => {
   const options = {
@@ -287,7 +313,7 @@ test('presentation uses saved consumer names and browser configuration for mixed
   assert.equal(elements.get('chromium-row').hidden, false);
   assert.equal(elements.get('firefox-row').hidden, true);
   for (const outcome of ['passed', 'failed', 'flaky', 'skipped']) {
-    assert.equal(elements.get(outcome).textContent, '1');
+    assert.equal(elements.get(outcome).textContent, outcome === 'passed' ? '2' : '1');
     assert.equal(elements.get(outcome).dataset.state, outcome);
   }
 
@@ -314,9 +340,11 @@ test('presentation uses saved consumer names and browser configuration for mixed
   assert.equal(elements.get('failed').textContent, '0');
   assert.equal(elements.get('failed').dataset.state, '');
   assert.equal(elements.get('pass-percentage').dataset.state, 'passed');
-  elements = render(directory, { ...data, statistics: { total: 1, passed: 0, failed: 1, flaky: 0, skipped: 0, passPercentage: 0 } });
+  elements = render(directory, { ...data, dataStatus: 'complete',
+    statistics: { total: 1, passed: 0, failed: 1, flaky: 0, skipped: 0, passPercentage: 0 } });
   assert.equal(elements.get('pass-percentage').textContent, '0%');
-  assert.equal(elements.get('pass-percentage').dataset.state, 'failed');
+  assert.equal(elements.get('pass-percentage').dataset.state, 'passed');
+  assert.equal(elements.get('failure-rate').dataset.state, 'failed');
   elements = render(directory, { schemaVersion: 1, mode: 'local', qualityGate: {
     runId: 'gate-' + 'a'.repeat(32), status: 'blocked', strategy: 'quick', counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
     stages: [{ suite: 'smoke', status: 'blocked', browsers: ['chromium'], reportedBrowsers: ['chromium'],

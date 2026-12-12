@@ -140,9 +140,12 @@ function readSummary(kind, id, mode) {
   return { record, raw };
 }
 
+const recordedPolicy = record => record.policy ? (record.policy.failOnFlaky ? 'strict' : 'tolerant') : 'unavailable';
+
 function matches(record, filters) {
   return Object.entries(filters).every(([key, value]) =>
     key === 'browsers' ? Array.isArray(value) && same(record.selection.browsers, sortedSet(value)) :
+      key === 'policy' ? record.kind === 'gate' && recordedPolicy(record) === value :
       (Object.hasOwn(record.selection, key) ? record.selection[key] : record[key]) === value);
 }
 
@@ -484,14 +487,18 @@ export function collectHistoryOptions({ mode, authorizedExecutions, kind, testLe
         return selected ? [selected.join(','), ...(testLevel ? selected : [])] : [];
       })),
     strategies: sortedSet(items.map(record => record.strategy).filter(Boolean)),
+    ...(kind === 'gate' && { policies: sortedSet(items.map(recordedPolicy)) }),
   };
 }
 
 function collectHistoryDetails({ mode, authorizedExecutions, filters = {}, limit = 'all' } = {}, testLevel = false) {
   if (![5, 10, 30, 'all'].includes(limit)) throw new Error('Invalid execution history range.');
-  const permittedFilters = ['kind', 'suite', 'environment', 'application', 'browsers', 'strategy', 'executionType', 'scope'];
+  const permittedFilters = ['kind', 'suite', 'environment', 'application', 'browsers', 'strategy', 'executionType', 'scope', 'policy'];
   if (!filters || typeof filters !== 'object' || Array.isArray(filters) || Object.keys(filters).some(key => !permittedFilters.includes(key))) {
     throw new Error('Invalid execution history filters.');
+  }
+  if (filters.policy !== undefined && (filters.kind !== 'gate' || !['tolerant', 'strict', 'unavailable'].includes(filters.policy))) {
+    throw new Error('Invalid recorded gate policy filter.');
   }
   const { application, browsers: selectedBrowsers, ...executionFilters } = filters;
   if (testLevel && ((application != null && !selection.isRecordedApplication(application)) ||

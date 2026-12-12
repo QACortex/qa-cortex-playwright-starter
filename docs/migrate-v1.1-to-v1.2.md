@@ -10,6 +10,8 @@ For an existing project, use the [upgrade preview](upgrade-preview.md) to compar
 
 ## Review configuration and gates
 
+The starter now defaults to Tolerant Quality Gates. Tests that pass on retry contribute to overall passed and retain their flaky classification and attempt evidence. To block on flaky tests, set `qualityGates.failOnFlaky: true`. Existing explicit strict settings retain their behaviour. Gate approval and historical clean pass rates remain separate from overall functional pass rates.
+
 Configuration schema 1 is retained. The release introduces optional settings and does not require changing the schema declaration. Keep your consumer-owned tests, fixtures and environment profiles. Recheck application IDs, endpoints, browser selections, credentials and suite discovery after applying the shared changes. Set credentials in a local environment file or via your CI secret store and follow the [configuration guide](playwright-configuration.md).
 
 Existing `failOnSkipped: true` maps to `unexpected-only` and `false` maps to `none`. To opt into the stricter `skipPolicy: 'all'`, remove a conflicting legacy setting. The supported policies are `none`, `unexpected-only` and `all`. Zero executed instances, interruptions and incomplete results still block gate progression. [Quality Gate configuration](quality-gates.md)

@@ -135,7 +135,7 @@ export function collectFlakyAnalytics(options) {
       frameworkVersion: record.frameworkVersion, configurationSchemaVersion: record.configurationSchemaVersion,
       comparison: record.comparison, coverage: measurement.coverage,
       counts: measurement.counts, ...rates(measurement.counts),
-      ...(testStages && { strategy: record.strategy, stages: testStages.map(({ suite, status, data }, index) => {
+      ...(testStages && { strategy: record.strategy, policy: record.policy, stages: testStages.map(({ suite, status, data }, index) => {
         const observed = measure([{ data }]);
         return { suite, status, browsers: record.stages[index].browsers, populationVerification: record.stages[index].populationVerification,
           coverage: observed.coverage, counts: observed.counts, ...rates(observed.counts) };

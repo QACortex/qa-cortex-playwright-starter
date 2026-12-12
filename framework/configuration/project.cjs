@@ -227,7 +227,7 @@ function validateProject() {
       }
       const { skipPolicies } = require('./gate-policy.cjs');
       const { failOnFlaky, failOnSkipped, skipPolicy } = qualityGates;
-      expect('qualityGates.failOnFlaky', failOnFlaky, typeof failOnFlaky === 'boolean', 'a boolean');
+      if (failOnFlaky !== undefined) expect('qualityGates.failOnFlaky', failOnFlaky, typeof failOnFlaky === 'boolean', 'a boolean');
       if (failOnSkipped !== undefined) {
         expect('qualityGates.failOnSkipped', failOnSkipped, typeof failOnSkipped === 'boolean', 'a boolean');
       }
@@ -288,7 +288,7 @@ const defaultSuite = settings.execution.defaultSuite ?? 'all';
 const gateSettings = settings.qualityGates;
 const qualityGates = gateSettings && {
   gates: gateSettings.gates ?? { quick: gateSettings.quick, release: gateSettings.release },
-  failOnFlaky: gateSettings.failOnFlaky,
+  failOnFlaky: gateSettings.failOnFlaky ?? false,
   skipPolicy: gateSettings.skipPolicy ?? (gateSettings.failOnSkipped === false ? 'none' : 'unexpected-only'),
 };
 

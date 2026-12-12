@@ -5,13 +5,14 @@ const form = element('filters');
 const seriesSelect = element('series');
 const missing = 'Unavailable';
 const outcomes = ['passed', 'failed', 'flaky', 'skipped'];
+const outcomeLabels = { passed: 'Clean passed', failed: 'Failed', flaky: 'Passed on retry (Flaky)', skipped: 'Skipped' };
 const gatePopulationNotes = {
   legacy: 'Discovery fingerprint unavailable for this historical stage',
   mismatch: 'Reported tests differ from discovery',
   unavailable: 'Test population could not be verified',
 };
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
-const percentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
+const percentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
 const labels = {
   'not-executed': 'Not executed', 'failed-test-rerun': 'Failed-test rerun', incomplete: 'Incomplete results',
@@ -22,6 +23,8 @@ const labels = {
 const label = value => Object.hasOwn(labels, value) ? labels[value] :
   typeof value === 'string' && value ? value[0].toUpperCase() + value.slice(1) : missing;
 const recordedLabel = value => typeof value === 'string' && value ? value.split(/[-_]/).map(label).join(' ') : missing;
+const policyLabel = policy => typeof policy?.failOnFlaky === 'boolean' ? policy.failOnFlaky ? 'Strict' : 'Tolerant' : missing;
+const gateReason = reason => reason === 'flaky-tests' ? 'Strict flaky-test policy' : recordedLabel(reason);
 const environmentLabel = value => typeof value === 'string' && value ? value.toUpperCase() : missing;
 const number = value => Number.isFinite(value) ? numberFormat.format(value) : missing;
 const percent = value => Number.isFinite(value) ? percentFormat.format(value) : missing;
@@ -36,7 +39,14 @@ const browserSet = values => Array.isArray(values) && values.length ? values.map
 const application = id => id === null ? 'All applications' : recordedLabel(id);
 const executionEnvironment = row => row.environmentLabel ?? environmentLabel(row.selection.environment);
 const executionApplication = row => row.applicationName ?? application(row.selection.application);
-const countText = counts => counts ? outcomes.map(key => label(key) + ' ' + number(counts[key])).join(' · ') : missing;
+const overallPassed = counts => Number.isSafeInteger(counts?.passed) && Number.isSafeInteger(counts?.flaky)
+  ? counts.passed + counts.flaky : null;
+const overallRate = record => record?.metricsStatus === 'complete' && Number.isFinite(record.passRate) &&
+  overallPassed(record.counts) !== null
+  ? overallPassed(record.counts) / (overallPassed(record.counts) + record.counts.failed) : null;
+const countText = counts => counts ? ['Passed ' + number(overallPassed(counts)),
+  ...outcomes.map(key => (key === 'passed' ? 'Clean passed' : label(key)) + ' ' + number(counts[key]))].join(' · ') : missing;
+const exclusiveCounts = counts => counts ? outcomes.map(key => outcomeLabels[key] + ' ' + number(counts[key])).join(' · ') : missing;
 const historyContext = document.documentElement.dataset;
 let kind = historyContext.historyKind === 'gate' ? 'gate' : 'independent';
 let view = historyContext.historyView === 'flaky' ? 'flaky' : 'trends';
@@ -78,6 +88,8 @@ function populate(options, preserve) {
   const definitions = {
     suite: options.suites.map(value => [value, recordedLabel(value)]),
     strategy: options.strategies.map(value => [value, recordedLabel(value) + ' Gate']),
+    policy: ['tolerant', 'strict', ...(options.policies?.includes('unavailable') ? ['unavailable'] : [])]
+      .map(value => [value, label(value)]),
     environment: options.environments.map(value => [value, environmentLabel(value)]),
     application: options.applications.map(value => [value ?? 'all', application(value)]),
     browsers: options.browsers.map(value => [value, browserSet(value.split(','))]),
@@ -91,8 +103,8 @@ function populate(options, preserve) {
     if (selected && !choices.some(([value]) => value === selected)) select.add(new Option(caption, selected));
     select.value = selected;
   }
-  for (const name of ['suite', 'strategy', 'application', 'browsers']) {
-    const visible = name === 'strategy' ? kind === 'gate' : kind === 'independent' ||
+  for (const name of ['suite', 'strategy', 'policy', 'application', 'browsers']) {
+    const visible = ['strategy', 'policy'].includes(name) ? kind === 'gate' : kind === 'independent' ||
       (name === 'browsers' && view === 'flaky' && options.browsers.length > 0);
     element(name + '-field').hidden = !visible;
     form.elements.namedItem(name).disabled = !visible;
@@ -211,9 +223,9 @@ function comparisonNote(record) {
 function table(records) {
   const gate = kind === 'gate';
   element('results-table').dataset.kind = kind;
-  const headers = gate ? ['Completed (UTC)', 'Execution ID', 'Strategy', 'Environment', 'Outcome', 'Final counts', 'Duration', 'Stages', 'Dashboard']
+  const headers = gate ? ['Completed (UTC)', 'Execution ID', 'Strategy', 'Environment', 'Recorded policy', 'Outcome', 'Final counts', 'Duration', 'Stages', 'Dashboard']
     : ['Completed (UTC)', 'Execution ID', 'Suite', 'Environment', 'Application', 'Browsers', 'Execution type and scope',
-      'Outcome', 'Final counts', 'Pass rate', 'Duration', 'Framework', 'Dashboard'];
+      'Outcome', 'Final counts', 'Overall / clean pass rate', 'Duration', 'Framework', 'Dashboard'];
   const headings = html('tr');
   for (const heading of headers) {
     const column = html('th', heading);
@@ -241,20 +253,22 @@ function table(records) {
         const note = gatePopulationNotes[stage.populationVerification];
         const details = [recordedLabel(stage.suite), label(stage.status), countText(stage.counts)];
         if (note) details.push(note);
-        if (stage.reason) details.push(stage.reason);
-        if (stage.additionalViolations?.length) details.push('Additional violations: ' + stage.additionalViolations.join(', '));
+        if (stage.reason) details.push(gateReason(stage.reason));
+        if (stage.additionalViolations?.length) details.push('Additional violations: ' + stage.additionalViolations.map(gateReason).join(', '));
         list.append(html('li', details.join(' · ')));
       }
       stages.append(list);
       if (record.blockingStage) stages.append(html('p', 'Stopped at ' + recordedLabel(record.blockingStage) +
-        ' · ' + (record.reason ?? missing)));
-      stages.append(html('p', record.policy ? 'Recorded policy · Skips: ' + record.policy.skipPolicy +
-        ' · Flaky tests: ' + (record.policy.failOnFlaky ? 'block' : 'allowed') : 'Recorded policy · Unavailable'));
+        ' · ' + gateReason(record.reason)));
+      stages.append(html('p', record.policy ? 'Recorded policy · ' + (record.policy.failOnFlaky ? 'Strict' : 'Tolerant') +
+        ' · Skips: ' + record.policy.skipPolicy : 'Recorded policy · Unavailable'));
+      stages.append(html('p', 'Overall pass rate: ' + percent(overallRate(record)) +
+        ' · Clean pass rate: ' + percent(record.passRate)));
       stages.append(comparisonNote(record));
       const outcome = html('div');
       outcome.append(outcomeBadge(record.outcome));
-      if (record.blockingStage) outcome.append(html('small', recordedLabel(record.blockingStage) + ' · ' + (record.reason ?? missing)));
-      cells.push(recordedLabel(record.strategy) + ' Gate', executionEnvironment(record), outcome, countText(record.counts),
+      if (record.blockingStage) outcome.append(html('small', recordedLabel(record.blockingStage) + ' · ' + gateReason(record.reason)));
+      cells.push(recordedLabel(record.strategy) + ' Gate', executionEnvironment(record), policyLabel(record.policy), outcome, countText(record.counts),
         duration(record.durationMs), stages);
     } else {
       const execution = html('details');
@@ -265,7 +279,8 @@ function table(records) {
       cells.push(recordedLabel(selection.suite), executionEnvironment(record), applicationCell(record),
         browserSet(selection.browsers), execution,
         outcomeBadge(['aborted', 'interrupted'].includes(record.status) ? record.status : record.outcome),
-        countText(record.counts), percent(record.passRate), duration(record.durationMs), record.frameworkVersion ?? missing);
+        countText(record.counts), [overallRate(record), record.passRate].map(percent).join(' / '),
+        duration(record.durationMs), record.frameworkVersion ?? missing);
     }
     if (record.metricsStatus === 'partial') {
       const index = gate ? 5 : 8;
@@ -353,7 +368,8 @@ function chartDetails(plot, record, detail) {
 }
 
 function describeMark(plot, node, detail, record) {
-  const tooltip = record ? [detail, 'Outcome counts: ' + countText(record.counts), 'Duration: ' + duration(record.durationMs)].join(' · ') : detail;
+  const tooltip = record ? [detail, 'Outcome counts: ' + exclusiveCounts(record.counts), 'Duration: ' + duration(record.durationMs),
+    'Overall pass rate: ' + percent(overallRate(record)), 'Clean pass rate: ' + percent(record.passRate)].join(' · ') : detail;
   node.setAttribute('tabindex', '0');
   node.setAttribute('role', record ? 'button' : 'img');
   node.setAttribute('aria-label', tooltip);
@@ -440,13 +456,13 @@ function resultChart(records) {
     }
     describeMark(plot, bars, detail, record);
   }
-  chartLegend(target, [...outcomes.map(key => [key, label(key)]),
+  chartLegend(target, [...outcomes.map(key => [key, outcomeLabels[key]]),
     ...(zero ? [['zero', 'Confirmed zero tests']] : []),
     ...(unavailable ? [['gap', 'Unavailable counts']] : [])]);
 }
 
 function trend(target, records, group, settings) {
-  const { field, max, format, tickFormat = format, title, units, matching, connect = true, outcomeLegend } = settings;
+  const { field, max, format, tickFormat = format, title, units, matching, connect = true, outcomeLegend, pairedField } = settings;
   chartRedraw.set(target, () => trend(target, records, group, settings));
   const available = records.filter(record => record.comparison.seriesId && Number.isFinite(record[field]));
   if (!available.length) {
@@ -454,7 +470,7 @@ function trend(target, records, group, settings) {
       : 'No executions match these filters. Change the filters or widen the range.');
     return;
   }
-  const plot = axis(target, records.length, max(available), tickFormat, title, units);
+  const plot = axis(target, records.length, max(available), tickFormat, title, pairedField ? 'Pass rate' : units);
   const { chart, x, y } = plot;
   const indexes = new Map(records.map((record, index) => [record.id, index]));
   let hasBreak = false;
@@ -481,15 +497,25 @@ function trend(target, records, group, settings) {
       if (!connect || line.length < 2) continue;
       hasLine = true;
       chart.append(svg('polyline', {
-        points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: 'trend',
+        points: line.map(([index, record]) => x(index) + ',' + y(record[field])).join(' '), class: pairedField ? 'trend clean-rate' : 'trend',
       }));
+      if (pairedField && line.every(([, record]) => Number.isFinite(record[pairedField]))) {
+        chart.append(svg('polyline', {
+          points: line.map(([index, record]) => x(index) + ',' + y(record[pairedField])).join(' '), class: 'trend overall-rate',
+        }));
+      }
     }
     for (const [index, record] of points) {
       const outcome = outcomeLegend ? record.outcome : null;
-      const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: 4,
-        class: outcome ? 'point ' + outcome : 'point' });
+      const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: pairedField ? 6 : 4,
+        class: outcome ? 'point ' + outcome : pairedField ? 'point clean-rate' : 'point' });
       describeMark(plot, dot, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
         ' · ' + record.id + ' · ' + (outcome ? label(outcome) + ' · ' : '') + units + ': ' + format(record[field]), record);
+      if (pairedField && Number.isFinite(record[pairedField])) {
+        const overall = svg('circle', { cx: x(index), cy: y(record[pairedField]), r: 3, class: 'point overall-rate' });
+        describeMark(plot, overall, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
+          ' · ' + record.id + ' · Overall pass rate: ' + format(record[pairedField]), record);
+      }
     }
   }
   for (const [index, record] of records.entries()) {
@@ -499,7 +525,8 @@ function trend(target, records, group, settings) {
         record.id + ' · ' + (record.comparison.seriesId ? unavailableMetricReason(record) : comparisonReason(record)), false, record);
     }
   }
-  chartLegend(target, [...(outcomeLegend ?? [['point', 'Comparable result']]),
+  chartLegend(target, [...(outcomeLegend ?? (pairedField
+    ? [['overall-rate', 'Overall pass rate'], ['clean-rate', 'Clean pass rate']] : [['point', 'Comparable result']])),
     ...(hasGap ? [['gap', 'Unavailable or ineligible result']] : []),
     ...(hasBreak ? [['break', 'Series break']] : [])]);
   if (connect && !hasLine) chartNote(target, available.length === 1
@@ -522,7 +549,8 @@ function renderMetricCards(target, metrics) {
     if (Number.isFinite(value)) {
       const metric = card(name, format(value));
       if (placement === 'latest') {
-        element('latest-pass-rate').textContent = name + ' ' + format(value);
+        const field = element('latest-pass-rate');
+        field.textContent += (field.textContent ? ' · ' : '') + name + ' ' + format(value);
       } else if (placement) {
         metric.setAttribute('data-outcome', placement);
         outcomeCards.push(metric);
@@ -562,14 +590,17 @@ function renderComparison() {
   const group = groups.find(candidate => candidate.series.some(series => series.id === seriesSelect.value));
   const series = group?.series.find(item => item.id === seriesSelect.value);
   const newestSeries = group?.series.at(-1) === series;
-  const latest = newestSeries ? group?.latestPassRate : series?.latestPassRate;
+  const latest = series?.latestPassRate;
   const matching = totals[kind].matchingExecutions;
   const missingSeries = series ? undefined : matching === 0 ? 'No executions match the selected filters.'
     : 'No comparable series is available in the selected range. See the execution table for exclusion reasons.';
-  const latestReason = series && newestSeries && latest === null
-    ? 'The newest matching execution has unavailable metrics.' : missingSeries;
+  const newerUnavailable = series && newestSeries && group.latestPassRate === null;
   const indexes = new Map(records.map(row => [row.id, row]));
   const selectedRecords = (series?.runIds ?? []).map(id => indexes.get(id)).filter(Boolean);
+  const latestOverall = Number.isFinite(latest) ? overallRate(selectedRecords.at(-1)) : null;
+  const overallRates = selectedRecords.map(overallRate).filter(Number.isFinite);
+  const averageOverallRate = overallRates.length && overallRates.length === selectedRecords.length
+    ? overallRates.reduce((total, rate) => total + rate, 0) / overallRates.length : null;
   const durations = selectedRecords.map(record => record.durationMs).filter(value => Number.isSafeInteger(value) && value >= 0);
   const durationSampleLabel = 'Average duration (' + number(durations.length) +
     (durations.length === 1 ? ' sample)' : ' samples)');
@@ -578,22 +609,28 @@ function renderComparison() {
   renderMetricCards('stats', [
     ['Matching executions', matching],
     ['Comparable executions in series', series?.contributingExecutions, number, missingSeries],
-    ['Average pass rate', series?.averagePassRate, percent, missingSeries],
+    ['Average clean pass rate', series?.averagePassRate, percent, missingSeries],
+    ['Average overall pass rate', averageOverallRate, percent, missingSeries],
     [durationSampleLabel, averageDuration, duration, missingSeries ?? 'No verified durations in the selected series.'],
-    ['Latest pass rate', latest, percent, latestReason, 'latest'],
-    ...outcomes.map(key => [label(key), series?.counts?.[key], number, missingSeries, key]),
+    ['Latest overall pass rate', latestOverall, percent, missingSeries, 'latest'],
+    ['Latest clean pass rate', latest, percent, missingSeries, 'latest'],
+    ['Passed', overallPassed(series?.counts), number, missingSeries, 'overall-passed'],
+    ...outcomes.map(key => [key === 'passed' ? 'Clean passed' : label(key), series?.counts?.[key], number, missingSeries, key]),
   ]);
   const notes = series ? [
     'Cards summarize the selected series. Charts connect eligible points within each series. See the execution table for exclusion reasons.',
+    ...(newerUnavailable ? ['The newest matching execution has unavailable metrics. Latest rates refer to the selected eligible series.'] : []),
     ...(series.breakBefore ? [label(series.breakBefore) + '.'] : []),
   ] : [];
   element('series-note').textContent = notes.join(' ');
   const first = indexes.get(series?.runIds[0]);
   const last = indexes.get(series?.runIds.at(-1));
   renderSelectionDetails('series-details', first, last, series?.contributingExecutions);
-  const chronological = records.filter(record => group && record.comparison.groupId === group.id).reverse();
+  const chronological = records.filter(record => group && record.comparison.groupId === group.id).reverse()
+    .map(record => ({ ...record, overallPassRate: overallRate(record) }));
   trend(element('pass-rate'), chronological, group, {
-    field: 'passRate', max: () => 1, format: percent, title: 'Pass rate for the selected comparison group', units: 'Pass rate',
+    field: 'passRate', pairedField: 'overallPassRate', max: () => 1, format: percent,
+    title: 'Overall and clean pass rates for the selected comparison group', units: 'Clean pass rate',
     matching: totals[kind].matchingExecutions,
   });
   trend(element('duration'), chronological, group, {
@@ -611,9 +648,14 @@ function renderGateApproval(records, selectedRecords, series) {
   const passed = approvals.filter(record => record.approval === 1).length;
   const interrupted = records.filter(record => record.status === 'interrupted').length;
   const unavailable = records.filter(record => record.status !== 'interrupted' && !record.comparison.seriesId).length;
+  const latest = card('Latest gate outcome in series', label(approvals.at(-1)?.outcome));
+  const rate = card('Approval rate', approvals.length ? percent(passed / approvals.length) : missing);
+  if (approvals.length) {
+    latest.dataset.outcome = approvals.at(-1).outcome === 'passed' ? 'passed' : 'failed';
+    rate.dataset.outcome = passed === approvals.length ? 'passed' : passed === 0 ? 'failed' : 'flaky';
+  }
   element('approval-stats').replaceChildren(
-    card('Latest gate outcome in series', label(approvals.at(-1)?.outcome)),
-    card('Approval rate', approvals.length ? percent(passed / approvals.length) : missing),
+    latest, rate,
     card('Eligible gates in series', number(approvals.length)),
     card('Passed / eligible', number(passed) + ' / ' + number(approvals.length)),
   );
@@ -699,7 +741,8 @@ function selectionCaption(first, last) {
   const period = Number.isFinite(end)
     ? (Number.isFinite(start) && start <= end ? shortDate.formatRange(start, end) : shortDate.format(end)) : missing;
   const app = last.selection.application && executionApplication(last);
-  return [scope, executionEnvironment(last), app, period, '…' + last.id.slice(-8)].filter(Boolean).join(' · ');
+  return [scope, executionEnvironment(last), last.kind === 'gate' ? policyLabel(last.policy) : null,
+    app, period, '…' + last.id.slice(-8)].filter(Boolean).join(' · ');
 }
 
 function renderSelectionDetails(target, first, last, count) {
@@ -874,7 +917,8 @@ function rankingDetails(item, records, testTitle) {
   table.className = 'history-execution-references';
   const head = html('thead');
   const headings = html('tr');
-  for (const title of ['Execution ID', 'Completed (UTC)', 'Stage', 'Execution outcome', 'Dashboard action']) {
+  const gate = kind === 'gate';
+  for (const title of ['Execution ID', 'Completed (UTC)', 'Stage', gate ? 'Gate outcome' : 'Execution outcome', 'Dashboard action']) {
     const heading = html('th', title);
     heading.scope = 'col';
     headings.append(heading);
@@ -896,8 +940,11 @@ function rankingDetails(item, records, testTitle) {
       const stages = reference.stages?.map(recordedLabel).join(' · ');
       const dashboard = dashboardLink({ ...reference, kind: record?.kind }, true);
       if (!dashboard.href) dashboard.textContent = 'Dashboard unavailable';
+      const outcome = outcomeBadge(record?.outcome);
+      const decision = gate ? html('div') : outcome;
+      if (gate) decision.append(html('small', policyLabel(record?.policy)), outcome);
       body.append(dataRow([executionIdentifier(reference.id), executionTimestamp(record?.completedAt, true),
-        stages || (record?.kind === 'independent' ? 'Not applicable' : missing), outcomeBadge(record?.outcome), dashboard]));
+        stages || (record?.kind === 'independent' ? 'Not applicable' : missing), decision, dashboard]));
     }
     const remaining = count - rendered;
     more.textContent = remaining <= 12 ? 'Show ' + number(remaining) + ' more ' + (remaining === 1 ? 'execution' : 'executions')

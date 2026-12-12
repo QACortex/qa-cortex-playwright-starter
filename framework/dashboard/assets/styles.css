@@ -332,3 +332,105 @@ tbody tr:last-child > * { border-bottom: 0; }
 .exports dialog form { display: inline; }
 
 .status[data-state='available'] { color: var(--positive); background: var(--good-bg); }
+.outcome-summary {
+  margin-block: 1rem;
+  padding: 1rem;
+}
+
+.duration-value { white-space: nowrap; }
+.browser-status .status { margin-block: 0.1rem; }
+.gate-stage-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem 0.75rem;
+  margin-block: 0.75rem;
+}
+.gate-stage-metrics > div { padding-block-start: 0.4rem; border-top: 1px solid var(--line); }
+.gate-stage-metrics dt { font-size: 0.78rem; color: var(--muted); }
+.gate-stage-metrics dd { margin: 0.15rem 0 0; font-weight: 650; }
+#gate-policy { font-weight: 700; }
+
+@media (max-width: 640px) {
+  .gate-stage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.stat dd.hint {
+  margin-block-start: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.outcome-headlines,
+.outcome-summary .stat-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.outcome-supplement {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.outcome-supplement .stat {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.35rem 0.75rem;
+}
+
+.outcome-supplement dd {
+  font-size: 1rem;
+}
+
+@media (max-width: 850px) {
+  .outcome-headlines,
+  .outcome-summary .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 360px) {
+  .outcome-headlines,
+  .outcome-summary .stat-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.outcome-distribution {
+  display: flex;
+  min-height: 0.65rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+}
+
+[data-outcome="passed"] { --outcome-color: #25824e; }
+[data-outcome="flaky"] { --outcome-color: #c68b18; }
+[data-outcome="failed"] { --outcome-color: #cb4b51; }
+[data-outcome="skipped"] { --outcome-color: #7d8794; }
+
+.outcome-distribution span {
+  flex-basis: 0;
+  background: var(--outcome-color);
+}
+
+.outcome-summary ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.outcome-summary li::before {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-inline-end: 0.4rem;
+  border-radius: 0.15rem;
+  background: var(--outcome-color);
+  content: "";
+}
+
+.reliability-note {
+  padding: 0.75rem 1rem;
+  border-inline-start: 0.25rem solid #c68b18;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, #c68b18 12%, transparent);
+}

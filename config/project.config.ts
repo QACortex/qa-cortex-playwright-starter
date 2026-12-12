@@ -100,7 +100,7 @@ const settings = {
       quick: ['smoke', 'sanity'],
       release: ['smoke', 'sanity', 'regression'],
     },
-    failOnFlaky: true,
+    failOnFlaky: false,
     failOnSkipped: true,
   },
 } satisfies ProjectConfig;
