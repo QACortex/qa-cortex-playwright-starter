@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { replaceJson } from './replace-json.cjs';
 import { createRequire } from 'node:module';
+import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
@@ -279,8 +280,18 @@ async function finishGate() {
       `Status: ${saved.status} · Planned: ${saved.planned ?? 'unavailable'} · Executed: ${saved.executed}\n\n` +
       saved.stages.map(stage => `- ${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`).join('\n') + '\n');
   }
-  await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null });
-  process.exitCode = saved.status === 'passed' ? 0 : saved.status === 'interrupted' ? 130 : 1;
+  try {
+    await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null });
+  } catch (error) {
+    console.error('Dashboard unavailable. The gate decision was saved. Rebuild locally with --gate=' + runId);
+    if (!hosted || privateDiagnostics) console.error(error);
+    process.exitCode = 1;
+  }
+  // Deliver console signals queued during synchronous dashboard writes before choosing the exit code.
+  await yieldTurn();
+  await yieldTurn();
+  if (interrupted || saved.status === 'interrupted') process.exitCode = 130;
+  else process.exitCode ??= saved.status === 'passed' ? 0 : 1;
 }
 
 try {

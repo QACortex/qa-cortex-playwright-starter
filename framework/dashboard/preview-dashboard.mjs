@@ -5,6 +5,7 @@ import localReports from '../reporting/local-reports.cjs';
 import allureGenerations from '../reporting/allure-generations.cjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, extname, resolve, sep } from 'node:path';
 import { dashboardFiles, gateDashboardDestination, generate, independentDashboardDestination, stageDashboardPath } from './build-dashboard.mjs';
@@ -172,7 +173,7 @@ function attachmentName(relative, search, extension) {
   return /^[a-z0-9][a-z0-9._-]{0,240}$/i.test(name) ? name : 'artifact.zip';
 }
 
-const server = createServer(async (request, response) => {
+async function serve(request, response, attempt = 0) {
   try {
     if (request.headers.host !== '127.0.0.1:' + port || !['GET', 'HEAD'].includes(request.method)) {
       response.writeHead(403).end();
@@ -331,10 +332,18 @@ const server = createServer(async (request, response) => {
       headers['Content-Length'] = data?.length ?? info.size;
     }
     response.writeHead(200, headers).end(data);
-  } catch {
+  } catch (error) {
+    // The completed private tree can briefly move between the two directory renames.
+    // Resolve the entire request again, including ownership and physical path checks.
+    if (mode !== 'public' && error.code === 'ENOENT' && attempt < 4 && !response.headersSent && !response.destroyed) {
+      await delay(10 * 2 ** attempt);
+      return serve(request, response, attempt + 1);
+    }
     response.writeHead(404).end();
   }
-});
+}
+
+const server = createServer(serve);
 
 let starter;
 try {

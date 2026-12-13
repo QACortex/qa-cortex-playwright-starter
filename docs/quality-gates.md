@@ -75,6 +75,18 @@ node framework/dashboard/preview-dashboard.mjs <run-id>
 
 Use the stage report links for failures and the stage runtime and evidence link for available downloads. For invalid or missing results, check the original terminal output and the isolated stage directory. A force-killed process may leave the last saved summary in the running state.
 
+### Recover a local Quick or Release dashboard
+
+If assembly stopped after the terminal decision was saved, use the printed gate ID. Replace the example below with that ID. These commands rebuild and preview the local dashboard from saved evidence without launching tests.
+
+```powershell
+$gate = 'gate-0123456789abcdef0123456789abcdef'
+node framework/dashboard/build-dashboard.mjs "--gate=$gate"
+node framework/dashboard/preview-dashboard.mjs "$gate"
+```
+
+Recovery requires a validated terminal gate or a supported completed legacy summary. It cannot approve an incomplete execution or publish a site. A missing or invalid stage report can remain unavailable. Use the original stage directory to investigate. If the dashboard is locked, close the affected files and follow the [report lock guidance](reporting.md#private-dashboard-recovery). Keep the gate directory and all Allure generations.
+
 ## GitHub Actions
 
 Gate artifact uploads and Pages handoff are withheld pending hosted packaging acceptance. A saved decision or rendered dashboard alone cannot authorise publication.

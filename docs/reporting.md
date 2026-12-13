@@ -145,9 +145,21 @@ When no managed run is selected and only the legacy shared failure state is avai
 
 Cleanup removes the selected completed run's reports, raw Allure results, evidence, and dashboards. Its summary, runtime exports, and other runs remain available. The latest pointer still identifies the cleaned run, so select another run explicitly to open older reports. Active and interrupted runs are excluded from cleanup.
 
+### Private dashboard recovery
+
+If a local build fails, close open files in the affected dashboard and retry using the saved execution ID. Replace the example ID with the one printed by the launcher. These commands use existing reports without rerunning browser tests.
+
+```powershell
+$run = 'run-20261203T143000123Z-0123456789abcdef0123456789abcdef'
+node framework/dashboard/build-dashboard.mjs "--run=$run"
+node framework/dashboard/preview-dashboard.mjs "--run=$run"
+```
+
+For Quick and Release use [local gate recovery](quality-gates.md#recover-a-local-quick-or-release-dashboard). The builder prepares a separate private tree before replacing the previous dashboard. An interrupted swap or a cleanup failure can leave a `.build-*` directory under the execution's `dashboard/` folder. Keep it private. Rebuild from the execution's original reports. No archive deletion or manual promotion is required.
+
 Report commands wait for no lock. If an active PID is reported, let the command finish or stop it, then retry. A report lock with a recognized owner on the same host is recovered automatically when the OS confirms that PID no longer exists. Use the same local workspace and process environment for concurrent commands.
 
-If ownership cannot be verified, confirm that every report process using the workspace has exited, including any Playwright and Allure children. Then remove only the affected `.report-lock` directory under `artifacts/runs/<run-id>/` for a managed run or under `artifacts/` for legacy reports. This also covers older, empty locks. An interrupted Allure generator can leave an incomplete generation or, in earlier versions, a sibling `.allure-staging-*` directory. Keep the partial evidence for diagnosis. A directory without a valid completion record is ignored by readers.
+If ownership cannot be verified, confirm that every report process using the workspace has exited, including any Playwright and Allure children on any host sharing it. Only after confirming the lock is abandoned, remove the affected `.report-lock` directory under `artifacts/runs/<run-id>/` for a managed run, `artifacts/quality-gates/<gate-id>/` for a gate or `artifacts/` for legacy reports. This also covers older, empty locks. Leave the lock in place if ownership is uncertain. An interrupted Allure generator can leave an incomplete generation or, in earlier versions, a sibling `.allure-staging-*` directory. Keep the partial evidence for diagnosis. A directory without a valid completion record is ignored by readers.
 
 Runtime JSON is listed in Runtime Data Exports. Execution artifacts groups technical evidence separately from business documents, with category counts and a reset control. PDF documents support View and Download. CSV, DOCX and XLSX business documents are download-only. Private attachment Details use saved Playwright attachment paths and attempt metadata, including both attempt and final logical outcomes when confirmed. Ambiguous attribution is unavailable.
 

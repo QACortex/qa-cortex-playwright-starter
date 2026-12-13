@@ -212,7 +212,7 @@ function artifact(run, ...parts) {
 }
 
 const lockHost = createHash('sha256').update(hostname()).digest('hex');
-const lockOwnerPattern = /^owner-([a-f0-9]{64})-([1-9]\d{0,9})-([a-f0-9-]{36})$/;
+const lockOwnerPattern = /^owner-([a-f0-9]{64})-([1-9]\d{0,9})-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 function recoverReportLock(lock) {
   const unsafe = 'Report artifacts are locked and ownership cannot be verified. See docs/reporting.md for safe manual recovery.';
@@ -250,7 +250,14 @@ function recoverReportLock(lock) {
 
 function lockArtifacts(run) {
   if (run?.status === 'running') throw new Error('The selected run is still running or did not finalize.');
-  const lock = artifact(run, '.report-lock');
+  return acquireReportLock(artifact(run, '.report-lock'));
+}
+
+function lockGateArtifacts(id) {
+  return acquireReportLock(project.gatePath(id, '.report-lock'));
+}
+
+function acquireReportLock(lock) {
   project.assertArtifactPath(lock);
   mkdirSync(dirname(lock), { recursive: true });
   try {
@@ -290,7 +297,7 @@ function assertArtifactTree(root) {
 }
 
 module.exports = {
-  artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, readArtifactJson,
+  artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, lockGateArtifacts, readArtifactJson,
   readHostedReport, readLatestPointer, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
   isRecordedApplication, isSelectionFingerprint, fingerprintSelection,
   captureApplicationSnapshot, validApplicationSnapshot,

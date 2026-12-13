@@ -39,7 +39,30 @@ function* specs(suites) {
   }
 }
 
+function validDiagnostics(report, runtime) {
+  const attempts = runtime?.attempts;
+  if (!runStatuses.has(runtime?.status) || !attempts || typeof attempts !== 'object' || Array.isArray(attempts)) return false;
+  for (const [key, state] of Object.entries(attempts)) {
+    if (!/^.+:\d+$/.test(key) || !persistenceStatuses.has(state) ||
+        (runtime.status === 'completed' && !['persisted', 'not-staged'].includes(state)) ||
+        (runtime.status === 'not-finalized' && state !== 'not-finalized')) return false;
+  }
+  // The runtime reporter accounts for every passed attempt with expected status passed.
+  for (const spec of specs(report?.suites)) {
+    if (!Array.isArray(spec?.tests)) return false;
+    for (const test of spec.tests) {
+      if (test?.expectedStatus !== 'passed') continue;
+      if (!Array.isArray(test.results)) return false;
+      for (const result of test.results) {
+        if (result?.status === 'passed' && !Object.hasOwn(attempts, spec.id + ':' + result.retry)) return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function renderAttemptDiagnostics(report, runtime) {
+  if (!validDiagnostics(report, runtime)) runtime = undefined;
   const lines = [
     '', '### Allowlisted test diagnostics', '',
     'Runtime finalization: ' + (runStatuses.has(runtime?.status) ? runtime.status : 'unavailable'),

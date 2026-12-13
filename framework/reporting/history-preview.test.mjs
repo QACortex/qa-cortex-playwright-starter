@@ -21,7 +21,7 @@ const runURL = id => '_executions/independent/' + id + '/';
 const write = (file, data) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, data); };
 const json = (file, data) => write(file, JSON.stringify(data));
 
-function fixture(t, overrides = {}) {
+function fixture(t, overrides = {}, options) {
   const previews = [];
   // Stop child processes before the synthetic fixture removes their working
   // directory. Windows holds that directory open while a preview is running.
@@ -29,7 +29,7 @@ function fixture(t, overrides = {}) {
     for (const { child } of previews) child.kill();
     await Promise.all(previews.map(({ closed }) => closed));
   });
-  const { root, load } = syntheticProject({ publication: undefined, ...overrides });
+  const { root, load } = syntheticProject({ publication: undefined, ...overrides }, options);
   const env = { ...process.env, GITHUB_ACTIONS: '', ENV: 'qa', GITHUB_RUN_ID: '', GITHUB_SHA: '' };
   function run(n, options = {}) {
     const id = idFor(n);
@@ -108,6 +108,66 @@ async function preview(fixture, mode, args = [], env = {}) {
     }),
   };
 }
+
+test('T06 a live preview reads completed trees through a partial write, failed build and handoff', async t => {
+  const instance = fixture(t, {}, { linkDependencies: false });
+  const run = instance.run(1);
+  const args = ['--run=' + run.id];
+  instance.build('local', args);
+  const server = await preview(instance, 'local', args);
+  const summary = 'data/execution-summary.json';
+  const native = 'playwright/index.html';
+  const old = await (await server.get(summary)).text();
+  const oldHtml = await (await server.get(native)).text();
+  write(join(run.folder, 'reports', native), '<p>replacement</p>');
+  const hook = join(instance.root, 'pause.cjs');
+  write(hook, `
+    const fs = require('node:fs');
+    const write = fs.writeFileSync, rename = fs.renameSync;
+    function pause() {
+      fs.writeSync(1, 'ready');
+      fs.readSync(0, Buffer.alloc(1), 0, 1, null);
+    }
+    fs.writeFileSync = (path, data, ...options) => {
+      if (String(path).endsWith('execution-summary.json')) {
+        write(path, '{');
+        pause();
+        if (process.env.FAIL_WRITE) throw Object.assign(Error('write failure'), { code: 'EPERM' });
+      }
+      return write(path, data, ...options);
+    };
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (to.endsWith('prior')) pause();
+    };
+  `);
+  for (const fail of [true, false]) {
+    const child = spawn(process.execPath, ['--require', hook, 'framework/dashboard/build-dashboard.mjs', ...args],
+      { cwd: instance.root, env: { ...instance.env, REPORT_MODE: 'local', FAIL_WRITE: fail ? '1' : '' } });
+    const done = once(child, 'close');
+    const ready = async () => assert.equal(String((await Promise.race([once(child.stdout, 'data'), done]))[0]), 'ready');
+    try {
+      await ready();
+      assert.equal(await (await server.get(summary)).text(), old);
+      assert.equal(await (await server.get(native)).text(), oldHtml);
+      assert.equal((await server.get('assets/dashboard.js')).status, 200);
+      const swapped = fail ? null : ready();
+      child.stdin.write('x');
+      if (swapped) {
+        await swapped;
+        const pending = server.get(summary);
+        setTimeout(() => child.stdin.end('x'), 35);
+        assert.equal((await pending).status, 200);
+      }
+      assert.equal((await done)[0], fail ? 1 : 0);
+      assert.equal(await (await server.get(native)).text(), fail ? oldHtml : '<p>replacement</p>');
+      assert.equal((await (await server.get(summary)).json()).executionIdentity.runId, run.id);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await done;
+    }
+  }
+});
 
 test('Local history filters before limits, keeps groups and gates separate, and serves same-mode previous assets read-only', async t => {
   const instance = fixture(t);

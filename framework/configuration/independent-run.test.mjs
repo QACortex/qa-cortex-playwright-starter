@@ -337,6 +337,38 @@ test('dashboard uses the selected run and native failure rerun preserves source 
   assert.ok(existsSync(join(root, 'artifacts/reports/legacy.txt')));
 });
 
+test('T07 partial native failure state and truncated report metadata stop rerun before allocation', async () => {
+  const { runs, load, invoke } = fixture();
+  const { default: lifecycle } = await load('configuration/independent-run.cjs');
+  const { default: selection } = await load('configuration/run-selection.cjs');
+  const { default: project } = await load('configuration/project.cjs');
+  const { runId } = lifecycle.allocateRun({ suite: 'smoke', browsers: ['chromium'], env: { ENV: 'qa' },
+    selectionFingerprint: selection.fingerprintSelection(project.resolveSuite('smoke')) });
+  lifecycle.recordRunOutcome(runId, 'failed', ['chromium']);
+  await lifecycle.finishRun(runId, { code: 1 });
+  const state = join(runs, runId, 'test-results/.last-run.json');
+  const report = join(runs, runId, 'reports/json/results.json');
+  mkdirSync(dirname(state), { recursive: true });
+  mkdirSync(dirname(report), { recursive: true });
+  writeFileSync(report, '{"config":');
+  const before = readdirSync(runs);
+  for (const input of ['{"status":"failed",', JSON.stringify({ status: 'failed', failedTests: ['a'.repeat(20) + '-' + 'b'.repeat(20)] })]) {
+    writeFileSync(state, input);
+    const result = await invoke(['framework/configuration/test-suite.cjs', '--failed', '--run=' + runId]);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /failure state or required report metadata is invalid/);
+    assert.deepEqual(readdirSync(runs), before);
+    assert.equal(readFileSync(state, 'utf8'), input);
+    assert.equal(existsSync(join(runs, runId, '.report-lock')), false);
+  }
+  const build = await invoke(['framework/dashboard/build-dashboard.mjs', '--run=' + runId], { REPORT_MODE: 'local' });
+  assert.equal(build.code, 0, build.stderr);
+  const view = readJson(runs, runId, 'dashboard/local/data/execution-summary.json');
+  assert.equal(view.dataStatus, 'unavailable');
+  assert.equal(view.reportIntegrity, false);
+  assert.notEqual(view.status, 'passed');
+});
+
 test('cleanup declines active, interrupted or unsafe runs and pointer lock recovery is bounded', async () => {
   const { runs, load, invoke } = fixture();
   const { default: lifecycle } = await load('configuration/independent-run.cjs');
