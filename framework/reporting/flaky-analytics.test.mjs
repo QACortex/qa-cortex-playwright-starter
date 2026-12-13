@@ -270,7 +270,7 @@ test('gates count intentional repeated stages once each and keep partial stage c
   assert.equal(collect({ filters: { kind: 'gate', application: 'banking' } }).metrics.qualityGate.flakyRate, null);
 });
 
-test('verified gate stages attribute flaky tests from the saved mapping and reject substituted evidence', async () => {
+test('verified gate stages attribute flaky tests from the saved mapping and reject substituted evidence', async t => {
   const { gate, collect } = await fixture();
   const planned = [
     { ...spec('banking/balance.spec.ts', 'Balance', instance('flaky')), id: 'a', line: 1, column: 1 },
@@ -286,6 +286,15 @@ test('verified gate stages attribute flaky tests from the saved mapping and reje
   const mismatch = gate(2, [{ ...stage, specs: [{ ...planned[0], title: 'Substitute' }, ...planned.slice(1)] }], { applicationSnapshot });
   const legacy = gate(3, [{ ...stage, plannedSpecs: undefined, specs: planned.slice(0, 1), resultCounts: counts(0, 0, 1) }]);
   const forGate = id => collect({ mode: 'internal', authorizedExecutions: [{ kind: 'gate', id }] });
+  // These synthetic archives have no hosted provenance. Only local Internal readers can select them.
+  const actions = process.env.GITHUB_ACTIONS;
+  t.after(() => {
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  });
+  process.env.GITHUB_ACTIONS = 'true';
+  assert.deepEqual(forGate(verified).records, []);
+  delete process.env.GITHUB_ACTIONS;
   const verifiedAnalytics = forGate(verified);
   assert.equal(verifiedAnalytics.records[0].comparison.coverageVerified, true);
   assert.deepEqual(verifiedAnalytics.metrics.qualityGate.ranking.map(row => [row.titlePath.at(-1), row.application]),
