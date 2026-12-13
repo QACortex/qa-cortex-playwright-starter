@@ -103,3 +103,13 @@ export function syntheticProject(overrides = {}, { linkDependencies = true } = {
   };
 }
 
+export function saveLegacyGate(root, input) {
+  const folder = join(root, 'artifacts/quality-gates', input.runId);
+  mkdirSync(folder, { recursive: true });
+  const stages = input.stages?.length ? input.stages : [{ suite: 'smoke', status: 'passed', executed: 1, exitCode: 0 }];
+  const gate = { schemaVersion: 1, startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    strategy: 'quick', environment: 'qa', status: 'passed', sequence: stages.map(stage => stage.suite), ...input, stages };
+  writeFileSync(join(folder, 'summary.json'), JSON.stringify(gate));
+  return gate;
+}
+

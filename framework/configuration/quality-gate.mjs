@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
+import { allocateGate, commitGate } from './gate-terminal.mjs';
 import runSelection from './run-selection.cjs';
 import executionGit from './execution-git.cjs';
 import { emptyCounts, evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances } from './gate-results.mjs';
@@ -38,12 +39,10 @@ if ([process.env.SELECTED_APPLICATION, process.env.QA_TEST_APPLICATION].some(id 
 const { name: environment, label: environmentLabel } = project.resolveEnvironment();
 const runId = 'gate-' + randomUUID().replaceAll('-', '');
 const root = project.gatePath(runId);
-project.assertArtifactPath(root);
-mkdirSync(dirname(root), { recursive: true });
-mkdirSync(root);
 const summaryPath = resolve(root, 'summary.json');
 const summary = {
-  schemaVersion: 1, runId, strategy, environment, environmentLabel, configuredBrowsers: project.settings.execution.browsers, startedAt: new Date().toISOString(), endedAt: null,
+  hosted: process.env.GITHUB_ACTIONS === 'true' ? runSelection.hostedIdentity(process.env) : null,
+  schemaVersion: 2, runId, strategy, environment, environmentLabel, configuredBrowsers: project.settings.execution.browsers, startedAt: new Date().toISOString(), endedAt: null,
   git: executionGit.captureExecutionGit(project.root, process.env, { describeWorkspace: true }),
   applicationSnapshot: runSelection.captureApplicationSnapshot(),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
@@ -57,6 +56,7 @@ const summary = {
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
   })),
 };
+allocateGate(summary);
 const cases = new Set();
 const decisions = new Map();
 const hosted = process.env.GITHUB_ACTIONS === 'true';
@@ -73,7 +73,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-function save() {
+function updateTotals() {
   summary.uniqueCases = summary.stages.every(stage => stage.planned !== null) ? cases.size : null;
   summary.planned = summary.stages.every(stage => stage.planned !== null)
     ? summary.stages.reduce((count, stage) => count + stage.planned, 0) : null;
@@ -83,6 +83,10 @@ function save() {
   summary.counts = emptyCounts();
   for (const stage of summary.stages) for (const key of Object.keys(summary.counts)) summary.counts[key] += stage.counts[key];
   if (summary.endedAt) summary.accounting = gateAccounting(summary.stages);
+}
+
+function checkpoint() {
+  updateTotals();
   const temporary = summaryPath + '.tmp';
   writeFileSync(temporary, JSON.stringify(summary, null, 2) + '\n');
   renameSync(temporary, summaryPath);
@@ -121,8 +125,8 @@ function block(stage, reason, interruptionPhase) {
 
 const launcher = fileURLToPath(new URL('./test-suite.cjs', import.meta.url));
 const plans = new Map();
-save();
-try {
+async function executeGate() {
+  checkpoint();
   for (const stage of summary.stages) {
     if (interrupted) {
       block(stage, 'interrupted', 'discovery');
@@ -155,12 +159,12 @@ try {
       block(stage, 'interrupted', 'discovery');
       break;
     }
-    save();
+    checkpoint();
   }
   for (const stage of summary.status === 'interrupted' ? [] : summary.stages) {
     stage.startedAt = new Date().toISOString();
     stage.status = 'running';
-    save();
+    checkpoint();
     const started = Date.now();
     const env = stageEnvironment(stage.suite);
     const stagePath = project.gatePath(runId, stage.suite);
@@ -188,7 +192,7 @@ try {
           }
           stage.runId = createRuntimeRunId();
           env.QA_CORTEX_GATE_STAGE_RUN_ID = stage.runId;
-          save();
+          checkpoint();
           const result = await runNode(launcher, [stage.suite], env);
           stage.exitCode = result.code;
           try {
@@ -202,7 +206,7 @@ try {
           }
           stage.endedAt = new Date().toISOString();
           stage.durationMs = Date.now() - started;
-          save();
+          checkpoint();
           const raw = resolve(stagePath, paths.allureResults);
           const reports = resolve(stagePath, paths.reports);
           if (stage.status !== 'interrupted') {
@@ -242,27 +246,36 @@ try {
       stage.endedAt ??= new Date().toISOString();
       stage.durationMs ??= Date.now() - started;
       console.log(`${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`);
-      save();
+      if (stage.status === 'passed' && stage !== summary.stages.at(-1)) checkpoint();
     }
     if (stage.status !== 'passed') break;
   }
   if (summary.status === 'running') summary.status = 'passed';
-} finally {
+}
+
+async function finishGate() {
   summary.endedAt = new Date().toISOString();
   summary.durationMs = Date.parse(summary.endedAt) - Date.parse(summary.startedAt);
-  save();
-  console.log(`Gate ${summary.status}: ${relativePath(project.root, summaryPath)}`);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `gate_root=${relativePath(project.root, root)}\ngate_mode=${mode}\n`);
+  updateTotals();
+  let saved;
+  try {
+    saved = commitGate(summary);
+  } catch (error) {
+    console.error('Gate ' + summary.status + ' terminal save failed. Check artifact storage. Approval withheld.');
+    if (!hosted || privateDiagnostics) console.error(error);
+    process.exitCode = 1;
+    return;
   }
+  console.log(`Gate ${saved.status}: ${relativePath(project.root, resolve(root, 'terminal.json'))}`);
+  // Withhold both artifact handoffs until hosted packaging validates the new authority.
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Quality gate: ${strategy} (${environment})\n\n` +
-      `Status: ${summary.status} · Planned: ${summary.planned ?? 'unavailable'} · Executed: ${summary.executed}\n\n` +
-      summary.stages.map(stage => `- ${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`).join('\n') + '\n');
+      `Status: ${saved.status} · Planned: ${saved.planned ?? 'unavailable'} · Executed: ${saved.executed}\n\n` +
+      saved.stages.map(stage => `- ${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`).join('\n') + '\n');
   }
-  const dashboard = await buildGateDashboard(summary, mode, decisions);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `gate_dashboard=${relativePath(project.root, dashboard)}\n`);
-  }
+  await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null });
+  process.exitCode = saved.status === 'passed' ? 0 : saved.status === 'interrupted' ? 130 : 1;
 }
-process.exitCode = summary.status === 'passed' ? 0 : summary.status === 'interrupted' ? 130 : 1;
+
+await executeGate();
+await finishGate();

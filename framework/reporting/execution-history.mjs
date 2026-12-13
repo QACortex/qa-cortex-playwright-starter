@@ -5,6 +5,7 @@ import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
 import version from '../utilities/version-metadata.cjs';
 import { additionalGateViolations, fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
+import { readGate } from '../configuration/gate-terminal.mjs';
 import gatePolicy from '../configuration/gate-policy.cjs';
 
 const { readArtifactJson, assertArtifactFile, readRun } = selection;
@@ -36,25 +37,7 @@ function runPath(kind, id, ...parts) {
   return kind === 'independent' ? project.runPath(id, ...parts) : project.gatePath(id, ...parts);
 }
 
-export function readGate(id) {
-  const gate = readArtifactJson(project.gatePath(id, 'summary.json'), { maxBytes: summaryLimit });
-  if (gate?.runId !== id || gate.schemaVersion !== 1 ||
-      !project.isSuiteId(gate.strategy) || !['passed', 'blocked', 'interrupted'].includes(gate.status) ||
-      !project.allowedEnvironmentName(gate.environment) || !timestamp(gate.startedAt) || !timestamp(gate.endedAt) ||
-      (gate.applicationSnapshot !== undefined && !selection.validApplicationSnapshot(gate.applicationSnapshot)) ||
-      gate.endedAt < gate.startedAt ||
-      (gate.policy != null && !gatePolicy.recordedGatePolicy(gate.policy)) ||
-      !Array.isArray(gate.sequence) || !gate.sequence.length || !gate.sequence.every(project.isSuiteId) ||
-      new Set(gate.sequence).size !== gate.sequence.length || !Array.isArray(gate.stages) ||
-      !same(gate.sequence, gate.stages.map(stage => stage?.suite)) ||
-      gate.stages.some(stage => !['passed', 'blocked', 'interrupted', 'not-executed'].includes(stage.status) ||
-        (stage.selectionFingerprint !== undefined && !selection.isSelectionFingerprint(stage.selectionFingerprint)) ||
-        (stage.plannedPopulationFingerprint !== undefined && !selection.isSelectionFingerprint(stage.plannedPopulationFingerprint))) ||
-      (gate.blockingStage != null && !gate.sequence.includes(gate.blockingStage))) {
-    throw new Error('Invalid historical gate summary.');
-  }
-  return gate;
-}
+export { readGate };
 
 function candidates(mode, authorizedExecutions, strict = false) {
   if (mode === 'internal') {
@@ -92,7 +75,7 @@ export function latestRecordedGate(mode, authorizedExecutions) {
   for (const { kind, id } of candidates(mode, authorizedExecutions, true)) {
     if (kind !== 'gate') continue;
     try {
-      const gate = readGate(id);
+      const gate = readGate(id, { mode });
       if (!latest || gate.endedAt > latest.endedAt ||
           (gate.endedAt === latest.endedAt && gate.runId < latest.runId)) latest = gate;
     } catch { /* An unreadable or invalid archive cannot establish the latest execution. */ }
@@ -111,7 +94,7 @@ function dashboardAvailable(kind, id, mode) {
 
 function readSummary(kind, id, mode) {
   const gate = kind === 'gate';
-  const raw = gate ? readGate(id) : readRun(id, { maxBytes: summaryLimit });
+  const raw = gate ? readGate(id, { mode }) : readRun(id, { maxBytes: summaryLimit });
   const completedAt = gate ? raw.endedAt : raw.completedAt;
   if (!completedAt || completedAt < raw.startedAt) return null;
   if (!gate && mode === 'internal' && process.env.GITHUB_ACTIONS === 'true') {

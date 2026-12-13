@@ -84,7 +84,7 @@ npm run gate:release
 
 Quick runs Smoke then Sanity. Release adds Regression. Gates cover all configured applications and use each stage's configured browsers. The next stage starts only after the current one passes. The gate automatically saves its summary, builds a dashboard, and attempts Allure HTML generation for stages with raw results. Allure generation requires Java.
 
-Copy the execution ID from the path printed at the end, `artifacts/quality-gates/<gate-run-id>/summary.json`. Preview a gate by passing that ID as a positional argument.
+Copy the execution ID from the path printed at the end, `artifacts/quality-gates/<gate-run-id>/terminal.json`. Preview a gate by passing that ID as a positional argument.
 
 ```powershell
 $gate = 'PASTE_GATE_RUN_ID_HERE'

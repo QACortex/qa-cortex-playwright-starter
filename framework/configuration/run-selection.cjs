@@ -24,7 +24,7 @@ function runArguments(args, { allowPositionals = false } = {}) {
   return { id, remaining };
 }
 
-function readArtifactJson(path, { maxBytes, digest } = {}) {
+function readArtifactJson(path, { maxBytes, digest, canonical } = {}) {
   const stat = assertArtifactFile(path);
   if (maxBytes === undefined) return JSON.parse(readFileSync(path, 'utf8'));
   if (stat.size > maxBytes) throw new Error('Artifact exceeds the read limit.');
@@ -46,7 +46,9 @@ function readArtifactJson(path, { maxBytes, digest } = {}) {
     }
     const bytes = buffer.subarray(0, size);
     if (digest !== undefined && reportDigest(bytes) !== digest) throw new Error('Report does not match this hosted execution.');
-    return JSON.parse(bytes);
+    const value = JSON.parse(bytes);
+    if (canonical && !bytes.equals(Buffer.from(JSON.stringify(value)))) throw new Error('Noncanonical artifact JSON.');
+    return value;
   } finally {
     closeSync(file);
   }

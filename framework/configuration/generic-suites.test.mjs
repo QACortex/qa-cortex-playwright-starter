@@ -230,7 +230,7 @@ exports.validate = (suite, env = process.env) => {
   function gate(id, overrides, expectedCode) {
     const execution = run(root, ['run', 'gate', '--', id], overrides);
     assert.equal(execution.status, expectedCode, execution.output);
-    const summaryPath = execution.output.match(/Gate \w+: (artifacts\/quality-gates\/gate-[a-f0-9]{32}\/summary\.json)/)?.[1];
+    const summaryPath = execution.output.match(/Gate \w+: (artifacts\/quality-gates\/gate-[a-f0-9]{32}\/terminal\.json)/)?.[1];
     assert.ok(summaryPath, execution.output);
     assert.ok(!execution.output.includes(secret));
     const summaryText = readFileSync(join(root, summaryPath), 'utf8');

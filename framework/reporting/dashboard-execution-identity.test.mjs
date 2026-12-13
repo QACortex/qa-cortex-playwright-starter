@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { syntheticSettings, validationEnvironment, writeAllureFixture } from '../security/validation-fixture.mjs';
+import { saveLegacyGate, syntheticSettings, validationEnvironment, writeAllureFixture } from '../security/validation-fixture.mjs';
 
 const prefix = '/synthetic-project/';
 const dataPath = 'data/execution-summary.json';
@@ -139,6 +139,7 @@ test('quick links are opt-in and reject invalid destinations across dashboard ty
   };
   const { root, env, original, rerun, build } = fixture(t, options);
   const gateId = 'gate-' + 'a'.repeat(32);
+  saveLegacyGate(root, { runId: gateId });
   const gate = spawnSync(process.execPath, ['--input-type=module', '-e',
     `import { buildGateDashboard } from './framework/dashboard/build-dashboard.mjs';
       await buildGateDashboard({ runId: '${gateId}', strategy: 'quick', environment: 'qa',

@@ -1,3 +1,4 @@
+import { readGate } from '../configuration/gate-terminal.mjs';
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
 import localReports from '../reporting/local-reports.cjs';
@@ -261,7 +262,7 @@ const server = createServer(async (request, response) => {
     let servingRoot = root;
     let servingPhysicalRoot = physicalRoot;
     let gateId = remaining[0];
-    let gate;
+    let gate = gateId && !historical ? readGate(gateId, { mode }) : undefined;
     if (historical) {
       if (relative.includes(':')) {
         response.writeHead(404).end();
@@ -309,9 +310,6 @@ const server = createServer(async (request, response) => {
     if (navigation && historical && relative === 'history.html') {
       page(response, request.method, historyPage(gateId ? 'gate' : 'history', 'trends', gateId));
       return;
-    }
-    if (navigation && gateId && !historical && relative && relative !== 'index.html' && extension === '.html') {
-      try { gate = history.resolve('_executions/gate/' + gateId + '/')?.gate; } catch { /* Legacy selected bundle. */ }
     }
     const index = relative.replace(/(?:^|\/)index\.html$/, '');
     if (navigation && (!index || gate?.stages.some(({ suite }) => index.replace(/\/$/, '') === stageDashboardPath(suite)))) {

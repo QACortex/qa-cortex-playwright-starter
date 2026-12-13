@@ -100,7 +100,7 @@ export function createHistoryPreview({ mode, prefix, context }) {
       if (kind === 'independent') {
         if (readRun(id, { maxBytes: 128 * 1024 }).status === 'running') return null;
       } else {
-        gate = readGate(id);
+        gate = readGate(id, { mode });
       }
       assertArtifactFile(resolve(root, 'index.html'));
       return { root, path, gate };

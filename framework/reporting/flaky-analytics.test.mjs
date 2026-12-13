@@ -74,13 +74,13 @@ async function fixture() {
     write(join(directory, 'summary.json'), {
       schemaVersion: 1, runId: id, strategy: 'deployment', environment: 'sit', startedAt: start,
       endedAt: stamp(number + 10), durationMs: 8000, status: 'blocked',
-      frameworkVersion: '1.0.0', configurationSchemaVersion: 1, policy: { failOnFlaky: true, failOnSkipped: true },
+      frameworkVersion: '1.0.0', configurationSchemaVersion: 1, policy: { failOnFlaky: false, failOnSkipped: true },
       sequence: stages.map(stage => stage.suite),
       stages: stages.map(({ suite, specs, plannedSpecs, resultCounts, status = 'passed' }) => {
         const plannedPopulationFingerprint = plannedSpecs && fingerprintTestPopulation(readTestInstances(report(plannedSpecs)));
         if (specs) write(join(directory, suite, 'reports/json/results.json'), report(specs));
         return { suite, status, startedAt: start, endedAt: stamp(3), durationMs: 3000, counts: resultCounts,
-          planned: plannedSpecs ? plannedSpecs.length : 1, executed: plannedSpecs ? plannedSpecs.length : 1,
+          planned: plannedSpecs ? plannedSpecs.length : 1, executed: status === 'not-executed' ? 0 : plannedSpecs?.length ?? 1,
           plannedPopulationFingerprint };
       }), ...overrides,
     });
@@ -247,7 +247,7 @@ test('gates count intentional repeated stages once each and keep partial stage c
   const id = gate(1, [
     { suite: 'critical', specs: sample, resultCounts: counts(0, 0, 1) },
     { suite: 'functional', specs: sample, resultCounts: counts(0, 0, 1) },
-    { suite: 'black-box', specs: sample, resultCounts: counts(1) },
+    { suite: 'black-box', status: 'blocked', specs: sample, resultCounts: counts(1) },
     { suite: 'blocked', status: 'not-executed', resultCounts: counts() },
   ]);
   const result = collect();
@@ -281,7 +281,7 @@ test('verified gate stages attribute flaky tests from the saved mapping and reje
     original: { name: 'Original banking', testDir: 'automation/tests/banking' },
     payments: snapshot.payments,
   };
-  const stage = { suite: 'critical', specs: planned, plannedSpecs: planned, resultCounts: counts(0, 0, 3) };
+  const stage = { suite: 'critical', status: 'blocked', specs: planned, plannedSpecs: planned, resultCounts: counts(0, 0, 3) };
   const verified = gate(1, [stage], { applicationSnapshot });
   const mismatch = gate(2, [{ ...stage, specs: [{ ...planned[0], title: 'Substitute' }, ...planned.slice(1)] }], { applicationSnapshot });
   const legacy = gate(3, [{ ...stage, plannedSpecs: undefined, specs: planned.slice(0, 1), resultCounts: counts(0, 0, 1) }]);

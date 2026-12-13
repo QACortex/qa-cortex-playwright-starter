@@ -109,6 +109,8 @@ test('gate history uses recorded policy compatibility and retains the exact reco
     const id = gate(n);
     const path = join(root, 'artifacts/quality-gates', id, 'summary.json');
     const summary = JSON.parse(readFileSync(path, 'utf8'));
+    if (changes.blockingStage) Object.assign(summary.stages.find(stage => stage.suite === changes.blockingStage),
+      { status: changes.status, reason: changes.reason });
     json(path, { ...summary, ...changes });
     return id;
   };
@@ -450,6 +452,7 @@ test('private gate stage dashboard uses saved ownership after configuration chan
   saved.applicationSnapshot = { accounts: { name: 'Original Accounts', testDir: 'automation/tests/nested' } };
   for (const execution of [saved, legacy]) {
     for (const stage of execution.stages) stage.exitCode = 0;
+    json(join(root, 'artifacts/quality-gates', execution.runId, 'summary.json'), execution);
   }
   // The Playwright JSON normally uses report-relative forward slashes.
   const reportPath = join(root, 'artifacts/quality-gates', savedId, 'smoke/reports/json/results.json');

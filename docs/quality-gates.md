@@ -43,7 +43,10 @@ Open **Quality Gates** for ordered stages, the recorded policy, and the exact re
 
 ```text
 artifacts/quality-gates/<run-id>/
+  allocation.json
   summary.json
+  terminal.json
+  complete.json
   smoke/
     reports/
     allure-results/
@@ -56,7 +59,11 @@ artifacts/quality-gates/<run-id>/
 
 Executed stages preserve their own HTML, JSON and JUnit reports, Allure raw results and HTML when Java and results are available, runtime exports, and retained failure evidence. The gate decision reflects test results. Missing optional HTML is shown as unavailable. Reports and runtime exports can contain sensitive data. Keep raw stage directories private.
 
-The summary distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
+New gates bind the execution identity and recorded policy in `allocation.json` before the first progress checkpoint. The mutable `summary.json` can still show a running gate after completion. The gate resolver validates the write-once `terminal.json` against the allocation and the gate ID and SHA-256 digest in `complete.json`. Keep all three files together. Only older gates without any of these files can use a valid terminal schema 1 summary.
+
+If completion is missing or invalid, retain the directory for investigation. Never rename a temporary file into place or reconstruct an approval from stage results. A previous completed gate can still appear in history under its own ID.
+
+The terminal record distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
 
 The gate overview shows the recorded stage browser selections and any browsers represented in the available stage results. Local and Internal views show the selected gate ID and Run IDs assigned when stages launch. Older records may have no stage Run ID. Stage cards link to their own reports, runtime data and artifacts when available. The primary blocking reason is retained alongside additional violations supported by the recorded policy and outcome counts.
 
@@ -69,5 +76,7 @@ node framework/dashboard/preview-dashboard.mjs <run-id>
 Use the stage report links for failures and the stage runtime and evidence link for available downloads. For invalid or missing results, check the original terminal output and the isolated stage directory. A force-killed process may leave the last saved summary in the running state.
 
 ## GitHub Actions
+
+Gate artifact uploads and Pages handoff are withheld pending hosted packaging acceptance. A saved decision or rendered dashboard alone cannot authorise publication.
 
 Select Independent, Quick Gate, or Release Gate in the manual workflow. The suite input applies to Independent. The selected environment's existing account is needed if the gate reaches Sanity. Registration credentials are needed for Regression unless an eligible public QA run can synthesize them. The gate runner produces the final outcome and dashboard on the same runner. Private diagnostics require the existing private-repository opt-in. Public builds use validated stage dashboards and allowlisted summary fields. UAT remains ineligible for Pages publication.

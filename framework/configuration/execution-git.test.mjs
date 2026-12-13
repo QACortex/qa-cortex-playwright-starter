@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import gitMetadata from './execution-git.cjs';
-import { repository, syntheticSettings, validationEnvironment } from '../security/validation-fixture.mjs';
+import { saveLegacyGate, repository, syntheticSettings, validationEnvironment } from '../security/validation-fixture.mjs';
 
 const { captureExecutionGit } = gitMetadata;
 const sha = '123abc0' + 'a'.repeat(33);
@@ -170,7 +170,7 @@ else {
   const localId = local.match(/Gate passed: artifacts\/quality-gates\/(gate-[a-f0-9]{32})/)?.[1];
   assert.ok(localId, local);
   const localRoot = join(gates, localId);
-  assert.deepEqual(read(join(localRoot, 'summary.json')).git, cleanCommit ? { commit: cleanCommit, dirty: false } : null);
+  assert.deepEqual(read(join(localRoot, 'terminal.json')).git, cleanCommit ? { commit: cleanCommit, dirty: false } : null);
   for (const directory of ['', 'smoke', 'sanity']) {
     const data = dashboard(localRoot, 'dashboard', 'local', directory);
     assert.equal(data.commit, cleanCommit?.slice(0, 7) ?? null);
@@ -178,12 +178,13 @@ else {
   }
   run(['framework/configuration/quality-gate.mjs', 'quick'], hosted);
   const hostedRoot = join(gates, readdirSync(gates).find(id => id !== localId));
-  assert.deepEqual(read(join(hostedRoot, 'summary.json')).git, { commit: sha, dirty: null });
+  assert.deepEqual(read(join(hostedRoot, 'terminal.json')).git, { commit: sha, dirty: null });
   for (const directory of ['', 'smoke', 'sanity']) {
     assert.equal(dashboard(hostedRoot, 'dashboard', 'local', directory).commit, sha.slice(0, 7));
   }
 
   const legacyId = 'gate-' + 'b'.repeat(32);
+  saveLegacyGate(root, { runId: legacyId });
   run(['--input-type=module', '-e', `
 import { buildGateDashboard } from './framework/dashboard/build-dashboard.mjs';
 await buildGateDashboard({ runId: '${legacyId}', strategy: 'quick', environment: 'qa', stages: [] }, 'local', new Map());

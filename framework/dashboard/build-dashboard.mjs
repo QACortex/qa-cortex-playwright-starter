@@ -1,3 +1,4 @@
+import { readGate } from '../configuration/gate-terminal.mjs';
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
@@ -539,7 +540,8 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
   return summary;
 }
 
-export async function buildGateDashboard(gate, mode, decisions) {
+export async function buildGateDashboard({ runId }, mode, decisions, context) {
+  const gate = readGate(runId, context);
   if (mode === 'public' && !project.isHostedPublication({ ...process.env, ENV: gate.environment })) {
     throw new Error('Public quality gate dashboard requires approved hosted publication.');
   }

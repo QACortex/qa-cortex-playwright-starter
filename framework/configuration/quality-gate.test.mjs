@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances, stageAccounting } from './gate-results.mjs';
-import { repository, syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
+import { saveLegacyGate, repository, syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
 import { loadFrameworkVersion } from '../utilities/version.mjs';
 
 const strict = { failOnFlaky: true, failOnSkipped: true };
@@ -122,13 +122,13 @@ function execute(root, strategy, overrides = {}, ...extra) {
   });
   if (result.error) throw result.error;
   const output = result.stdout + result.stderr;
-  const run = output.match(/Gate \w+: artifacts\/quality-gates\/(gate-[a-f0-9]{32})\/summary\.json/)?.[1];
+  const run = output.match(/Gate \w+: artifacts\/quality-gates\/(gate-[a-f0-9]{32})\/terminal\.json/)?.[1];
   return { code: result.status, output, run, root: run ? join(root, 'artifacts', 'quality-gates', run) : null };
 }
 
 function readRun(run, mode = 'local') {
   assert.ok(run.root, run.output);
-  const summary = JSON.parse(readFileSync(join(run.root, 'summary.json'), 'utf8'));
+  const summary = JSON.parse(readFileSync(join(run.root, 'terminal.json'), 'utf8'));
   const dashboard = JSON.parse(readFileSync(join(run.root, 'dashboard', mode, 'data', 'execution-summary.json'), 'utf8')).qualityGate;
   assert.equal(summary.runId, run.run);
   assert.equal(dashboard.status, summary.status);
@@ -255,11 +255,11 @@ test('gate overview preserves the primary reason and shows only configured addit
     [3, { failOnFlaky: true, failOnSkipped: false }, ['flaky-tests']],
     [4, { failOnFlaky: true, failOnSkipped: true }, ['flaky-tests']],
   ]) {
-    const output = await buildGateDashboard({
+    const output = await buildGateDashboard(saveLegacyGate(fixture.root, {
       runId: 'gate-' + String(index).repeat(32), strategy: 'release', environment: 'qa',
       status: 'blocked', reason, blockingStage: stage.suite, policy,
       stages: [{ ...stage, unexpectedSkipped: index === 4 ? 0 : stage.unexpectedSkipped }],
-    }, 'internal', new Map());
+    }), 'internal', new Map());
     const { qualityGate } = JSON.parse(readFileSync(join(output, 'data/execution-summary.json')));
     assert.equal(qualityGate.reason, reason);
     assert.deepEqual(qualityGate.stages[0].additionalViolations, expected);
@@ -282,6 +282,9 @@ const { mkdirSync, writeFileSync } = require('node:fs');
 const project = require('./project.cjs');
 const [suite, flag] = process.argv.slice(2);
 const listing = flag === '--list';
+if (!listing && process.env.PROBE_TERMINAL_FAILURE) {
+  writeFileSync(project.gatePath(process.env.QA_CORTEX_GATE_RUN, 'complete.json'), '{', { flag: 'wx' });
+}
 if (listing && suite === process.env.PROBE_DISCOVERY_INTERRUPT) process.exit(130);
 if (suite === 'smoke' && process.env[process.env.ENV.toUpperCase() + '_SERVICE_TOKEN'] !== '') {
   throw new Error('Unused credential was passed through');
@@ -350,6 +353,16 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   const interrupted = execute(fixture.root, 'quick', { PROBE_INTERRUPT: 'smoke' });
   assert.equal(interrupted.code, 130, interrupted.output);
   assert.equal(readRun(interrupted).summary.reason, 'interrupted');
+  const withheld = join(fixture.root, 'withheld-output');
+  writeFileSync(withheld, '');
+  const unsaved = execute(fixture.root, 'quick', { PROBE_INTERRUPT: 'smoke', PROBE_TERMINAL_FAILURE: '1',
+    GITHUB_ACTIONS: 'true', PRIVATE_DIAGNOSTICS: 'true', GITHUB_OUTPUT: withheld, GITHUB_REPOSITORY: repository,
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234',
+    GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ATTEMPT: '1' });
+  assert.equal(unsaved.code, 1, unsaved.output);
+  assert.match(unsaved.output, /Gate interrupted terminal save failed/);
+  assert.equal(unsaved.run, undefined);
+  assert.equal(readFileSync(withheld, 'utf8'), '');
   const discovery = execute(fixture.root, 'release', { PROBE_DISCOVERY_INTERRUPT: 'sanity' });
   assert.equal(discovery.code, 130, discovery.output);
   const discovered = readRun(discovery).summary;
@@ -373,16 +386,20 @@ else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 1
   assert.equal(stageAccounting(reportSummary.stages[1]).neverStarted, 0);
   assert.ok(existsSync(join(reporting.root, reportSummary.stages[0].artifacts.playwright)));
   const uat = execute(fixture.root, 'quick', { ENV: 'uat', GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ATTEMPT: '1',
     GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', UAT_ACCOUNT_TOKEN: '' });
   assert.equal(uat.code, 1);
   assert.equal(readRun(uat).summary.reason, 'credential-error');
   assert.ok(!existsSync(join(uat.root, 'dashboard', 'public')));
   const policy = join(fixture.root, 'automation', 'synthetic-policy.mjs');
   writeFileSync(policy, readFileSync(policy, 'utf8').replace('demoCredentialsApproved: () => false', 'demoCredentialsApproved: () => true'));
-  const publicQa = execute(fixture.root, 'quick', { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+  const outputFile = join(fixture.root, 'github-output');
+  writeFileSync(outputFile, '');
+  const publicQa = execute(fixture.root, 'quick', { GITHUB_OUTPUT: outputFile, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
     GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40),
     GITHUB_RUN_ATTEMPT: '1',
     EXPECT_PUBLIC_INPUT: 'true', QA_PUBLIC_TOKEN: '' });
+  assert.equal(readFileSync(outputFile, 'utf8'), '');
   assert.equal(publicQa.code, 0, publicQa.output);
   const { dashboard } = readRun(publicQa, 'public');
   assert.equal(dashboard.runId, undefined);

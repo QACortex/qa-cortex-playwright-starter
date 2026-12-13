@@ -267,7 +267,7 @@ The orchestrator creates an atomic gate summary with stages initially `not-execu
 | Execution or evidence | Layout and ownership |
 |---|---|
 | Managed independent run | `artifacts/runs/<run-id>/`, with `summary.json`, native reports, raw Allure, test evidence, runtime exports, and mode-specific dashboards. `artifacts/runs/latest.json` points to the latest eligible completion. |
-| Quality Gate | `artifacts/quality-gates/<gate-id>/summary.json`, stage evidence under `<suite>/`, and the assembled gate bundle under `dashboard/<mode>/`. Each stage has its own native reports and evidence. |
+| Quality Gate | `artifacts/quality-gates/<gate-id>/` holds `allocation.json`, the `summary.json` checkpoint, `terminal.json` and `complete.json`. Stage evidence lives under `<suite>/` and the assembled gate bundle under `dashboard/<mode>/`. |
 | Direct Playwright | Shared legacy locations directly under `artifacts/`. |
 | Native reporting | `reports/playwright/`, `reports/json/results.json`, `reports/junit/results.xml`, `allure-results/`, and generated `reports/allure/`. |
 | Browser failure evidence | `test-results/`. Screenshot only on failure, video and trace retained on failure under the starter defaults. |
