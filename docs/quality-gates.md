@@ -89,6 +89,8 @@ Recovery requires a validated terminal gate or a supported completed legacy summ
 
 ## GitHub Actions
 
-Gate artifact uploads and Pages handoff are withheld pending hosted packaging acceptance. A saved decision or rendered dashboard alone cannot authorise publication.
+The hosted launcher resolves the current modern decision and verifies its workflow identity. The private opt-in package includes allocation, checkpoint, terminal record, completion marker, selected stage evidence and the validated Internal dashboard when available. Restore it under the original gate ID to preserve Allure scope. Legacy gates remain available for local history only.
+
+Pages receives only the current sanitised dashboard after the launcher checks stage provenance, approved report links and every generated file. A failed test can still produce a summary. Full reports and runtime data retain separate input approval and content checks. An interrupted gate cannot publish. Both uploads require a verified receipt for this run and attempt. A reporting or handoff failure leaves the immutable decision intact.
 
 Select Independent, Quick Gate, or Release Gate in the manual workflow. The suite input applies to Independent. The selected environment's existing account is needed if the gate reaches Sanity. Registration credentials are needed for Regression unless an eligible public QA run can synthesize them. The gate runner produces the final outcome and dashboard on the same runner. Private diagnostics require the existing private-repository opt-in. Public builds use validated stage dashboards and allowlisted summary fields. UAT remains ineligible for Pages publication.

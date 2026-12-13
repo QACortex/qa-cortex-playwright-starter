@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances, stageAccounting } from './gate-results.mjs';
@@ -137,7 +137,7 @@ function readRun(run, mode = 'local') {
   return { summary, dashboard };
 }
 
-test('real native synthetic Release Gate isolates reports and runtime exports', () => {
+function nativeFixture() {
   const fixture = syntheticProject();
   const checkout = new URL('../../', import.meta.url);
   copyFileSync(new URL('playwright.config.ts', checkout), join(fixture.root, 'playwright.config.ts'));
@@ -154,6 +154,33 @@ test('sanity case', { tag: ['@sanity', '@regression'] }, async ({}, info) => {
   await stageRuntimeData(info, { differentSchema: [1, 2] }, 'CASE-2');
 });
 `);
+  return fixture;
+}
+
+test('T08 native Internal preserves raw results and completed Allure generations', () => {
+  const { root } = nativeFixture();
+  const output = join(root, 'github-output');
+  writeFileSync(output, '');
+  const run = execute(root, 'quick', { GITHUB_OUTPUT: output, PRIVATE_DIAGNOSTICS: 'true',
+    GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository, GITHUB_REF: 'refs/heads/main',
+    GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40),
+    EXECUTION_STRATEGY: 'quick', GITHUB_RUN_ATTEMPT: '1' });
+  assert.equal(run.code, 0, run.output);
+  assert.equal(readFileSync(output, 'utf8'), 'gate_handoff=internal-1234-1-passed\n');
+  const destination = join(root, 'artifacts/hosted-gates/1234-1/internal');
+  for (const stage of readRun(run, 'internal').summary.stages) {
+    for (const key of ['playwright', 'json', 'junit', 'allure']) {
+      const file = stage.artifacts[key];
+      assert.ok(file, key);
+      assert.deepEqual(readFileSync(join(destination, file)), readFileSync(join(run.root, file)));
+    }
+    assert.ok(existsSync(join(destination, stage.artifacts.allure.slice(0, -11) + '.done')));
+    assert.ok(readdirSync(join(destination, stage.artifacts.allureResults)).some(name => name.endsWith('-result.json')));
+  }
+});
+
+test('real native synthetic Release Gate isolates reports and runtime exports', () => {
+  const fixture = nativeFixture();
   const run = execute(fixture.root, 'release');
   assert.equal(run.code, 0, run.output);
   const { summary, dashboard } = readRun(run);
@@ -266,7 +293,7 @@ test('gate overview preserves the primary reason and shows only configured addit
   }
 });
 
-test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
+function gateFixture() {
   const applications = { notes: { name: 'Notes', testDir: 'automation/tests/notes' } };
   const fixture = syntheticProject({ suitePreflight: 'automation/preflight.cjs', applications }, { linkDependencies: false });
   mkdirSync(join(fixture.root, applications.notes.testDir), { recursive: true });
@@ -306,6 +333,14 @@ if (listing) console.log(JSON.stringify(report));
 else if (suite !== process.env.PROBE_MISSING) {
   mkdirSync(project.executionArtifactPath('reports', 'json'), { recursive: true });
   mkdirSync(project.executionArtifactPath('reports', 'playwright'), { recursive: true });
+  mkdirSync(project.artifactPath('auth', suite), { recursive: true });
+  writeFileSync(project.artifactPath('auth', suite, 'state.json'), 'PRIVATE_AUTH_SENTINEL');
+  writeFileSync(project.executionArtifactPath('reports', 'credentials.json'), 'PRIVATE_AUTH_SENTINEL');
+  if (process.env.PROBE_SECRET) {
+    mkdirSync(project.executionArtifactPath('reports', 'junit'), { recursive: true });
+    writeFileSync(project.executionArtifactPath('reports', 'junit', 'results.xml'),
+      '<testsuite><system-out>' + process.env.QA_ACCOUNT_TOKEN + '</system-out></testsuite>');
+  }
   writeFileSync(project.executionArtifactPath('reports', 'json', 'results.json'), JSON.stringify(report));
   writeFileSync(project.executionArtifactPath('reports', 'playwright', 'index.html'), '<html>UNAPPROVED_RAW_REPORT</html>');
   if (suite === process.env.PROBE_REPORT_INTERRUPT) {
@@ -316,6 +351,11 @@ else if (suite !== process.env.PROBE_MISSING) {
 if (failure) process.exitCode = 17;
 else if (!listing && suite === process.env.PROBE_INTERRUPT) process.exitCode = 130;
 `);
+  return { fixture, credentialModule, applications };
+}
+
+test('blocked stages retain diagnostics and never execute later stages or reuse older results', () => {
+  const { fixture, credentialModule, applications } = gateFixture();
   const quick = execute(fixture.root, 'quick');
   assert.equal(quick.code, 0, quick.output);
   const quickSummary = readRun(quick).summary;
@@ -436,4 +476,139 @@ module.exports.validate = (suite, env) => {
     assert.equal(credentialFailure.output.includes(value), false, 'Console exposed a synthetic credential');
     assert.equal(JSON.stringify(summary).includes(value), false, 'Summary exposed a synthetic credential');
   }
+});
+
+test('T08 hosted launch binds packages to current stages and separates failed outcomes', () => {
+  const { fixture } = gateFixture();
+  const policy = join(fixture.root, 'automation', 'synthetic-policy.mjs');
+  writeFileSync(policy, readFileSync(policy, 'utf8').replace('demoCredentialsApproved: () => false', 'demoCredentialsApproved: () => true'));
+  const output = join(fixture.root, 'github-output');
+  const hosted = { GITHUB_OUTPUT: output, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234',
+    GITHUB_SHA: 'a'.repeat(40), EXECUTION_STRATEGY: 'quick', GITHUB_RUN_ATTEMPT: '1' };
+  function run(attempt, overrides = {}, initial = '') {
+    writeFileSync(output, initial);
+    const result = execute(fixture.root, 'quick', { ...hosted, GITHUB_RUN_ATTEMPT: String(attempt), ...overrides });
+    return { ...result, line: readFileSync(output, 'utf8'), packageRoot: join(fixture.root, 'artifacts/hosted-gates/1234-' + attempt) };
+  }
+  const launcher = join(fixture.root, launch);
+  writeFileSync(launcher, readFileSync(launcher, 'utf8').replace('    await buildGateDashboard(',
+    "    if (process.env.PROBE_DASHBOARD_FAILURE) throw new Error('Build failed');\n    await buildGateDashboard("));
+  const current = run(1);
+  assert.equal(current.line, 'gate_handoff=public-1234-1-passed\n', current.output);
+  const site = join(current.packageRoot, 'public');
+  assert.ok(existsSync(join(site, 'smoke/data/execution-summary.json')));
+  assert.ok(!existsSync(join(site, 'terminal.json')));
+  assert.doesNotMatch(readFileSync(join(site, 'smoke/playwright/index.html'), 'utf8'), /UNAPPROVED_RAW_REPORT/);
+  const blocked = run(2, { PROBE_FAIL: 'smoke' });
+  assert.equal(blocked.code, 1);
+  assert.equal(blocked.line, 'gate_handoff=public-1234-2-blocked\n', blocked.output);
+  const restricted = run(3, { PRIVATE_DIAGNOSTICS: 'true', PROBE_FAIL: 'smoke' });
+  assert.equal(restricted.line, 'gate_handoff=internal-1234-3-blocked\n', restricted.output);
+  for (const path of ['allocation.json', 'summary.json', 'terminal.json', 'complete.json',
+    'smoke/reports/json/results.json', 'smoke/reports/playwright/index.html', 'dashboard/internal/index.html']) {
+    assert.ok(existsSync(join(restricted.packageRoot, 'internal', path)), path);
+  }
+  for (const root of [site, restricted.packageRoot]) {
+    for (const file of readdirSync(root, { recursive: true, withFileTypes: true })) {
+      if (file.isFile()) assert.doesNotMatch(readFileSync(join(file.parentPath, file.name), 'utf8'),
+        /PRIVATE_AUTH_SENTINEL|fixture-private-password|fixture-private-service-token/);
+    }
+  }
+  const stopped = run(4, { PRIVATE_DIAGNOSTICS: 'true', PROBE_INTERRUPT: 'smoke' });
+  assert.equal(stopped.code, 130);
+  assert.equal(stopped.line, 'gate_handoff=internal-1234-4-interrupted\n', stopped.output);
+  assert.equal(run(5, { PROBE_INTERRUPT: 'smoke' }).line, '');
+  assert.equal(run(6, { PROBE_MISSING: 'smoke' }).line, '');
+  const unavailable = run(7, { PROBE_DASHBOARD_FAILURE: '1' });
+  assert.equal(unavailable.line, '');
+  assert.equal(unavailable.code, 1);
+  assert.equal(JSON.parse(readFileSync(join(unavailable.root, 'terminal.json'))).status, 'passed');
+  const diagnostics = run(8, { PROBE_DASHBOARD_FAILURE: '1', PRIVATE_DIAGNOSTICS: 'true' });
+  assert.equal(diagnostics.code, 1);
+  assert.equal(diagnostics.line, 'gate_handoff=internal-1234-8-diagnostics\n');
+  assert.ok(existsSync(join(diagnostics.packageRoot, 'internal/complete.json')));
+  assert.ok(!existsSync(join(diagnostics.packageRoot, 'internal/dashboard')));
+  assert.equal(run(1).line, '');
+  for (const [i, overrides] of [{ GITHUB_REPOSITORY: 'other/fork' }, { GITHUB_REF: 'refs/heads/other' },
+    { GITHUB_EVENT_NAME: 'push' }, { ENV: 'uat' }, { EXECUTION_STRATEGY: 'release' },
+    { GITHUB_RUN_ID: '' }, { GITHUB_RUN_ATTEMPT: '' }, { GITHUB_ACTIONS: 'false' },
+    { GITHUB_OUTPUT: '' }, { GITHUB_OUTPUT: fixture.root }].entries()) {
+    assert.equal(run(10 + i, overrides).line, '', JSON.stringify(overrides));
+  }
+  for (const initial of ['invalid', current.line]) {
+    const stale = run(30, {}, initial);
+    assert.equal(stale.code, 1);
+    assert.equal(stale.line, initial);
+    assert.ok(!existsSync(stale.packageRoot));
+  }
+});
+
+test('T08 rejects post-build substitutions, stale attempts, missing approval and output I/O faults', () => {
+  const { fixture } = gateFixture();
+  const launcher = join(fixture.root, launch);
+  const probe = `
+      const { writeFileSync, renameSync, unlinkSync } = await import('node:fs');
+      const assert = (await import('node:assert/strict')).default;
+      const input = { saved, mode, decisions, manifest };
+      function reject(change = {}, variables = {}) {
+        assert.throws(() => handoffGate({ ...input, ...change }, { ...process.env, ...variables }));
+        assert.equal(readFileSync(process.env.GITHUB_OUTPUT, 'utf8'), '');
+      }
+      reject({}, { GITHUB_RUN_ATTEMPT: '2' });
+      reject({}, { GITHUB_RUN_ID: '1235' });
+      reject({}, { GITHUB_SHA: 'b'.repeat(40) });
+      reject({ saved: { ...saved, runId: 'gate-' + '0'.repeat(32) } });
+      reject({ saved: { ...saved, status: 'blocked' } });
+      reject({ decisions: new Map() });
+      const current = decisions.get('smoke');
+      for (const patch of [{ approved: undefined }, { runId: decisions.get('sanity').runId }, { digest: '0'.repeat(64) }]) {
+        reject({ decisions: new Map(decisions).set('smoke', { ...current, ...patch }) });
+      }
+      const extra = resolve(root, 'dashboard/public/unrelated.json');
+      writeFileSync(extra, '{}');
+      reject();
+      unlinkSync(extra);
+      for (const name of ['terminal.json', 'complete.json', 'allocation.json', 'dashboard/public/index.html',
+        'dashboard/public/smoke/data/execution-summary.json', 'smoke/reports/json/results.json']) {
+        const path = resolve(root, name);
+        renameSync(path, path + '.tmp');
+        reject();
+        writeFileSync(path, '{');
+        reject();
+        unlinkSync(path);
+        renameSync(path + '.tmp', path);
+      }
+      console.log('All substitutions denied');
+      const fs = (await import('node:fs')).default;
+      fs.appendFileSync = () => { throw new Error('PRIVATE_AUTH_SENTINEL'); };
+      (await import('node:module')).syncBuiltinESMExports();
+  `;
+  writeFileSync(launcher, readFileSync(launcher, 'utf8').replace('      handoffGate({ saved,', probe + '      handoffGate({ saved,'));
+  const output = join(fixture.root, 'github-output');
+  writeFileSync(output, '');
+  const result = execute(fixture.root, 'quick', { GITHUB_OUTPUT: output, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234',
+    GITHUB_SHA: 'a'.repeat(40), EXECUTION_STRATEGY: 'quick', GITHUB_RUN_ATTEMPT: '1' });
+  assert.match(result.output, /All substitutions denied/);
+  assert.match(result.output, /Gate upload withheld/);
+  assert.doesNotMatch(result.output, /PRIVATE_AUTH_SENTINEL/);
+  assert.equal(result.code, 1);
+  assert.equal(readFileSync(output, 'utf8'), '');
+  assert.equal(readRun(result, 'public').summary.status, 'passed');
+  assert.ok(existsSync(join(fixture.root, 'artifacts/hosted-gates/1234-1/public/index.html')));
+});
+
+test('T08 Internal withholds a diagnostic containing a literal workflow credential', () => {
+  const { fixture } = gateFixture();
+  const output = join(fixture.root, 'github-output');
+  writeFileSync(output, '');
+  const result = execute(fixture.root, 'quick', { GITHUB_OUTPUT: output, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234',
+    GITHUB_SHA: 'a'.repeat(40), EXECUTION_STRATEGY: 'quick', GITHUB_RUN_ATTEMPT: '1',
+    PRIVATE_DIAGNOSTICS: 'true', PROBE_SECRET: '1' });
+  assert.equal(readFileSync(output, 'utf8'), '');
+  assert.equal(result.code, 1);
+  assert.ok(!result.output.includes(env.QA_ACCOUNT_TOKEN));
+  assert.equal(readRun(result, 'internal').summary.status, 'passed');
 });

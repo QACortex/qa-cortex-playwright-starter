@@ -7,6 +7,7 @@ import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
+import { handoffGate } from './gate-handoff.mjs';
 import { allocateGate, commitGate } from './gate-terminal.mjs';
 import runSelection from './run-selection.cjs';
 import executionGit from './execution-git.cjs';
@@ -88,10 +89,12 @@ function updateTotals() {
 }
 
 let checkpointFailure;
+let checkpointDigest;
 function checkpoint() {
   updateTotals();
   try {
     replaceJson(summaryPath, summary);
+    if (mode === 'internal') checkpointDigest = runSelection.reportDigest(JSON.stringify(summary, null, 2) + '\n');
   } catch (error) {
     checkpointFailure = error;
     throw error;
@@ -102,6 +105,7 @@ function runNode(file, args, env, capture = false) {
   return new Promise((accept, reject) => {
     const stdio = capture ? ['ignore', 'pipe', hosted && !privateDiagnostics ? 'ignore' : 'inherit']
       : hosted && !privateDiagnostics ? 'ignore' : 'inherit';
+    if (hosted) delete env.GITHUB_OUTPUT;
     child = spawn(process.execPath, [file, ...args], { cwd: project.root, env, stdio });
     const chunks = [];
     child.stdout?.on('data', chunk => chunks.push(chunk));
@@ -198,6 +202,7 @@ async function executeGate() {
           }
           stage.runId = createRuntimeRunId();
           env.QA_CORTEX_GATE_STAGE_RUN_ID = stage.runId;
+          decisions.get(stage.suite).runId = stage.runId;
           checkpoint();
           const result = await runNode(launcher, [stage.suite], env);
           stage.exitCode = result.code;
@@ -205,6 +210,7 @@ async function executeGate() {
             const report = JSON.parse(readFileSync(resolve(stagePath, paths.json), 'utf8'));
             if (report.config?.metadata?.environment !== environment) throw new Error('Unexpected result environment.');
             Object.assign(stage, evaluateStage(report, plans.get(stage.suite), result.code, policy));
+            if (hosted) decisions.get(stage.suite).digest = runSelection.reportDigest(JSON.stringify(report));
             if (interrupted || stage.reason) block(stage, interrupted ? 'interrupted' : stage.reason, 'execution');
             else stage.status = 'passed';
           } catch {
@@ -274,14 +280,17 @@ async function finishGate() {
     return;
   }
   console.log(`Gate ${saved.status}: ${relativePath(project.root, resolve(root, 'terminal.json'))}`);
-  // Withhold both artifact handoffs until hosted packaging validates the new authority.
+  const upload = mode !== 'local' && process.env.EXECUTION_STRATEGY;
+  const manifest = upload ? new Map() : undefined;
+  let built = false;
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Quality gate: ${strategy} (${environment})\n\n` +
       `Status: ${saved.status} · Planned: ${saved.planned ?? 'unavailable'} · Executed: ${saved.executed}\n\n` +
       saved.stages.map(stage => `- ${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`).join('\n') + '\n');
   }
   try {
-    await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null });
+    await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null, manifest });
+    built = true;
   } catch (error) {
     console.error('Dashboard unavailable. The gate decision was saved. Rebuild locally with --gate=' + runId);
     if (!hosted || privateDiagnostics) console.error(error);
@@ -290,6 +299,14 @@ async function finishGate() {
   // Deliver console signals queued during synchronous dashboard writes before choosing the exit code.
   await yieldTurn();
   await yieldTurn();
+  if (upload && (mode === 'internal' || (built && !interrupted && saved.status !== 'interrupted'))) {
+    try {
+      handoffGate({ saved, mode, decisions, manifest: built ? manifest : null, checkpoint: checkpointDigest });
+    } catch {
+      console.error('Gate upload withheld. Check workflow identity, stage evidence, credential exclusion, dashboard integrity and output storage.');
+      process.exitCode = saved.status === 'blocked' ? 2 : 1;
+    }
+  }
   if (interrupted || saved.status === 'interrupted') process.exitCode = 130;
   else process.exitCode ??= saved.status === 'passed' ? 0 : 1;
 }

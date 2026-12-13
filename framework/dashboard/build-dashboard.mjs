@@ -528,6 +528,7 @@ async function generateDashboard({ variables = process.env, jsonPath, gate = nul
   if (mode !== 'public' && !gate) await assemblePrivate(output, next => writeDashboardFiles(next, files, true));
   else writeDashboardFiles(output, files, mode !== 'public');
   if (!stageOutput) console.log(`Generated ${mode} dashboard (${summary.dataStatus}) at ${output}.`);
+  gate?.capture?.(files, report);
   return summary;
 }
 
@@ -601,19 +602,19 @@ export async function buildGateDashboard({ runId }, mode, decisions, context) {
   if (mode !== 'public') {
     const release = runSelection.lockGateArtifacts(gate.runId);
     try {
-      await assemblePrivate(output, next => writeGateDashboard(gate, mode, decisions, next));
+      await assemblePrivate(output, next => writeGateDashboard(gate, mode, decisions, next, context?.manifest));
     } finally {
       release();
     }
   } else {
     mkdirSync(dirname(output), { recursive: true });
     mkdirSync(output);
-    await writeGateDashboard(gate, mode, decisions, output);
+    await writeGateDashboard(gate, mode, decisions, output, context?.manifest);
   }
   return output;
 }
 
-async function writeGateDashboard(gate, mode, decisions, output) {
+async function writeGateDashboard(gate, mode, decisions, output, manifest) {
   const stages = [];
   for (const stage of gate.stages) {
     const { suite, status, reason, durationMs, planned, executed, counts, retries } = stage;
@@ -638,7 +639,14 @@ async function writeGateDashboard(gate, mode, decisions, output) {
           PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
         },
         jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
-        gate: { run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId,
+        gate: { capture: manifest && ((files, report) => {
+          const decision = decisions.get(suite);
+          if (decision?.runId !== stageRunId || !report ||
+              decision.digest !== runSelection.reportDigest(JSON.stringify(report))) {
+            throw new Error('Stage evidence changed.');
+          }
+          for (const [name, bytes] of files) manifest.set(stagePath + '/' + name, runSelection.reportDigest(bytes));
+        }), run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId,
           startedAt: stage.startedAt, endedAt: stage.endedAt },
       }, privateStage ? destination : undefined);
       if (!privateStage) {
@@ -665,15 +673,18 @@ async function writeGateDashboard(gate, mode, decisions, output) {
     const to = resolve(output, name);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, bytes);
+    manifest?.set(name, runSelection.reportDigest(bytes));
   }
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
-  writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
+  const overview = JSON.stringify({
     schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate), gate, mode),
     qualityGate: { ...(mode !== 'public' && { runId: gate.runId, accounting: gateAccounting(gate.stages),
       policy: gatePolicy.recordedGatePolicy(gate.policy) }), strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
-  }, null, 2) + '\n');
+  }, null, 2) + '\n';
+  writeFileSync(resolve(output, 'data/execution-summary.json'), overview);
+  manifest?.set('data/execution-summary.json', runSelection.reportDigest(overview));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

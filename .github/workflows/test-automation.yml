@@ -117,17 +117,54 @@ jobs:
           UAT_PASSWORD: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite != 'smoke') && secrets.UAT_PASSWORD || '' }}
           UAT_REGISTRATION_EMAIL: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_EMAIL || '' }}
           UAT_REGISTRATION_PASSWORD: ${{ inputs.environment == 'uat' && (env.SELECTED_APPLICATION == 'all' || env.SELECTED_APPLICATION == 'shop') && (env.EXECUTION_STRATEGY != 'independent' || inputs.suite == 'regression' || inputs.suite == 'all') && secrets.UAT_REGISTRATION_PASSWORD || '' }}
+          PUBLIC_TARGET: ${{ steps.publication.outputs.eligible }}
           QA_CI_RUNTIME_DIAGNOSTICS: '1'
         run: |
           if [[ "$EXECUTION_STRATEGY" != independent ]]; then
-            npm run gate -- "$EXECUTION_STRATEGY"
-            exit $?
+            # Only a complete, current receipt can reach the runner's output file.
+            [[ -f "$GITHUB_OUTPUT" && ! -L "$GITHUB_OUTPUT" && ! -s "$GITHUB_OUTPUT" ]]
+            receipt="$(mktemp)"
+            code=0
+            GITHUB_OUTPUT="$receipt" npm run gate -- "$EXECUTION_STRATEGY" || code=$?
+            if [[ ! -s "$receipt" ]]; then
+              [[ ! -s "$GITHUB_OUTPUT" ]]
+              if [[ "$PRIVATE_DIAGNOSTICS" == true || "$PUBLIC_TARGET" == true ]]; then
+                echo "::error::Gate upload receipt missing. Check gate and report diagnostics."
+                exit "${code/#0/1}"
+              fi
+              exit "$code"
+            fi
+            mode=public
+            if [[ "$PRIVATE_DIAGNOSTICS" == true ]]; then mode=internal; fi
+            case "$code" in
+              0) outcome=passed ;;
+              1)
+                outcome=blocked
+                if [[ "$mode" == internal ]] && grep -qx "gate_handoff=internal-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-diagnostics" "$receipt"; then
+                  outcome=diagnostics
+                fi
+                ;;
+              130) [[ "$mode" == internal ]] || exit 130; outcome=interrupted ;;
+              *) exit "$code" ;;
+            esac
+            expected="gate_handoff=$mode-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$outcome"
+            printf '%s\n' "$expected" | cmp -s - "$receipt"
+            [[ -f "$GITHUB_OUTPUT" && ! -L "$GITHUB_OUTPUT" && ! -s "$GITHUB_OUTPUT" ]]
+            printf '%s\ngate_exit=%s\n' "$expected" "$code" >> "$GITHUB_OUTPUT"
+            printf '%s\ngate_exit=%s\n' "$expected" "$code" | cmp -s - "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           # Keep the test exit code and record a fallback duration for interrupted runs.
           SECONDS=0
           trap 'printf "duration_seconds=%s\n" "$SECONDS" >> "$GITHUB_OUTPUT"' EXIT
           node framework/configuration/hosted-suite.mjs
+
+      - name: Preserve quality gate exit status
+        if: ${{ !cancelled() && env.EXECUTION_STRATEGY != 'independent' && steps.tests.outcome == 'success' && steps.tests.outputs.gate_exit != '' }}
+        env:
+          GATE_EXIT: ${{ steps.tests.outputs.gate_exit }}
+        run: exit "$GATE_EXIT"
 
       - name: Resolve hosted execution artifacts
         id: run_artifacts
@@ -259,25 +296,21 @@ jobs:
           path: ${{ steps.run_artifacts.outputs.run_root }}/dashboard/public
 
       - name: Upload private quality gate artifacts
-        if: ${{ !cancelled() && env.PRIVATE_DIAGNOSTICS == 'true' && steps.tests.outputs.gate_mode == 'internal' && steps.tests.outputs.gate_root != '' }}
+        if: ${{ !cancelled() && env.EXECUTION_STRATEGY != 'independent' && steps.tests.outcome == 'success' && env.PRIVATE_DIAGNOSTICS == 'true' && (steps.tests.outputs.gate_handoff == format('internal-{0}-{1}-passed', github.run_id, github.run_attempt) || steps.tests.outputs.gate_handoff == format('internal-{0}-{1}-blocked', github.run_id, github.run_attempt) || steps.tests.outputs.gate_handoff == format('internal-{0}-{1}-interrupted', github.run_id, github.run_attempt) || steps.tests.outputs.gate_handoff == format('internal-{0}-{1}-diagnostics', github.run_id, github.run_attempt)) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: quality-gate-${{ github.run_attempt }}
-          path: |
-            ${{ steps.tests.outputs.gate_root }}/summary.json
-            ${{ steps.tests.outputs.gate_root }}/*/reports/
-            ${{ steps.tests.outputs.gate_root }}/*/allure-results/
-            ${{ steps.tests.outputs.gate_root }}/*/test-results/
-            ${{ steps.tests.outputs.gate_root }}/dashboard/internal/
+          path: artifacts/hosted-gates/${{ github.run_id }}-${{ github.run_attempt }}/internal/
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload public quality gate dashboard
         id: upload_gate_pages
-        if: ${{ !cancelled() && steps.publication.outputs.eligible == 'true' && steps.tests.outputs.gate_mode == 'public' && steps.tests.outputs.gate_dashboard != '' }}
+        if: ${{ !cancelled() && env.EXECUTION_STRATEGY != 'independent' && steps.tests.outcome == 'success' && env.PRIVATE_DIAGNOSTICS == 'false' && steps.publication.outputs.eligible == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (steps.tests.outputs.gate_handoff == format('public-{0}-{1}-passed', github.run_id, github.run_attempt) || steps.tests.outputs.gate_handoff == format('public-{0}-{1}-blocked', github.run_id, github.run_attempt)) }}
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           name: github-pages-${{ github.run_attempt }}
-          path: ${{ steps.tests.outputs.gate_dashboard }}
+          path: artifacts/hosted-gates/${{ github.run_id }}-${{ github.run_attempt }}/public/
 
   deploy_pages:
     name: Deploy public dashboard
