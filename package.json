@@ -26,7 +26,7 @@
     "report:allure:generate": "node framework/reporting/local-reports.cjs allure-generate",
     "report:allure:open": "node framework/reporting/local-reports.cjs allure-open",
     "reports:clean": "node framework/reporting/local-reports.cjs clean",
-    "test:validation": "node --test framework/configuration/*.test.mjs framework/reporting/*.test.mjs framework/security/*.test.mjs framework/utilities/*.test.cjs framework/utilities/*.test.mjs automation/**/*.test.mjs",
+    "test:validation": "node framework/utilities/run-validation.mjs framework/configuration/*.test.mjs framework/reporting/*.test.mjs framework/security/*.test.mjs framework/utilities/*.test.cjs framework/utilities/*.test.mjs automation/**/*.test.mjs",
     "test:failed": "node framework/configuration/test-suite.cjs --failed",
     "test:ui": "playwright test --ui",
     "test:debug": "playwright test --debug=inspector",

@@ -41,3 +41,5 @@ Setup displays fixed failure messages so installer output and environment conten
 Setup reads browser choices and environment definitions from the existing project config. A single-application project can use one environment with only `baseURL`. Multiple applications can retain their configured targets and credential conventions. Setup validates those settings and leaves them for the consumer to maintain.
 
 After setup, run `npm run check` and `npm run test:all -- --list`. Choose a test only after configuring its application and any required credentials.
+
+`npm run check` runs up to four framework test files at once. On smaller systems it uses one fewer than the available logical processors, with a minimum of one. The cap applies automatically on Windows and Linux and does not change the project's Playwright workers.
