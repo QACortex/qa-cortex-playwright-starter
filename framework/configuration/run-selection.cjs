@@ -24,7 +24,7 @@ function runArguments(args, { allowPositionals = false } = {}) {
   return { id, remaining };
 }
 
-function readArtifactJson(path, { maxBytes, digest } = {}) {
+function readArtifactJson(path, { maxBytes, digest, canonical } = {}) {
   const stat = assertArtifactFile(path);
   if (maxBytes === undefined) return JSON.parse(readFileSync(path, 'utf8'));
   if (stat.size > maxBytes) throw new Error('Artifact exceeds the read limit.');
@@ -46,7 +46,9 @@ function readArtifactJson(path, { maxBytes, digest } = {}) {
     }
     const bytes = buffer.subarray(0, size);
     if (digest !== undefined && reportDigest(bytes) !== digest) throw new Error('Report does not match this hosted execution.');
-    return JSON.parse(bytes);
+    const value = JSON.parse(bytes);
+    if (canonical && !bytes.equals(Buffer.from(JSON.stringify(value)))) throw new Error('Noncanonical artifact JSON.');
+    return value;
   } finally {
     closeSync(file);
   }
@@ -117,29 +119,40 @@ function readRun(id, options) {
   return run;
 }
 
-function selectRun(id) {
-  if (id !== undefined) return readRun(id);
+function readLatestPointer() {
   let pointer;
   try {
-    pointer = readArtifactJson(project.artifactPath('runs', 'latest.json'));
+    pointer = readArtifactJson(project.artifactPath('runs', 'latest.json'), { maxBytes: 4096 });
   } catch (error) {
-    if (error.code === 'ENOENT') {
-      const runs = project.artifactPath('runs');
-      project.assertArtifactPath(runs);
-      if (exists(runs) && readdirSync(runs).some(isRunId)) {
-        throw new Error('No latest completed run is recorded. Choose an explicit --run=<run-id>.', { cause: error });
-      }
-      return null;
-    }
-    throw error;
+    if (error.code === 'ENOENT') return null;
+    throw new Error('Unreadable latest run pointer. Choose an explicit --run=<run-id>. See docs/reporting.md.', { cause: error });
   }
   if (pointer?.schemaVersion !== 1 || !isRunId(pointer.runId) || !timestamp(pointer.completedAt) ||
       typeof pointer.completionTick !== 'string' || !/^\d{1,30}$/.test(pointer.completionTick)) {
-    throw new Error('Invalid latest run pointer. Choose an explicit --run=<run-id>.');
+    throw new Error('Invalid latest run pointer. Choose an explicit --run=<run-id>. See docs/reporting.md.');
   }
-  const run = readRun(pointer.runId);
-  if (run.status !== 'completed' || run.completedAt !== pointer.completedAt) throw new Error('Latest run metadata does not match its pointer.');
-  return run;
+  let run;
+  try {
+    run = readRun(pointer.runId, { maxBytes: 128 * 1024 });
+  } catch (error) {
+    throw new Error('Latest run is unavailable. Choose an explicit --run=<run-id>. See docs/reporting.md.', { cause: error });
+  }
+  if (run.status !== 'completed' || run.completedAt !== pointer.completedAt) {
+    throw new Error('Latest run metadata does not match its pointer. Choose an explicit --run=<run-id>. See docs/reporting.md.');
+  }
+  return { pointer, run };
+}
+
+function selectRun(id) {
+  if (id !== undefined) return readRun(id);
+  const latest = readLatestPointer();
+  if (latest) return latest.run;
+  const runs = project.artifactPath('runs');
+  project.assertArtifactPath(runs);
+  if (exists(runs) && readdirSync(runs).some(isRunId)) {
+    throw new Error('No latest completed run is recorded. Choose an explicit --run=<run-id>.');
+  }
+  return null;
 }
 
 function hostedIdentity(env) {
@@ -199,7 +212,7 @@ function artifact(run, ...parts) {
 }
 
 const lockHost = createHash('sha256').update(hostname()).digest('hex');
-const lockOwnerPattern = /^owner-([a-f0-9]{64})-([1-9]\d{0,9})-([a-f0-9-]{36})$/;
+const lockOwnerPattern = /^owner-([a-f0-9]{64})-([1-9]\d{0,9})-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 function recoverReportLock(lock) {
   const unsafe = 'Report artifacts are locked and ownership cannot be verified. See docs/reporting.md for safe manual recovery.';
@@ -231,12 +244,20 @@ function recoverReportLock(lock) {
     }
     throw new Error(unsafe, { cause: error });
   }
-  throw new Error(`Report artifacts are locked by active process ${pid}. Stop the owning report command or wait for it to finish.`);
+  throw Object.assign(new Error(`Report artifacts are locked by active process ${pid}. Stop the owning report command or wait for it to finish.`),
+    { code: 'REPORT_LOCK_BUSY' });
 }
 
 function lockArtifacts(run) {
   if (run?.status === 'running') throw new Error('The selected run is still running or did not finalize.');
-  const lock = artifact(run, '.report-lock');
+  return acquireReportLock(artifact(run, '.report-lock'));
+}
+
+function lockGateArtifacts(id) {
+  return acquireReportLock(project.gatePath(id, '.report-lock'));
+}
+
+function acquireReportLock(lock) {
   project.assertArtifactPath(lock);
   mkdirSync(dirname(lock), { recursive: true });
   try {
@@ -248,7 +269,8 @@ function lockArtifacts(run) {
       mkdirSync(lock);
     } catch (retryError) {
       if (retryError.code !== 'EEXIST') throw retryError;
-      throw new Error('Report artifacts are locked by another command. Wait for it to finish and retry.', { cause: retryError });
+      throw Object.assign(new Error('Report artifacts are locked by another command. Wait for it to finish and retry.', { cause: retryError }),
+        { code: 'REPORT_LOCK_BUSY' });
     }
   }
   const owner = join(lock, `owner-${lockHost}-${process.pid}-${randomUUID()}`);
@@ -275,8 +297,8 @@ function assertArtifactTree(root) {
 }
 
 module.exports = {
-  artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, readArtifactJson,
-  readHostedReport, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
+  artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, lockGateArtifacts, readArtifactJson,
+  readHostedReport, readLatestPointer, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
   isRecordedApplication, isSelectionFingerprint, fingerprintSelection,
   captureApplicationSnapshot, validApplicationSnapshot,
 };

@@ -49,7 +49,11 @@ npm run test:all -- --list --reporter=list
 
 Allure generation reads raw results from the selected execution. The combined `report:allure` command opens its HTML only after successful generation and keeps the same selection throughout.
 
-Allure generates into a private temporary directory for each attempt. If Windows temporarily blocks a rename, the framework retries publication up to four times. If publication still fails, the diagnostic gives the location of the generated report. Close tools using the report directory, then run `npm run report:allure:generate -- --run=<run-id>` again for the same execution. A successful retry publishes a fresh report from that execution's raw results. The same recovery applies to Quality Gate stages. A report publication failure leaves the recorded test outcome intact.
+Allure generates a unique report under the selected execution or gate stage's `reports/allure-generations/` directory. After the CLI exits successfully, QA Cortex validates the report and writes a completion record bound to that execution and report contents. Publication does not rename or replace the report directory. Opening Allure or building a dashboard selects the latest valid completed generation, with support for older `reports/allure/` reports. A failed or interrupted attempt leaves earlier completed reports available.
+
+If generation fails, check the diagnostic for the operation and location. Verify Java, free space and read/write access to the selected execution. To recover an archived run without rerunning tests, run `npm run report:allure:generate -- --run=<run-id>`, then `npm run dashboard -- --run=<run-id>`. The command reads that run's raw results. Retained staging directories from earlier versions are preserved and are not adopted automatically.
+
+Completed and incomplete generations are retained on disk. QA Cortex does not prune them automatically. Archive the execution and its reports before removing evidence you need to keep. Use the existing explicit `npm run reports:clean -- --run=<run-id>` only when you intend to remove that execution's reports and other cleanable artifacts. An already built dashboard can still be previewed while its report writer is active. Reopen it when the writer finishes to include the latest completed generation.
 
 In CI, run tests and Allure generation as separate steps. Run generation after a test failure when raw result files exist and preserve the test step's failure status. A cancelled run or an early startup error may leave no report to generate. Allure uses `detail: false` to omit automatic Playwright action and hook detail while preserving native `test.step()` stages. With `suiteTitle: true`, it includes the spec file in the suite hierarchy.
 
@@ -115,6 +119,12 @@ Run a suite such as `npm run test:smoke`. The command prints a run ID. Find its 
 
 Replace the example value below with the printed ID. Omit `--run` to use the latest completed managed run. When no managed run exists, the commands use legacy artifacts. An invalid explicit ID, a missing pointer with managed history, or a cleaned report produces an error.
 
+If an outcome or terminal summary cannot be saved, the command fails and leaves the previous latest selection alone. Keep the run directory for investigation. Temporary siblings are never evidence of completion.
+
+If the terminal summary was saved but the pointer update failed, the command prints the exact `--run` argument for that completed run. Use it to open the reports below. A previous valid pointer can still select an older run. A lock release error can also occur after the new pointer was written. Check the selected ID before relying on the default.
+
+For an unreadable or mismatched pointer, first stop all suite writers and verify the intended run by explicit ID. Preserve the invalid `artifacts/runs/latest.json` outside the runs directory for investigation. Once the invalid pointer has been set aside and no writer holds the lock, the next completed managed execution can establish a new default. Never copy a temporary summary or infer hosted approval from local history.
+
 ```powershell
 $run = 'run-20261203T143000123Z-0123456789abcdef0123456789abcdef'
 npm run report:html -- "--run=$run"
@@ -135,9 +145,21 @@ When no managed run is selected and only the legacy shared failure state is avai
 
 Cleanup removes the selected completed run's reports, raw Allure results, evidence, and dashboards. Its summary, runtime exports, and other runs remain available. The latest pointer still identifies the cleaned run, so select another run explicitly to open older reports. Active and interrupted runs are excluded from cleanup.
 
+### Private dashboard recovery
+
+If a local build fails, close open files in the affected dashboard and retry using the saved execution ID. Replace the example ID with the one printed by the launcher. These commands use existing reports without rerunning browser tests.
+
+```powershell
+$run = 'run-20261203T143000123Z-0123456789abcdef0123456789abcdef'
+node framework/dashboard/build-dashboard.mjs "--run=$run"
+node framework/dashboard/preview-dashboard.mjs "--run=$run"
+```
+
+For Quick and Release use [local gate recovery](quality-gates.md#recover-a-local-quick-or-release-dashboard). The builder prepares a separate private tree before replacing the previous dashboard. An interrupted swap or a cleanup failure can leave a `.build-*` directory under the execution's `dashboard/` folder. Keep it private. Rebuild from the execution's original reports. No archive deletion or manual promotion is required.
+
 Report commands wait for no lock. If an active PID is reported, let the command finish or stop it, then retry. A report lock with a recognized owner on the same host is recovered automatically when the OS confirms that PID no longer exists. Use the same local workspace and process environment for concurrent commands.
 
-If ownership cannot be verified, confirm that every report process using the workspace has exited, including any Playwright and Allure children. Then remove only the affected `.report-lock` directory under `artifacts/runs/<run-id>/` for a managed run or under `artifacts/` for legacy reports. This also covers older, empty locks. An interrupted Allure generator can leave a sibling `.allure-staging-*` directory. Remove that staging directory only after the generator has stopped. Keep partial run evidence for diagnosis.
+If ownership cannot be verified, confirm that every report process using the workspace has exited, including any Playwright and Allure children on any host sharing it. Only after confirming the lock is abandoned, remove the affected `.report-lock` directory under `artifacts/runs/<run-id>/` for a managed run, `artifacts/quality-gates/<gate-id>/` for a gate or `artifacts/` for legacy reports. This also covers older, empty locks. Leave the lock in place if ownership is uncertain. An interrupted Allure generator can leave an incomplete generation or, in earlier versions, a sibling `.allure-staging-*` directory. Keep the partial evidence for diagnosis. A directory without a valid completion record is ignored by readers.
 
 Runtime JSON is listed in Runtime Data Exports. Execution artifacts groups technical evidence separately from business documents, with category counts and a reset control. PDF documents support View and Download. CSV, DOCX and XLSX business documents are download-only. Private attachment Details use saved Playwright attachment paths and attempt metadata, including both attempt and final logical outcomes when confirmed. Ambiguous attribution is unavailable.
 
@@ -148,6 +170,12 @@ Dashboard preview holds no report lock. By default it binds to the first availab
 Direct Playwright, `npm run test:ui`, and `npm run test:debug` retain native behavior and legacy artifact paths. Native `--output` and reporter overrides are available on those paths. Managed runs use the framework's output paths and reporters and reject conflicting overrides. Direct and managed `--list` use the list reporter by default. Explicit native reporter overrides can write their own output. Stop direct native executions before cleaning legacy artifacts because they run outside the framework's lock.
 
 ## Execution History
+
+In **Execution Overview**, Passed includes clean passes and tests that passed on retry. The distribution counts clean passed, flaky, failed and skipped exactly once per logical instance. Overall pass rate divides clean passed plus flaky by clean passed plus flaky plus failed. Clean pass rate, flaky rate and failure rate use that same denominator. Skips are excluded, and rates are unavailable when the denominator is zero or evidence is incomplete. Flaky rate is analytical information. **Additional retries** counts attempts beyond the initial attempt. Expand Passed to inspect clean passes and flaky tests, or use Flaky for retry-only results. Attempt attribution and exact native Playwright links depend on the retained source evidence.
+
+The private loopback preview provides three primary areas. **Execution Overview** opens the latest completed independent dashboard. **Execution History** opens independent trends and flaky tests. **Quality Gates** opens the latest validated gate by its recorded completion time and offers **Gate Overview**, **Gate History**, and **Flaky Insights**. Use a Gate History row to open an earlier saved gate. A stage dashboard’s **Gate Overview** and **Back to gate overview** links return to the originating gate.
+
+Explicit run and gate preview commands still open the selected saved dashboard. An Internal preview exposes only the explicitly authorised execution. Other primary areas show an unavailable state or an empty dataset when their executions are outside that scope. Public reports do not include this navigation.
 
 Start the loopback preview from the project root and open the URL it prints. **Execution Overview** opens first. Select **Execution History** to query retained execution summaries and results. Set `$run` to a completed independent run ID or `$gate` to a Quality Gate run ID with a saved dashboard.
 
@@ -199,7 +227,7 @@ npm run test:smoke -- --app=lab --project=chromium --forbid-only
 
 #### Read unavailable metrics and application breakdowns
 
-Pass rate is `passed / (passed + failed + flaky) × 100`. Skipped instances are excluded. With no eligible instances, the rate is unavailable even if the report contains confirmed counts. The series average is the arithmetic mean of its per-execution pass rates. When the newest execution in the selected group has unavailable comparison metrics, the latest rate for the newest series stays unavailable. If the chart reports no eligible executions for the metric, widen the range or check the table for excluded scope, unverified coverage, missing results, or incomplete stages. Confirmed zero values have a mark at the baseline. Unavailable values appear as gaps.
+History shows overall and clean pass-rate trends on the same scale. Each series average is the arithmetic mean of its per-execution rates. Latest rates refer to the selected eligible series. When a newer matching execution lacks comparison metrics, History calls that out separately. If the chart reports no eligible executions for the metric, widen the range or check the table for excluded scope, unverified coverage, missing results, or incomplete stages. Confirmed zero values have a mark at the baseline. Unavailable values appear as gaps.
 
 Independent duration is wall-clock time from managed run start to completion. Gates use their recorded wall-clock duration and show separate timings for executed stages. A row can retain its duration and outcome while test counts, pass rate, or a saved dashboard link are unavailable. The dashboard link requires the saved dashboard files. Test metrics require validated evidence and can be partial, unavailable, or invalid if reports are incomplete, cleaned, missing, or do not match the execution.
 
@@ -210,6 +238,10 @@ Saved reports and same-mode dashboard links remain accessible after suites, envi
 The Local loopback preview can query retained runs and gates and open saved Local dashboards. A static Local or downloaded Internal bundle can display its saved overview and included files. History and flaky analytics require the Node preview and the underlying private summaries and native results in their expected run or gate directories. The dashboard bundle alone does not provide those inputs.
 
 An Internal preview also requires explicit selection of the authorized execution. Set `REPORT_MODE=internal` and start `node framework/dashboard/preview-dashboard.mjs "--run=$run"` for an independent run, or `node framework/dashboard/preview-dashboard.mjs "$gate"` for a gate, using the saved IDs. Internal history and flaky analytics are scoped to that selection. An independent preview running in GitHub Actions must additionally match the hosted execution and attempt. Public dashboards and Public previews exclude both analytics views. Hosted runners have separate workspaces, so Local cross-workflow trends require separately retaining and restoring the relevant private artifacts. Historical gate records remain available even when the current project defines no gates.
+
+Historical results show average wall-clock duration for the selected eligible series and the number of valid recorded durations used. Missing or invalid durations are omitted. In **Quality Gates → Gate History**, use Recorded policy to filter by Tolerant, Strict or unavailable evidence. Approval rate divides passed gates by eligible passed plus blocked gates in the selected series. Interrupted and comparison-unavailable gates are reported separately. An empty denominator shows Unavailable. The approval chart shows each eligible gate at 100% for Passed or 0% for Blocked. A strict gate can block at 100% overall test pass rate. Different recorded flaky-test or skip policies remain in separate comparison groups.
+
+Click a chart marker, or focus it and press Enter or Space, to open the recorded chart details. **Open dashboard** leads to that execution or parent gate when its saved dashboard is available in the current reporting context. The Flaky Insights comparison selector defaults to the newest series with a finite eligible point. An explicit selection is retained while the filtered series still contains eligible executions from that selection. The evidence totals continue to describe the filtered population.
 
 ### Flaky Tests
 
@@ -266,6 +298,8 @@ Build and preview with the same mode and run ID. Open the loopback URL printed b
 Under **Runtime Data Exports**, filter by browser, test case, or repeat and retry. The count reflects the visible rows. Shared execution information appears above the table, and **Details** shows each export's full run ID, filename, size, environment, timestamp, repeat, and retry. View and copy JSON or download one export or all permitted exports as a ZIP. Files match one Playwright execution by test, browser, start time and retry. The builder leaves historical exports untouched. Other automation can use the downloaded schema through the [runtime data guide](runtime-data-export.md). Order amounts remain integer pence.
 
 Open the dashboard's loopback preview in your browser to download execution artifacts. The preview serves download links as attachments. If your browser does not start the filtered ZIP download automatically, select **Save filtered exports (ZIP)** when it appears.
+
+In **Execution artifacts**, combine category, purpose and format filters. Local and Internal dashboards also offer test case, browser, repeat, retry, attempt outcome and final test outcome filters, plus optional grouping by test and attempt. Use **Unavailable** to find artifacts lacking a recorded attribute and **Reset artifact filters** to restore all permitted artifacts. Structured runtime exports are listed in **Runtime Data Exports**.
 
 Public runtime downloads include validated synthetic Shop order exports for TC-02 and TC-03 and the reviewed QA Lab invoice from TC-05. The public copy replaces the Lab invoice customer with a fixed synthetic name after validating the exact source fixture. Local and internal copies preserve the original data. Public invoices must pass the native report's PDF and reference checks. Raw traces, screenshots, video, JUnit, Playwright JSON and staging files stay outside the Pages bundle.
 

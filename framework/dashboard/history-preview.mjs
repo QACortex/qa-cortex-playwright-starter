@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
-import { collectExecutionHistory, collectHistoryOptions, hasRecordedExecutions, readGate } from '../reporting/execution-history.mjs';
+import { collectExecutionHistory, collectHistoryOptions, hasRecordedExecutions, latestRecordedGate, readGate } from '../reporting/execution-history.mjs';
 import { collectFlakyAnalytics } from '../reporting/flaky-analytics.mjs';
 import { scanText } from '../security/public-content-validation.mjs';
 
@@ -14,7 +14,7 @@ const validId = (kind, id) => kind === 'independent' ? isRunId(id) : /^gate-[a-f
 function query(search) {
   if (search.length > 1024) return null;
   const params = new URLSearchParams(search);
-  const allowed = ['kind', 'options', 'limit', 'suite', 'environment', 'application', 'browsers', 'strategy', 'view'];
+  const allowed = ['kind', 'options', 'limit', 'suite', 'environment', 'application', 'browsers', 'strategy', 'view', 'policy'];
   if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) return null;
   const kind = params.get('kind') ?? 'independent';
   if (!['independent', 'gate'].includes(kind)) return null;
@@ -27,6 +27,11 @@ function query(search) {
   const range = params.get('limit') ?? '10';
   if (!['5', '10', '30', 'all'].includes(range)) return null;
   const filters = { kind };
+  if (params.has('policy')) {
+    const policy = params.get('policy');
+    if (kind !== 'gate' || !['tolerant', 'strict', 'unavailable'].includes(policy)) return null;
+    filters.policy = policy;
+  }
   for (const key of ['suite', 'environment', 'application', 'strategy']) {
     if (!params.has(key)) continue;
     const value = params.get(key);
@@ -64,6 +69,8 @@ function protectRanking(metrics, links) {
     for (const row of ranking) {
       row.file = safeLabel(row.file);
       row.titlePath = row.titlePath.map(safeLabel);
+      if (row.applicationName) row.applicationName = safeLabel(row.applicationName);
+      if (row.nativeTestId) row.nativeTestId = safeLabel(row.nativeTestId);
       for (const execution of row.executions) execution.dashboardHref = links.get(execution.id) ?? null;
     }
   }
@@ -82,19 +89,21 @@ export function createHistoryPreview({ mode, prefix, context }) {
     return mode === 'local' || (mode === 'internal' && context?.kind === kind && context.id === id);
   }
   return {
+    latestGate: () => latestRecordedGate(mode, authorizedExecutions),
     resolve(relative) {
       const match = route.exec(relative);
       if (!match) return null;
       const [, kind, id, path] = match;
       if (!validId(kind, id) || !allowed(kind, id)) return null;
       const root = kind === 'independent' ? project.runPath(id, 'dashboard', mode) : project.gatePath(id, 'dashboard', mode);
+      let gate;
       if (kind === 'independent') {
         if (readRun(id, { maxBytes: 128 * 1024 }).status === 'running') return null;
       } else {
-        readGate(id);
+        gate = readGate(id, { mode });
       }
       assertArtifactFile(resolve(root, 'index.html'));
-      return { root, path };
+      return { root, path, gate };
     },
     async serve(request, response, search) {
       if (mode !== 'local' && (mode !== 'internal' || !context)) {

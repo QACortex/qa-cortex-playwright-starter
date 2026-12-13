@@ -4,7 +4,9 @@ import project from '../configuration/project.cjs';
 import selection from '../configuration/run-selection.cjs';
 import { isRunId } from '../utilities/data-export.mts';
 import version from '../utilities/version-metadata.cjs';
-import { fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
+import { additionalGateViolations, fingerprintTestPopulation, readTestInstances } from '../configuration/gate-results.mjs';
+import { readGate } from '../configuration/gate-terminal.mjs';
+import gatePolicy from '../configuration/gate-policy.cjs';
 
 const { readArtifactJson, assertArtifactFile, readRun } = selection;
 const { paths } = project.defaults.reporting;
@@ -35,25 +37,7 @@ function runPath(kind, id, ...parts) {
   return kind === 'independent' ? project.runPath(id, ...parts) : project.gatePath(id, ...parts);
 }
 
-export function readGate(id) {
-  const gate = readArtifactJson(project.gatePath(id, 'summary.json'), { maxBytes: summaryLimit });
-  if (gate?.runId !== id || gate.schemaVersion !== 1 ||
-      !project.isSuiteId(gate.strategy) || !['passed', 'blocked', 'interrupted'].includes(gate.status) ||
-      !project.allowedEnvironmentName(gate.environment) || !timestamp(gate.startedAt) || !timestamp(gate.endedAt) ||
-      (gate.applicationSnapshot !== undefined && !selection.validApplicationSnapshot(gate.applicationSnapshot)) ||
-      gate.endedAt < gate.startedAt || !integer(gate.durationMs) ||
-      typeof gate.policy?.failOnFlaky !== 'boolean' || typeof gate.policy?.failOnSkipped !== 'boolean' ||
-      !Array.isArray(gate.sequence) || !gate.sequence.length || !gate.sequence.every(project.isSuiteId) ||
-      new Set(gate.sequence).size !== gate.sequence.length || !Array.isArray(gate.stages) ||
-      !same(gate.sequence, gate.stages.map(stage => stage?.suite)) ||
-      gate.stages.some(stage => !['passed', 'blocked', 'interrupted', 'not-executed'].includes(stage.status) ||
-        (stage.selectionFingerprint !== undefined && !selection.isSelectionFingerprint(stage.selectionFingerprint)) ||
-        (stage.plannedPopulationFingerprint !== undefined && !selection.isSelectionFingerprint(stage.plannedPopulationFingerprint))) ||
-      (gate.blockingStage != null && !gate.sequence.includes(gate.blockingStage))) {
-    throw new Error('Invalid historical gate summary.');
-  }
-  return gate;
-}
+export { readGate };
 
 function candidates(mode, authorizedExecutions, strict = false) {
   if (mode === 'internal') {
@@ -86,6 +70,19 @@ export function hasRecordedExecutions() {
   return candidates('local', undefined, true).length > 0;
 }
 
+export function latestRecordedGate(mode, authorizedExecutions) {
+  let latest;
+  for (const { kind, id } of candidates(mode, authorizedExecutions, true)) {
+    if (kind !== 'gate') continue;
+    try {
+      const gate = readGate(id, { mode });
+      if (!latest || gate.endedAt > latest.endedAt ||
+          (gate.endedAt === latest.endedAt && gate.runId < latest.runId)) latest = gate;
+    } catch { /* An unreadable or invalid archive cannot establish the latest execution. */ }
+  }
+  return latest;
+}
+
 function dashboardAvailable(kind, id, mode) {
   try {
     assertArtifactFile(runPath(kind, id, 'dashboard', mode, 'index.html'));
@@ -97,7 +94,7 @@ function dashboardAvailable(kind, id, mode) {
 
 function readSummary(kind, id, mode) {
   const gate = kind === 'gate';
-  const raw = gate ? readGate(id) : readRun(id, { maxBytes: summaryLimit });
+  const raw = gate ? readGate(id, { mode }) : readRun(id, { maxBytes: summaryLimit });
   const completedAt = gate ? raw.endedAt : raw.completedAt;
   if (!completedAt || completedAt < raw.startedAt) return null;
   if (!gate && mode === 'internal' && process.env.GITHUB_ACTIONS === 'true') {
@@ -111,7 +108,7 @@ function readSummary(kind, id, mode) {
     kind, id, executionType: gate ? 'quality-gate' : raw.executionType, sourceRunId: gate ? null : raw.sourceRunId ?? null,
     status: raw.status, outcome: gate ? raw.status : raw.outcome,
     startedAt: raw.startedAt, completedAt,
-    durationMs: gate ? raw.durationMs : Date.parse(completedAt) - Date.parse(raw.startedAt),
+    durationMs: gate ? (integer(raw.durationMs) ? raw.durationMs : null) : Date.parse(completedAt) - Date.parse(raw.startedAt),
     frameworkVersion: version.isFrameworkVersion(raw.frameworkVersion) ? raw.frameworkVersion : null,
     configurationSchemaVersion: version.isSchemaVersion(raw.configurationSchemaVersion) ? raw.configurationSchemaVersion : null,
     selection: {
@@ -120,14 +117,18 @@ function readSummary(kind, id, mode) {
       scope: gate ? null : raw.selectionScope ?? 'unknown', repeatEach: gate ? null : raw.repeatEach ?? null,
     },
     ...(gate && { strategy: raw.strategy, sequence: raw.sequence,
-      policy: { failOnFlaky: raw.policy.failOnFlaky, failOnSkipped: raw.policy.failOnSkipped } }),
+      policy: gatePolicy.recordedGatePolicy(raw.policy), blockingStage: raw.blockingStage ?? null,
+      reason: gatePolicy.recordedGateReason(raw.reason) }),
   };
   return { record, raw };
 }
 
+const recordedPolicy = record => record.policy ? (record.policy.failOnFlaky ? 'strict' : 'tolerant') : 'unavailable';
+
 function matches(record, filters) {
   return Object.entries(filters).every(([key, value]) =>
     key === 'browsers' ? Array.isArray(value) && same(record.selection.browsers, sortedSet(value)) :
+      key === 'policy' ? record.kind === 'gate' && recordedPolicy(record) === value :
       (Object.hasOwn(record.selection, key) ? record.selection[key] : record[key]) === value);
 }
 
@@ -194,8 +195,14 @@ function resultMetrics(report, { testScope, application: recordedApplication, ap
             if (!testLevel.browsers.has(test.projectName)) testLevel.browsers.set(test.projectName, emptyCounts());
             testLevel.browsers.get(test.projectName)[outcome]++;
             testLevel.counts[outcome]++;
-            if (outcome !== 'skipped') testLevel.eligibleByTest.set(identity, (testLevel.eligibleByTest.get(identity) ?? 0) + 1);
-            if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null, browser: test.projectName });
+            if (outcome !== 'skipped') {
+              if (!testLevel.eligibleByTest.has(identity)) testLevel.eligibleByTest.set(identity, new Map());
+              const eligible = testLevel.eligibleByTest.get(identity);
+              eligible.set(test.projectName, (eligible.get(test.projectName) ?? 0) + 1);
+            }
+            if (outcome === 'flaky') testLevel.flaky.push({ identity, file, titlePath, application: application ?? null,
+              applicationName: applicationSnapshot?.[application]?.name, browser: test.projectName,
+              nativeTestId: typeof spec.id === 'string' && /^[a-z0-9_-]{1,100}$/i.test(spec.id) ? spec.id : null });
           }
         }
         if (!projects.has(test.projectName)) projects.set(test.projectName, emptyCounts());
@@ -340,7 +347,9 @@ function gateMetrics(record, raw, scope) {
       ? report.populationVerification ?? 'unavailable' : 'legacy';
     return {
       row: {
-        suite: stage.suite, status: stage.status, startedAt, completedAt,
+        suite: stage.suite, status: stage.status, startedAt, completedAt, reason: gatePolicy.recordedGateReason(stage.reason),
+        ...(Array.isArray(stage.browsers) && { browsers: stage.browsers.filter(browser => browsers.includes(browser)) }),
+        additionalViolations: additionalGateViolations(stage, record.policy),
         durationMs: executed && integer(stage.durationMs) ? stage.durationMs : null, planned,
         executed: executed && integer(stage.executed) ? stage.executed : null,
         metricsStatus, populationVerification, counts, passRate: passRate(counts), browserResults: report.breakdown ?? null,
@@ -368,7 +377,8 @@ function gateMetrics(record, raw, scope) {
 }
 
 function groupKey(record) {
-  if (record.kind === 'gate') return JSON.stringify(['gate', record.strategy, record.selection.environment, record.sequence, record.policy]);
+  if (record.kind === 'gate') return record.policy
+    ? JSON.stringify(['gate', record.strategy, record.selection.environment, record.sequence, record.policy]) : null;
   if (record.executionType !== 'independent' || record.status !== 'completed' || record.selection.scope !== 'suite' ||
       !record.selection.browsers || !['passed', 'failed'].includes(record.outcome)) return null;
   const { suite, environment, application, browsers, scope } = record.selection;
@@ -394,6 +404,7 @@ function comparisons(details) {
     // Playwright JSON does not record whether .only narrowed the run when
     // focused tests were allowed. Gate stages reconcile against discovery.
     const ready = complete && population && record.frameworkVersion && record.configurationSchemaVersion &&
+      (record.kind !== 'gate' || integer(record.durationMs)) &&
       (Array.isArray(runner) ? runner.every(knownRunner) : knownRunner(runner));
     if (!ready || !coverageVerified) {
       if (ready && missingFocusGuard) record.comparison.reason = 'forbid-only-unverified';
@@ -459,14 +470,18 @@ export function collectHistoryOptions({ mode, authorizedExecutions, kind, testLe
         return selected ? [selected.join(','), ...(testLevel ? selected : [])] : [];
       })),
     strategies: sortedSet(items.map(record => record.strategy).filter(Boolean)),
+    ...(kind === 'gate' && { policies: sortedSet(items.map(recordedPolicy)) }),
   };
 }
 
 function collectHistoryDetails({ mode, authorizedExecutions, filters = {}, limit = 'all' } = {}, testLevel = false) {
   if (![5, 10, 30, 'all'].includes(limit)) throw new Error('Invalid execution history range.');
-  const permittedFilters = ['kind', 'suite', 'environment', 'application', 'browsers', 'strategy', 'executionType', 'scope'];
+  const permittedFilters = ['kind', 'suite', 'environment', 'application', 'browsers', 'strategy', 'executionType', 'scope', 'policy'];
   if (!filters || typeof filters !== 'object' || Array.isArray(filters) || Object.keys(filters).some(key => !permittedFilters.includes(key))) {
     throw new Error('Invalid execution history filters.');
+  }
+  if (filters.policy !== undefined && (filters.kind !== 'gate' || !['tolerant', 'strict', 'unavailable'].includes(filters.policy))) {
+    throw new Error('Invalid recorded gate policy filter.');
   }
   const { application, browsers: selectedBrowsers, ...executionFilters } = filters;
   if (testLevel && ((application != null && !selection.isRecordedApplication(application)) ||

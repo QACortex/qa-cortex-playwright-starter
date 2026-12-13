@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readGate } from '../configuration/gate-terminal.mjs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
@@ -10,6 +11,8 @@ import { isReportOutputFile, preparePublicReports } from '../security/public-rep
 import { scanJson } from '../security/public-content-validation.mjs';
 import { recordedFrameworkVersion } from '../utilities/version.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
+import { additionalGateViolations, gateAccounting, readTestInstances, stageAccounting } from '../configuration/gate-results.mjs';
+import gatePolicy from '../configuration/gate-policy.cjs';
 
 const browsers = project.settings.execution.browsers;
 const resultKeys = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
@@ -46,20 +49,12 @@ function dashboardVersion(metadata, mode) {
 }
 
 const reservedStagePaths = new Set(['assets', 'data', 'stages']);
-const stageDashboardPath = suite => reservedStagePaths.has(suite) ? 'stages/' + suite : suite;
+export const stageDashboardPath = suite => reservedStagePaths.has(suite) ? 'stages/' + suite : suite;
 
 function recordedStageBrowsers(stage) {
   const devices = Object.keys(project.defaults.browserDevices);
   return Array.isArray(stage.browsers) && stage.browsers.length &&
     stage.browsers.every(browser => devices.includes(browser)) ? [...new Set(stage.browsers)] : undefined;
-}
-
-function gateViolations(stage, policy) {
-  const violations = [];
-  if (stage.counts?.failed > 0) violations.push('failed-tests');
-  if (policy?.failOnFlaky === true && stage.counts?.flaky > 0) violations.push('flaky-tests');
-  if (policy?.failOnSkipped === true && stage.unexpectedSkipped > 0) violations.push('unexpected-skips');
-  return violations.filter(reason => reason !== stage.reason);
 }
 
 function dashboardGit(git, execution, mode) {
@@ -153,7 +148,9 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
   const complete = reported > 0 && !incomplete && reconciled && startedAt !== null && durationSeconds !== null
     && selected.every(project => total(projects[project].counts) > 0);
   const dataStatus = complete ? 'complete' : reported > 0 ? 'partial' : 'unavailable';
-  const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed' : !complete ? dataStatus : resultStatus(counts);
+  const outcome = resultStatus(counts);
+  const status = ['cancelled', 'interrupted'].includes(env.TEST_OUTCOME) ? 'interrupted' : env.TEST_OUTCOME === 'failure' ? 'failed'
+    : !complete ? dataStatus : outcome === 'flaky' ? 'passed' : outcome;
   const runId = /^\d{1,20}$/.test(env.GITHUB_RUN_ID ?? '') ? env.GITHUB_RUN_ID : null;
   const recordedApplication = report?.config?.metadata?.application;
   const visibleBrowsers = Array.isArray(configuredBrowsers)
@@ -197,7 +194,6 @@ export function createSummary(report, env = {}, now = new Date(), recordedBrowse
   };
 }
 
-const projectRoot = project.root;
 const source = fileURLToPath(new URL('./', import.meta.url));
 function validateDashboardMode(mode) {
   if (!['local', 'internal', 'public'].includes(mode)) throw new Error('REPORT_MODE must be local, internal or public.');
@@ -218,17 +214,48 @@ export function independentDashboardDestination(mode, run) {
   return runSelection.artifact(run, 'dashboard', mode);
 }
 
-function resetPrivateOutput(output, reports = resolve(projectRoot, 'artifacts/dashboard')) {
-  project.assertArtifactPath(reports);
-  mkdirSync(reports, { recursive: true });
-  if (!lstatSync(reports).isDirectory()) {
-    throw new Error('Report output root must be a real project directory.');
+// Private readers keep the current tree while the replacement is being built.
+// A failed handoff restores the prior tree. Only derived, isolated output is removed.
+async function assemblePrivate(output, build) {
+  const parent = dirname(output);
+  project.assertArtifactPath(parent);
+  mkdirSync(parent, { recursive: true });
+  runSelection.assertArtifactTree(output);
+  const work = mkdtempSync(resolve(parent, '.build-'));
+  const next = resolve(work, 'next');
+  const prior = resolve(work, 'prior');
+  let preserve = false;
+  try {
+    mkdirSync(next);
+    await build(next);
+    runSelection.assertArtifactTree(next);
+    if (!runSelection.assertArtifactFile(resolve(next, 'index.html')).size) throw new Error('Empty dashboard index.');
+    JSON.parse(readFileSync(resolve(next, 'data/execution-summary.json'), 'utf8'));
+    if (existsSync(output)) {
+      runSelection.assertArtifactTree(output);
+      renameSync(output, prior);
+      preserve = true;
+    }
+    try {
+      renameSync(next, output);
+      preserve = false;
+    } catch (error) {
+      if (preserve) {
+        try {
+          renameSync(prior, output);
+          preserve = false;
+        } catch {
+          console.warn('Previous dashboard retained in ' + prior + '. Rebuild from the selected execution.');
+        }
+      }
+      throw error;
+    }
+  } finally {
+    if (!preserve) {
+      try { rmSync(work, { recursive: true, force: true }); }
+      catch { console.warn('Could not remove private dashboard staging files. Close open report files and retry cleanup.'); }
+    }
   }
-  if (!existsSync(output)) return;
-  if (!lstatSync(output).isDirectory() || !realpathSync(output).startsWith(realpathSync(reports) + sep)) {
-    throw new Error('Private dashboard output must be a real reports subdirectory.');
-  }
-  rmSync(output, { recursive: true });
 }
 
 function selectBrowser(report, selection, supported = browsers) {
@@ -248,8 +275,33 @@ function selectBrowser(report, selection, supported = browsers) {
   walk(report?.suites);
   return names.size === 1 ? [...names][0] : 'all';
 }
+
+export function independentOutcomes(report, summary, run, applications) {
+  if (run.status !== 'completed' || !summary.reportIntegrity || report?.errors?.length !== 0) return null;
+  try {
+    const instances = [...readTestInstances(report).values()];
+    const nativeIds = new Map();
+    const rows = instances.map(test => {
+      const { nativeId, title, file, repeat, projectName, results, status, reportLink } = test;
+      if (!/^[a-z0-9_-]{1,128}$/i.test(nativeId) || !title.trim() || title.length > 1024 || /\p{Cc}/u.test(title) ||
+          results.some(attempt => attempt.status === 'interrupted') ||
+          (!results.length && (status !== 'skipped' || test.expectedStatus !== 'skipped'))) {
+        throw new Error('Unverified native test instance.');
+      }
+      nativeIds.set(nativeId, (nativeIds.get(nativeId) ?? 0) + 1);
+      return { nativeId, title, browser: projectName, repeat, outcome: resultKeys[status], reportLink,
+        caseId: title.match(/^([a-z][a-z0-9]*[-_]\d+)\b/i)?.[1],
+        application: run.application ?? project.applicationForTestFile(file, applications),
+        attempts: results.map(({ retry, status, duration }) => ({ retry, status, durationMs: milliseconds(duration) ? duration : null })),
+      };
+    });
+    return rows.map(row => ({ ...row, reportLink: row.reportLink && nativeIds.get(row.nativeId) === 1 }));
+  } catch {
+    return null;
+  }
+}
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js', 'assets/icons.svg'];
-const historyFiles = ['history.html', 'assets/history.css', 'assets/history.js'];
+const historyFiles = ['assets/history.css', 'assets/history.js'];
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
@@ -297,6 +349,12 @@ function dashboardHtml(template, publicMode = false) {
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
+export function historyDocument({ interactive }) {
+  const template = readFileSync(resolve(source, 'history.html'), 'utf8');
+  return dashboardHtml(template.replace('{{HISTORY_SCRIPT}}',
+    interactive ? '<script src="./assets/history.js" defer></script>' : ''));
+}
+
 export function dashboardFiles(showHistory, publicMode = false) {
   const names = showHistory ? [...staticFiles, ...historyFiles] : staticFiles;
   const files = new Map(names.map(name => [name, readFileSync(resolve(source, name))]));
@@ -307,7 +365,7 @@ export function dashboardFiles(showHistory, publicMode = false) {
       '<a aria-current="page" href="./index.html">Execution Overview</a>' +
       '<a href="./history.html">Execution History</a></div>');
     overview = overview.replace('</head>', '  <link rel="stylesheet" href="./assets/history.css">\n</head>');
-    files.set('history.html', dashboardHtml(files.get('history.html').toString('utf8')));
+    files.set('history.html', historyDocument({ interactive: true }));
   }
   files.set('index.html', overview);
   return files;
@@ -322,10 +380,14 @@ export function resolveDashboardReportInputs(jsonPath = project.artifactPath(pro
   return { reportPath, reportRoot };
 }
 
-export async function generate({ variables = process.env, jsonPath, gate = null, run = null } = {}) {
+export function generate(options = {}) {
+  return generateDashboard(options);
+}
+
+async function generateDashboard({ variables = process.env, jsonPath, gate = null, run = null }, stageOutput) {
   const mode = variables.REPORT_MODE ?? 'local';
   validateDashboardMode(mode);
-  const output = gate ? project.gatePath(gate.run, gate.stage, 'dashboard', mode) : independentDashboardDestination(mode, run);
+  const output = stageOutput ?? (gate ? project.gatePath(gate.run, gate.stage, 'dashboard', mode) : independentDashboardDestination(mode, run));
   if (run && mode === 'public' && (!run.hosted || run.status !== 'completed' ||
       !['passed', 'failed'].includes(run.outcome) || run.application || variables.PRIVATE_DIAGNOSTICS === 'true' ||
       variables.TEST_OUTCOME !== (run.outcome === 'passed' ? 'success' : 'failure') ||
@@ -405,6 +467,7 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
       runId: run.runId,
       ...(rerun && { rerun: true, ...(run.sourceRunId && { sourceRunId: run.sourceRunId }) }),
     };
+    if (run.executionType === 'independent') summary.independentOutcomes = independentOutcomes(report, summary, run, applicationMappings);
   }
   if (gate) {
     summary.gateParent = reservedStagePaths.has(gate.stage) ? '../../' : '../';
@@ -466,12 +529,16 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
     env.PUBLIC_DEMO_APPROVED === 'true' && project.isHostedPublication(env) &&
       env.PRIVATE_DIAGNOSTICS !== 'true' && summary.reportIntegrity, files, summary, run?.runId ?? gate?.runId, applicationMappings);
   summary.artifactStatus = summary.artifacts.length ? 'available' : mode === 'public' ? 'blocked-policy' : 'not-generated';
-  if (mode !== 'public' && !gate) {
-    if (run) runSelection.assertArtifactTree(output);
-    resetPrivateOutput(output, run ? runSelection.artifact(run, 'dashboard') : undefined);
-  }
   files.set('data/execution-summary.json', JSON.stringify(summary, null, 2) + '\n');
 
+  if (mode !== 'public' && !gate) await assemblePrivate(output, next => writeDashboardFiles(next, files, true));
+  else writeDashboardFiles(output, files, mode !== 'public');
+  if (!stageOutput) console.log(`Generated ${mode} dashboard (${summary.dataStatus}) at ${output}.`);
+  gate?.capture?.(files, report);
+  return summary;
+}
+
+function writeDashboardFiles(output, files, verifyPrivate) {
   const reportDirectories = new Set([
     'allure/assets', 'allure/data', 'allure/data/attachments', 'allure/data/test-cases',
     'allure/history', 'allure/widgets', 'playwright/data',
@@ -513,11 +580,19 @@ export async function generate({ variables = process.env, jsonPath, gate = null,
     writeFileSync(destination, contents);
   }
   inspect(output, '', true);
-  console.log(`Generated ${mode} dashboard (${summary.dataStatus}) at ${output}.`);
-  return summary;
+  if (verifyPrivate) {
+    for (const [name, contents] of files) {
+      const path = resolve(output, name);
+      if (lstatSync(path).size !== Buffer.byteLength(contents) ||
+          (name === 'data/execution-summary.json' && readFileSync(path, 'utf8') !== contents)) {
+        throw new Error('Private dashboard output is incomplete.');
+      }
+    }
+  }
 }
 
-export async function buildGateDashboard(gate, mode, decisions) {
+export async function buildGateDashboard({ runId }, mode, decisions, context) {
+  const gate = readGate(runId, context);
   if (mode === 'public' && !project.isHostedPublication({ ...process.env, ENV: gate.environment })) {
     throw new Error('Public quality gate dashboard requires approved hosted publication.');
   }
@@ -530,8 +605,22 @@ export async function buildGateDashboard(gate, mode, decisions) {
   }
   if (mode === 'public') scanJson([gate.strategy, ...gate.stages.map(stage => stage.suite)]);
   project.assertArtifactPath(output);
-  mkdirSync(dirname(output), { recursive: true });
-  mkdirSync(output);
+  if (mode !== 'public') {
+    const release = runSelection.lockGateArtifacts(gate.runId);
+    try {
+      await assemblePrivate(output, next => writeGateDashboard(gate, mode, decisions, next, context?.manifest));
+    } finally {
+      release();
+    }
+  } else {
+    mkdirSync(dirname(output), { recursive: true });
+    mkdirSync(output);
+    await writeGateDashboard(gate, mode, decisions, output, context?.manifest);
+  }
+  return output;
+}
+
+async function writeGateDashboard(gate, mode, decisions, output, manifest) {
   const stages = [];
   for (const stage of gate.stages) {
     const { suite, status, reason, durationMs, planned, executed, counts, retries } = stage;
@@ -539,11 +628,15 @@ export async function buildGateDashboard(gate, mode, decisions) {
     const stageRunId = status !== 'not-executed' && isRunId(stage.runId) ? stage.runId : undefined;
     const view = { suite, status, reason, durationMs, planned, executed, counts, retries, browsers,
       ...(mode !== 'public' && stageRunId && { runId: stageRunId }),
-      additionalViolations: gateViolations(stage, gate.policy), reports: {} };
+      ...(mode !== 'public' && { accounting: stageAccounting(stage) }),
+      additionalViolations: additionalGateViolations(stage, gate.policy), reports: {} };
     stages.push(view);
     if (status === 'not-executed' || stage.exitCode === null) continue;
+    const stagePath = stageDashboardPath(suite);
+    const destination = resolve(output, stagePath);
+    const privateStage = mode !== 'public';
     try {
-      const result = await generate({
+      const result = await generateDashboard({
         variables: {
           ...process.env, ENV: gate.environment, REPORT_MODE: mode, SELECTED_SUITE: suite,
           ...(mode === 'public' && { SELECTED_BROWSER: project.settings.execution.suites[suite].browsers.length === 1
@@ -552,15 +645,21 @@ export async function buildGateDashboard(gate, mode, decisions) {
           PUBLIC_DEMO_APPROVED: decisions.get(suite)?.approved === true ? 'true' : 'false',
         },
         jsonPath: project.gatePath(gate.runId, suite, project.defaults.reporting.paths.json),
-        gate: { run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId,
+        gate: { capture: manifest && ((files, report) => {
+          const decision = decisions.get(suite);
+          if (decision?.runId !== stageRunId || !report ||
+              decision.digest !== runSelection.reportDigest(JSON.stringify(report))) {
+            throw new Error('Stage evidence changed.');
+          }
+          for (const [name, bytes] of files) manifest.set(stagePath + '/' + name, runSelection.reportDigest(bytes));
+        }), run: gate.runId, stage: suite, execution: gate, browsers, runId: stageRunId,
           startedAt: stage.startedAt, endedAt: stage.endedAt },
-      });
-      // Only a completed, validated stage tree enters the publishable dashboard.
-      const stagePath = stageDashboardPath(suite);
-      const destination = resolve(output, stagePath);
-      project.assertArtifactPath(destination);
-      mkdirSync(dirname(destination), { recursive: true });
-      renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
+      }, privateStage ? destination : undefined);
+      if (!privateStage) {
+        project.assertArtifactPath(destination);
+        mkdirSync(dirname(destination), { recursive: true });
+        renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
+      }
       for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${stagePath}/${name}/`;
       view.dashboard = `./${stagePath}/`;
       view.reportStatus = result.reportStatus;
@@ -569,6 +668,10 @@ export async function buildGateDashboard(gate, mode, decisions) {
       if (result.runtime.length) view.runtime = `./${stagePath}/#runtime`;
       if (result.runtime.length || result.artifacts.length) view.downloads = `./${stagePath}/#runtime`;
     } catch {
+      if (privateStage && existsSync(destination)) {
+        runSelection.assertArtifactTree(destination);
+        rmSync(destination, { recursive: true });
+      }
       console.warn('Stage dashboard unavailable for ' + suite + '.');
     }
   }
@@ -576,39 +679,51 @@ export async function buildGateDashboard(gate, mode, decisions) {
     const to = resolve(output, name);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, bytes);
+    manifest?.set(name, runSelection.reportDigest(bytes));
   }
   mkdirSync(resolve(output, 'data'), { recursive: true });
   const { strategy, environment, status, startedAt, endedAt, durationMs, planned, executed, counts, retries, blockingStage, reason } = gate;
-  writeFileSync(resolve(output, 'data/execution-summary.json'), JSON.stringify({
+  const overview = JSON.stringify({
     schemaVersion: 1, mode, ...dashboardVersion(gate, mode), ...dashboardGit(executionGit.recordedExecutionGit(gate), gate, mode),
-    qualityGate: { ...(mode !== 'public' && { runId: gate.runId }), strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
+    qualityGate: { ...(mode !== 'public' && { runId: gate.runId, accounting: gateAccounting(gate.stages),
+      policy: gatePolicy.recordedGatePolicy(gate.policy) }), strategy, environment, environmentLabel: dashboardEnvironmentLabel(gate.environmentLabel, mode), status, startedAt, endedAt, durationMs,
       planned, executed, counts, retries, blockingStage, reason, stages },
-  }, null, 2) + '\n');
-  return output;
+  }, null, 2) + '\n';
+  writeFileSync(resolve(output, 'data/execution-summary.json'), overview);
+  manifest?.set('data/execution-summary.json', runSelection.reportDigest(overview));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const { id, remaining } = runSelection.runArguments(process.argv.slice(2), { allowPositionals: true });
-    if (remaining.length > 1 || (id !== undefined && remaining.length) || remaining[0]?.startsWith('--')) {
-      throw new Error('Specify either --run=<run-id> or a standalone JSON report path.');
-    }
-    const [jsonPath] = remaining;
-    if (jsonPath && resolve(jsonPath).startsWith(project.artifactPath('runs') + sep)) {
-      throw new Error('Use --run=<run-id> to build from an isolated execution.');
-    }
-    const hosted = process.env.QA_CORTEX_HOSTED_REPORT === '1' ||
-      (process.env.GITHUB_ACTIONS === 'true' && process.env.REPORT_MODE === 'public');
-    if (hosted && jsonPath) throw new Error('Hosted dashboards require an explicit run ID.');
-    const run = hosted ? runSelection.selectHostedRun(id) : jsonPath ? null : runSelection.selectRun(id);
-    const release = runSelection.lockArtifacts(run);
-    try {
-      await generate({ jsonPath, run });
-    } finally {
-      release();
-    }
+    if (remaining.length === 1 && remaining[0].startsWith('--gate=') && id === undefined) {
+      if (process.env.GITHUB_ACTIONS === 'true' || process.env.QA_CORTEX_HOSTED_REPORT === '1' ||
+          (process.env.REPORT_MODE ?? 'local') !== 'local') throw new Error('Gate recovery requires a local dashboard.');
+      const output = await buildGateDashboard({ runId: remaining[0].slice(7) }, 'local', new Map());
+      console.log('Recovered local gate dashboard at ' + output);
+    } else await buildFromReport(id, remaining);
   } catch (error) {
     console.error(error instanceof SyntaxError ? 'Invalid report metadata JSON.' : error.message);
     process.exitCode = 1;
+  }
+}
+
+async function buildFromReport(id, remaining) {
+  if (remaining.length > 1 || (id !== undefined && remaining.length) || remaining[0]?.startsWith('--')) {
+    throw new Error('Specify either --run=<run-id> or a standalone JSON report path.');
+  }
+  const [jsonPath] = remaining;
+  if (jsonPath && resolve(jsonPath).startsWith(project.artifactPath('runs') + sep)) {
+    throw new Error('Use --run=<run-id> to build from an isolated execution.');
+  }
+  const hosted = process.env.QA_CORTEX_HOSTED_REPORT === '1' ||
+    (process.env.GITHUB_ACTIONS === 'true' && process.env.REPORT_MODE === 'public');
+  if (hosted && jsonPath) throw new Error('Hosted dashboards require an explicit run ID.');
+  const run = hosted ? runSelection.selectHostedRun(id) : jsonPath ? null : runSelection.selectRun(id);
+  const release = runSelection.lockArtifacts(run);
+  try {
+    await generate({ jsonPath, run });
+  } finally {
+    release();
   }
 }

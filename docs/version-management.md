@@ -12,7 +12,7 @@ Run `npm run framework:version` to see the installed framework version, supporte
 | Consumer package name and version | `package.json` | Consumer |
 | Consumer display name | `config/project.config.ts` | Consumer |
 
-The manifest is authoritative for the installed framework. This starter uses the existing package version as its initial framework baseline. Consumers can rename or version their own package without changing the framework manifest.
+The manifest is authoritative for the installed framework. Published starter package and lockfile versions match the framework version. Consumers can rename or version their own package without changing the framework manifest.
 
 ## Version and schema rules
 
@@ -22,7 +22,7 @@ The configuration schema uses a positive integer and changes independently of th
 
 ## Framework distribution and future upgrades
 
-The starter continues to use the GitHub template model. In a future release, maintainers should keep `framework/version.json` consistent with the framework code and publish release notes that identify version, schema and any migration steps. Consumers own their application code and settings. When reviewing a future framework upgrade, also review the root integration files that connect the framework to the project, including `playwright.config.ts`, npm scripts and lockfile, GitHub workflows, Node prerequisites and the project configuration. Version management reports the local state. Upgrade preview, remote release checks and automatic upgrade operations are outside this command.
+The starter continues to use the GitHub template model. For each release, maintainers keep `framework/version.json` consistent with the framework code and publish release notes identifying version, schema and any migration steps. Consumers own their application code and settings. When reviewing a future framework upgrade, also review the root integration files that connect the framework to the project, including `playwright.config.ts`, npm scripts and lockfile, GitHub workflows, Node prerequisites and the project configuration. Version management reports the local state. Upgrade preview, remote release checks and automatic upgrade operations are outside this command.
 
 ## Read historical dashboards
 

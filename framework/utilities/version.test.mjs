@@ -1,3 +1,4 @@
+import { saveLegacyGate } from '../security/validation-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -81,13 +82,13 @@ test('independent and gate dashboard versions come from historical records in ev
     assert.equal(createSummary({ config: { metadata: historical } }, { REPORT_MODE: mode }).frameworkVersion, historical.frameworkVersion);
     assert.equal(createSummary({}, { REPORT_MODE: mode }).frameworkVersion, null);
     const gate = { ...historical, runId: 'gate-' + String(index).repeat(32), strategy: 'quick', environment: 'qa', stages: [] };
-    const output = await buildGateDashboard(gate, mode, new Map());
+    const output = await buildGateDashboard(saveLegacyGate(fixture.root, gate), mode, new Map());
     const summary = JSON.parse(readFileSync(join(output, 'data/execution-summary.json'), 'utf8'));
     assert.equal(summary.frameworkVersion, historical.frameworkVersion);
     assert.equal(summary.configurationSchemaVersion, historical.configurationSchemaVersion);
     assert.match(readFileSync(join(output, 'index.html'), 'utf8'), /id="framework-version">Unavailable/);
   }
-  const legacy = await buildGateDashboard({ runId: 'gate-' + 'a'.repeat(32), strategy: 'quick', environment: 'qa', stages: [] }, 'local', new Map());
+  const legacy = await buildGateDashboard(saveLegacyGate(fixture.root, { runId: 'gate-' + 'a'.repeat(32) }), 'local', new Map());
   assert.equal(JSON.parse(readFileSync(join(legacy, 'data/execution-summary.json'), 'utf8')).frameworkVersion, null);
 });
 

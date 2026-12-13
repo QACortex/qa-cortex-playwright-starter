@@ -6,6 +6,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const repository = 'example/synthetic-project';
 
+export function writeAllureFixture(directory, title) {
+  for (const path of ['assets', 'data/test-cases', 'widgets']) mkdirSync(join(directory, path), { recursive: true });
+  writeFileSync(join(directory, 'index.html'), '<title>' + title + '</title><script src="assets/report.js"></script>');
+  writeFileSync(join(directory, 'assets/report.js'), '/* report */');
+  writeFileSync(join(directory, 'data/test-cases/1.json'), JSON.stringify({ status: 'passed' }));
+  writeFileSync(join(directory, 'widgets/summary.json'), JSON.stringify({
+    statistic: { passed: 1, failed: 0, broken: 0, skipped: 0, unknown: 0, total: 1 },
+  }));
+}
+
 // Keep executable discovery and OS settings while clearing the parent CI context.
 export function validationEnvironment(overrides = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
@@ -91,5 +101,15 @@ export function syntheticProject(overrides = {}, { linkDependencies = true } = {
     root,
     load: path => import(pathToFileURL(join(root, 'framework', path)).href),
   };
+}
+
+export function saveLegacyGate(root, input) {
+  const folder = join(root, 'artifacts/quality-gates', input.runId);
+  mkdirSync(folder, { recursive: true });
+  const stages = input.stages?.length ? input.stages : [{ suite: 'smoke', status: 'passed', executed: 1, exitCode: 0 }];
+  const gate = { schemaVersion: 1, startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z',
+    strategy: 'quick', environment: 'qa', status: 'passed', sequence: stages.map(stage => stage.suite), ...input, stages };
+  writeFileSync(join(folder, 'summary.json'), JSON.stringify(gate));
+  return gate;
 }
 

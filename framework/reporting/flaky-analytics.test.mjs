@@ -74,13 +74,13 @@ async function fixture() {
     write(join(directory, 'summary.json'), {
       schemaVersion: 1, runId: id, strategy: 'deployment', environment: 'sit', startedAt: start,
       endedAt: stamp(number + 10), durationMs: 8000, status: 'blocked',
-      frameworkVersion: '1.0.0', configurationSchemaVersion: 1, policy: { failOnFlaky: true, failOnSkipped: true },
+      frameworkVersion: '1.0.0', configurationSchemaVersion: 1, policy: { failOnFlaky: false, failOnSkipped: true },
       sequence: stages.map(stage => stage.suite),
       stages: stages.map(({ suite, specs, plannedSpecs, resultCounts, status = 'passed' }) => {
         const plannedPopulationFingerprint = plannedSpecs && fingerprintTestPopulation(readTestInstances(report(plannedSpecs)));
         if (specs) write(join(directory, suite, 'reports/json/results.json'), report(specs));
         return { suite, status, startedAt: start, endedAt: stamp(3), durationMs: 3000, counts: resultCounts,
-          planned: plannedSpecs ? plannedSpecs.length : 1, executed: plannedSpecs ? plannedSpecs.length : 1,
+          planned: plannedSpecs ? plannedSpecs.length : 1, executed: status === 'not-executed' ? 0 : plannedSpecs?.length ?? 1,
           plannedPopulationFingerprint };
       }), ...overrides,
     });
@@ -164,6 +164,32 @@ test('per-test rates include prior passes and failures but exclude skips and unr
   assert.equal(latest.browserBreakdown[0].flakyRate, 25);
 });
 
+test('ranked test browser rates use verified eligible instances, including browsers with zero occurrences', async () => {
+  const { run, collect } = await fixture();
+  const instances = [];
+  for (const [browser, eligible, flaky] of [['chromium', 8, 2], ['firefox', 8, 6], ['webkit', 4, 0]]) {
+    instances.push(...Array.from({ length: eligible }, (_, index) => instance(index < flaky ? 'flaky' : 'expected', browser)));
+  }
+  // Each report has four genuine repetitions per browser, including a
+  // separate report with declared skips that supplies no eligible instances.
+  const scenarios = tests => [spec('banking/example.spec.ts', 'Browser coverage', ...tests)];
+  const options = { repeatEach: 4, applicationSnapshot: snapshot, browsers: ['chromium', 'firefox', 'webkit'] };
+  run(1, scenarios([...instances.slice(0, 4), ...instances.slice(8, 12), ...instances.slice(16)]), options);
+  run(2, scenarios([...instances.slice(4, 8), ...instances.slice(12, 16)]), { ...options, browsers: options.browsers.slice(0, 2) });
+  run(3, scenarios([instance('skipped')]), { ...options, repeatEach: 1, browsers: ['chromium'] });
+  const metrics = collect().metrics.independent;
+  const row = metrics.ranking[0];
+  assert.equal(row.flakyRate, 40);
+  assert.equal(row.eligibleInstances, 20);
+  assert.deepEqual(row.browserRates, [
+    { browser: 'chromium', occurrences: 2, eligibleInstances: 8, flakyRate: 25 },
+    { browser: 'firefox', occurrences: 6, eligibleInstances: 8, flakyRate: 75 },
+    { browser: 'webkit', occurrences: 0, eligibleInstances: 4, flakyRate: 0 },
+  ]);
+  const narrowed = collect({ filters: { suite: 'critical', environment: 'sit', application: 'banking', browsers: ['firefox'] }, limit: 5 });
+  assert.deepEqual(narrowed.metrics.independent.ranking[0].browserRates, [row.browserRates[1]]);
+});
+
 test('trends keep compatible series, settings breaks, missing gaps and failed-test reruns separate', async () => {
   const { run, collect } = await fixture();
   const pass = [spec('one.spec.ts', 'Same test', instance('expected'))];
@@ -221,7 +247,7 @@ test('gates count intentional repeated stages once each and keep partial stage c
   const id = gate(1, [
     { suite: 'critical', specs: sample, resultCounts: counts(0, 0, 1) },
     { suite: 'functional', specs: sample, resultCounts: counts(0, 0, 1) },
-    { suite: 'black-box', specs: sample, resultCounts: counts(1) },
+    { suite: 'black-box', status: 'blocked', specs: sample, resultCounts: counts(1) },
     { suite: 'blocked', status: 'not-executed', resultCounts: counts() },
   ]);
   const result = collect();
@@ -244,7 +270,7 @@ test('gates count intentional repeated stages once each and keep partial stage c
   assert.equal(collect({ filters: { kind: 'gate', application: 'banking' } }).metrics.qualityGate.flakyRate, null);
 });
 
-test('verified gate stages attribute flaky tests from the saved mapping and reject substituted evidence', async () => {
+test('verified gate stages attribute flaky tests from the saved mapping and reject substituted evidence', async t => {
   const { gate, collect } = await fixture();
   const planned = [
     { ...spec('banking/balance.spec.ts', 'Balance', instance('flaky')), id: 'a', line: 1, column: 1 },
@@ -255,15 +281,26 @@ test('verified gate stages attribute flaky tests from the saved mapping and reje
     original: { name: 'Original banking', testDir: 'automation/tests/banking' },
     payments: snapshot.payments,
   };
-  const stage = { suite: 'critical', specs: planned, plannedSpecs: planned, resultCounts: counts(0, 0, 3) };
+  const stage = { suite: 'critical', status: 'blocked', specs: planned, plannedSpecs: planned, resultCounts: counts(0, 0, 3) };
   const verified = gate(1, [stage], { applicationSnapshot });
   const mismatch = gate(2, [{ ...stage, specs: [{ ...planned[0], title: 'Substitute' }, ...planned.slice(1)] }], { applicationSnapshot });
   const legacy = gate(3, [{ ...stage, plannedSpecs: undefined, specs: planned.slice(0, 1), resultCounts: counts(0, 0, 1) }]);
   const forGate = id => collect({ mode: 'internal', authorizedExecutions: [{ kind: 'gate', id }] });
+  // These synthetic archives have no hosted provenance. Only local Internal readers can select them.
+  const actions = process.env.GITHUB_ACTIONS;
+  t.after(() => {
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  });
+  process.env.GITHUB_ACTIONS = 'true';
+  assert.deepEqual(forGate(verified).records, []);
+  delete process.env.GITHUB_ACTIONS;
   const verifiedAnalytics = forGate(verified);
   assert.equal(verifiedAnalytics.records[0].comparison.coverageVerified, true);
   assert.deepEqual(verifiedAnalytics.metrics.qualityGate.ranking.map(row => [row.titlePath.at(-1), row.application]),
     [['Balance', 'original'], ['Transfer', 'payments'], ['Status', null]]);
+  assert.deepEqual(verifiedAnalytics.metrics.qualityGate.ranking.map(row => [row.applicationName, row.nativeTestId]),
+    [['Original banking', 'a'], [snapshot.payments.name, 'b'], [undefined, 'c']]);
   const rejected = forGate(mismatch);
   assert.equal(rejected.records[0].comparison.eligibility, 'unavailable');
   assert.equal(rejected.metrics.qualityGate.counts, null);

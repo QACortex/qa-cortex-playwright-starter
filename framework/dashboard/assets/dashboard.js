@@ -84,6 +84,13 @@ function render(summary) {
     text('overview-title', 'Selected execution');
     byId('gate-parent').hidden = false;
     byId('gate-parent-link').href = summary.gateParent;
+    if (summary.mode === 'local' || summary.mode === 'internal') {
+      const parent = gateIdentity(summary.runtimeExecution?.gateId, gateRunPattern, 'Parent gate ID');
+      if (parent) {
+        byId('gate-identity').hidden = false;
+        byId('gate-id').replaceChildren(parent);
+      }
+    }
   }
   const identity = summary.executionIdentity;
   if ((summary.mode === 'local' || summary.mode === 'internal') && showExecutionId('execution-run', identity?.runId)) {
@@ -152,28 +159,186 @@ function render(summary) {
   select.onchange();
 }
 
+const outcomeKeys = ['passed', 'flaky', 'failed', 'skipped'];
+const outcomeLabels = { passed: 'Clean passed', flaky: 'Passed on retry (Flaky)', failed: 'Failed', skipped: 'Skipped' };
+const hasCounts = counts => outcomeKeys.every(key => Number.isSafeInteger(counts?.[key]) && counts[key] >= 0);
+const overallPassed = counts => hasCounts(counts) ? counts.passed + counts.flaky : null;
+const outcomePercent = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 2 });
+
+function renderOutcomeSummary(id, counts, complete, { policy, gateView = false, privateMode = false, gateId } = {}) {
+  const target = byId(id);
+  const valid = hasCounts(counts);
+  const total = valid ? outcomeKeys.reduce((sum, key) => sum + counts[key], 0) : null;
+  const eligible = valid ? overallPassed(counts) + counts.failed : 0;
+  const rate = value => complete && eligible > 0 ? outcomePercent.format(value / eligible) : 'Unavailable';
+  const panel = document.createElement('section');
+  panel.className = 'panel outcome-summary';
+  const heading = document.createElement('h3');
+  heading.textContent = 'Outcome distribution';
+  const distribution = document.createElement('div');
+  distribution.className = 'outcome-distribution';
+  distribution.setAttribute('aria-hidden', 'true');
+  const legend = document.createElement('ul');
+  for (const key of outcomeKeys) {
+    if (valid && counts[key] > 0) {
+      const segment = document.createElement('span');
+      segment.dataset.outcome = key;
+      segment.style.flexGrow = String(counts[key]);
+      distribution.append(segment);
+    }
+    const item = document.createElement('li');
+    item.dataset.outcome = key;
+    item.textContent = outcomeLabels[key] + ' ' + (valid ? displayNumber(counts[key]) : 'Unavailable');
+    legend.append(item);
+  }
+  const rates = document.createElement('dl');
+  rates.className = 'stat-grid';
+  for (const [key, name, value] of [
+    ['pass-percentage', 'Overall pass rate', overallPassed(counts)],
+    ['clean-pass-rate', 'Clean pass rate', counts?.passed],
+    ['flaky-rate', 'Flaky rate', counts?.flaky],
+    ['failure-rate', 'Failure rate', counts?.failed],
+  ]) {
+    const card = document.createElement('div');
+    card.className = 'stat';
+    const caption = document.createElement('dt');
+    caption.textContent = name;
+    const metric = document.createElement('dd');
+    metric.id = (gateView ? 'gate-' : '') + key;
+    metric.textContent = rate(value);
+    metric.dataset.state = !complete || !eligible ? '' : key === 'pass-percentage' ? 'passed'
+      : key === 'flaky-rate' && value > 0 ? 'flaky' : key === 'failure-rate' && value > 0 ? 'failed' : '';
+    card.append(caption, metric);
+    rates.append(card);
+  }
+  panel.append(heading, distribution, legend, rates);
+  target.replaceChildren(panel);
+  if (!valid || !counts.flaky) return;
+  const note = document.createElement('p');
+  note.className = 'reliability-note';
+  note.textContent = displayNumber(counts.flaky) + (counts.flaky === 1 ? ' test passed on retry.' : ' tests passed on retry.');
+  if (policy === false) note.append(' Flaky tests are permitted under the tolerant policy.');
+  else if (policy === true) note.append(' The strict policy can block gate approval despite functional success.');
+  else if (complete && total === overallPassed(counts)) note.append(' All tests eventually passed.');
+  const historyLink = privateMode && document.querySelector?.('.history-tabs a[href$="/history.html"]');
+  if (historyLink) {
+    const link = document.createElement('a');
+    const destination = new URL(gateView ? 'gate-flaky.html' : 'execution-flaky.html', historyLink.href);
+    if (gateView && gateRunPattern.test(gateId ?? '')) destination.searchParams.set('gate', gateId);
+    link.href = destination.href;
+    link.textContent = 'Flaky Insights';
+    note.append(' ', link);
+  }
+  target.append(note);
+}
+
 function renderApplicationView(summary, application) {
   const view = application ?? summary;
+  const statistics = view.statistics;
   for (const key of ['total', 'passed', 'failed', 'flaky', 'skipped']) {
-    const count = view.statistics?.[key];
+    const count = key === 'passed' ? overallPassed(statistics) : statistics?.[key];
     text(key, displayNumber(count));
     byId(key).dataset.state = count > 0 ? key : '';
   }
-  const rate = view.statistics?.passPercentage;
-  const validRate = Number.isFinite(rate) && rate >= 0 && rate <= 100;
-  text('pass-percentage', validRate ? `${displayNumber(rate)}%` : '—');
-  byId('pass-percentage').dataset.state = !validRate ? '' : rate === 100 ? 'passed'
-    : view.statistics.failed > 0 ? 'failed' : view.statistics.flaky > 0 ? 'flaky' : '';
+  text('passed-breakdown', hasCounts(statistics) ? `Clean passed ${displayNumber(statistics.passed)} · Passed on retry ${displayNumber(statistics.flaky)}` : '');
+  renderOutcomeSummary('execution-outcome-summary', statistics, summary.dataStatus === 'complete' &&
+    summary.status !== 'interrupted', { privateMode: summary.mode === 'local' || summary.mode === 'internal' });
   byId('browser-results').hidden = !view.browsers?.length;
   byId('browser-evidence').hidden = !byId('browser-results').hidden;
   for (const name of ['chromium', 'firefox', 'webkit']) {
     const result = Array.isArray(view.browsers) ? view.browsers.find(browser => browser?.name === name) : null;
     byId(`${name}-row`).hidden = !result;
-    setStatus(`${name}-status`, result?.status);
+    setStatus(`${name}-status`, result?.status === 'flaky' ? 'passed' : result?.status);
+    const flaky = result?.counts?.flaky;
+    const badge = byId(`${name}-flaky`);
+    badge.hidden = !(flaky > 0 && ['passed', 'failed', 'flaky'].includes(result.status));
+    badge.textContent = badge.hidden ? '' : `${displayNumber(flaky)} flaky`;
     text(`${name}-duration`, displayDuration(result?.durationSeconds));
-    text(`${name}-counts`, result?.counts && !['unavailable', 'not-run'].includes(result.status) && ['passed', 'failed', 'flaky', 'skipped'].map(key => `${label(key)} ${displayNumber(result.counts[key])}`).join(' · ') || '—');
+    text(`${name}-counts`, hasCounts(result?.counts) && !['unavailable', 'not-run'].includes(result.status)
+      ? 'Passed ' + displayNumber(overallPassed(result.counts)) + ' · ' +
+        outcomeKeys.map(key => outcomeLabels[key] + ' ' + displayNumber(result.counts[key])).join(' · ') : '—');
   }
   renderDownloads(summary, application?.id);
+  if (summary.runtimeExecution?.type === 'independent' && ['local', 'internal'].includes(summary.mode)) {
+    renderIndependentOutcomes(summary, application);
+  }
+}
+
+let selectedOverviewOutcome;
+function renderIndependentOutcomes(summary, application) {
+  const outcomes = ['passed', 'failed', 'flaky', 'skipped'];
+  const rows = Array.isArray(summary.independentOutcomes) ? summary.independentOutcomes.filter(row =>
+    (!application || row.application === application.id) && (summary.browser === 'all' || row.browser === summary.browser)) : null;
+  const retryStat = byId('overview-retry-stat');
+  retryStat.hidden = false;
+  text('overview-retries', rows ? displayNumber(rows.reduce((count, row) =>
+    count + row.attempts.filter(attempt => attempt.retry > 0).length, 0)) : 'Unavailable');
+  const panel = byId('overview-outcomes');
+  const region = byId('overview-outcome-region');
+  const table = byId('overview-outcome-rows');
+  const applications = new Map((summary.applications ?? []).map(({ id, name }) => [id, name]));
+
+  function show() {
+    panel.hidden = !selectedOverviewOutcome;
+    for (const outcome of outcomes) byId('outcome-' + outcome).setAttribute('aria-pressed', String(outcome === selectedOverviewOutcome));
+    if (panel.hidden) return;
+    const matching = rows?.filter(row => row.outcome === selectedOverviewOutcome ||
+      (selectedOverviewOutcome === 'passed' && row.outcome === 'flaky'));
+    text('overview-outcome-title', label(selectedOverviewOutcome) + ' logical tests');
+    text('overview-outcome-status', !matching ? 'Test outcome details are unavailable for this execution.'
+      : matching.length ? displayNumber(matching.length) + ' matching test instances' : 'No test instances have this outcome.');
+    region.hidden = !matching?.length;
+    table.replaceChildren();
+    for (const item of matching ?? []) {
+      const row = table.insertRow();
+      const identity = row.insertCell();
+      identity.textContent = item.title;
+      const native = document.createElement('small');
+      native.textContent = (item.caseId ? 'Case ID ' + item.caseId + ' · ' : '') + 'Native ID ' + item.nativeId;
+      identity.append(native);
+      for (const value of [applications.get(item.application) ?? (item.application || 'Unavailable'),
+        label(item.browser), displayNumber(item.repeat), outcomeLabels[item.outcome]]) row.insertCell().textContent = value;
+      const evidence = row.insertCell();
+      const attempts = document.createElement('details');
+      const toggle = document.createElement('summary');
+      toggle.textContent = item.attempts.length ? displayNumber(item.attempts.length) +
+        (item.attempts.length === 1 ? ' attempt' : ' attempts') : 'No recorded attempts';
+      attempts.append(toggle);
+      for (const attempt of item.attempts) {
+        const entry = document.createElement('p');
+        entry.textContent = (attempt.retry ? 'Retry ' + attempt.retry : 'Initial attempt') + ' · ' + label(attempt.status) +
+          ' · ' + (attempt.durationMs == null ? 'Duration unavailable' : displayDuration(attempt.durationMs / 1000));
+        for (const file of summary.artifacts ?? []) {
+          if (file.testId === item.nativeId && file.browser === item.browser && file.repeatIndex === item.repeat &&
+              file.retry === attempt.retry && safeDownload(file.path)) entry.append(' · ', download(file, file.type || file.name));
+        }
+        attempts.append(entry);
+      }
+      if (summary.reports?.playwright) {
+        const link = document.createElement('a');
+        link.href = './playwright/' + (item.reportLink ? '#?testId=' + encodeURIComponent(item.nativeId) : '');
+        link.textContent = item.reportLink ? 'Open Playwright test report' : 'Open execution Playwright report';
+        attempts.append(link);
+      }
+      evidence.append(attempts);
+    }
+  }
+  for (const outcome of outcomes) {
+    const button = byId('outcome-' + outcome);
+    button.hidden = false;
+    button.onclick = () => {
+      selectedOverviewOutcome = outcome;
+      show();
+      byId('overview-outcome-title').focus();
+    };
+  }
+  byId('overview-outcome-close').onclick = () => {
+    const trigger = byId('outcome-' + selectedOverviewOutcome);
+    selectedOverviewOutcome = undefined;
+    show();
+    trigger?.focus();
+  };
+  show();
 }
 
 function gateIdentity(id, pattern, label) {
@@ -202,7 +367,42 @@ function gateIdentity(id, pattern, label) {
 
 const gateRunPattern = /^gate-[a-f0-9]{32}$/;
 const stageRunPattern = /^run-\d{8}T\d{9}Z-[a-f0-9]{32}$/;
-const policyLabels = { 'failed-tests': 'Failed tests', 'flaky-tests': 'Flaky tests', 'unexpected-skips': 'Unexpected skips' };
+const policyLabels = { 'failed-tests': 'Failed tests', 'flaky-tests': 'Strict flaky-test policy', 'unexpected-skips': 'Unexpected skips',
+  'skipped-tests': 'Skipped tests', 'no-tests-executed': 'No tests executed' };
+const gateReason = reason => policyLabels[reason] ?? (typeof reason === 'string' ? reason.replaceAll('-', ' ') : 'Unavailable');
+const accountingMetrics = [
+  ['planned', 'Planned'], ['executed', 'Executed'], ['passed', 'Passed'], ['failed', 'Failed'],
+  ['flaky', 'Flaky — included in Passed'], ['skipped', 'Skipped'], ['neverStarted', 'Never started'],
+];
+const accountingText = (accounting, metrics) => metrics.map(([key, name]) =>
+  name + ' ' + (accounting[key] == null ? 'Unavailable' : displayNumber(accounting[key]))).join(' · ');
+const secondaryAccounting = [['started', 'Started'], ['expectedSkipped', 'Expected skipped'],
+  ['unexpectedSkipped', 'Unexpected skipped'], ['interruptedInstances', 'Interrupted instances'], ['retries', 'Retries']];
+
+function stageMetrics(stage, functional) {
+  const values = functional(stage.accounting ?? { ...stage.counts, planned: stage.planned, executed: stage.executed, retries: stage.retries });
+  values.duration = stage.durationMs == null ? 'Unavailable' : displayDuration(stage.durationMs / 1000);
+  const list = document.createElement('dl');
+  list.className = 'gate-stage-metrics';
+  for (const [key, caption] of [
+    ['planned', 'Planned'], ['started', 'Started'], ['executed', 'Executed'],
+    ['passed', 'Passed'], ['cleanPassed', 'Clean passed'], ['flaky', 'Passed on retry'],
+    ['failed', 'Failed'], ['skipped', 'Skipped'], ['expectedSkipped', 'Expected skipped'],
+    ['unexpectedSkipped', 'Unexpected skipped'], ['neverStarted', 'Never started'], ['interruptedInstances', 'Interrupted'],
+    ['duration', 'Duration'], ['retries', 'Retries'],
+  ]) {
+    const item = document.createElement('div');
+    const title = document.createElement('dt');
+    title.textContent = caption;
+    const value = document.createElement('dd');
+    value.textContent = typeof values[key] === 'string' ? values[key]
+      : values[key] == null ? 'Unavailable' : displayNumber(values[key]);
+    if (key === 'duration') value.className = 'duration-value';
+    item.append(title, value);
+    list.append(item);
+  }
+  return list;
+}
 
 function gateLink(parent, href, caption) {
   const link = document.createElement('a');
@@ -232,23 +432,71 @@ function renderGate(gate, mode, artifacts) {
   text('environment', environmentName(gate.environment, gate));
   text('suite-label', 'Execution strategy');
   text('suite', selectorLabel(gate.strategy) + ' Gate');
+  if (privateMode) {
+    byId('gate-policy-field').hidden = false;
+    text('gate-policy', gate.policy ? gate.policy.failOnFlaky ? 'Strict' : 'Tolerant' : 'Unavailable');
+    byId('gate-skip-policy').hidden = !gate.policy;
+    text('gate-skip-policy', gate.policy ? 'Recorded skip policy · ' + gate.policy.skipPolicy : '');
+  }
   text('duration', displayDuration(gate.durationMs / 1000));
   displayDate('started-at', gate.startedAt);
   displayDate('updated-at', gate.endedAt, ' UTC');
-  const counts = stage => {
-    const outcomes = ['passed', 'failed', 'flaky', 'skipped'];
-    const hasEvidence = outcomes.some(name => stage.counts?.[name] > 0);
-    return outcomes.map(name => `${label(name)} ${displayNumber(hasEvidence ? stage.counts[name] : null)}`).join(' · ');
-  };
+  const functional = counts => ({
+    ...counts, passed: overallPassed(counts), cleanPassed: counts?.passed,
+  });
+  const counts = stage => accountingText(functional(stage.counts),
+    [['passed', 'Passed'], ['cleanPassed', 'Clean passed'], ['flaky', 'Passed on retry'], ['failed', 'Failed'], ['skipped', 'Skipped']]);
   text('data-note', `Planned ${displayNumber(gate.planned)} · Executed ${displayNumber(gate.executed)} · ${counts(gate)}`);
   for (const id of ['execution-statistics', 'execution-details', 'runtime']) byId(id).hidden = true;
   for (const link of document.querySelectorAll('.dashboard-nav a')) {
     if (link.getAttribute('href') !== '#overview') link.hidden = true;
   }
   byId('gate').hidden = false;
+  const gateCounts = gate.accounting ?? gate.counts;
+  const complete = ['passed', 'blocked'].includes(gate.status) && gate.stages.every(stage =>
+    ['passed', 'blocked'].includes(stage.status) && hasCounts(stage.counts) &&
+    overallPassed(stage.counts) + stage.counts.failed === stage.executed &&
+    stage.executed + stage.counts.skipped === stage.planned &&
+    !['execution-error', 'missing-or-invalid-result'].includes(stage.reason));
+  renderOutcomeSummary('gate-outcome-summary', gateCounts, complete, {
+    policy: gate.policy?.failOnFlaky, gateView: true, privateMode, gateId: gate.runId,
+  });
+  if (privateMode && gate.accounting) {
+    text('data-note', 'Test instance accounting is shown below.');
+    const grid = byId('gate-accounting');
+    grid.hidden = false;
+    const metrics = functional(gate.accounting);
+    for (const [key, caption] of [['total', 'Total tests'], ...accountingMetrics]) {
+      const item = document.createElement('div');
+      item.className = 'stat';
+      item.dataset.metric = key;
+      const name = document.createElement('dt');
+      name.textContent = caption;
+      const value = document.createElement('dd');
+      const amount = key === 'total' && hasCounts(metrics)
+        ? metrics.passed + metrics.failed + metrics.skipped : metrics[key];
+      if (amount == null) value.className = 'gate-count-unavailable';
+      value.textContent = amount == null ? 'Unavailable' : displayNumber(amount);
+      item.append(name, value);
+      grid.append(item);
+      if (key === 'passed' && metrics.passed != null) {
+        const breakdown = document.createElement('dd');
+        breakdown.className = 'hint';
+        breakdown.textContent = accountingText(metrics, [['cleanPassed', 'Clean passed'], ['flaky', 'Passed on retry']]);
+        item.append(breakdown);
+      }
+    }
+    byId('gate-accounting-detail').hidden = false;
+    text('gate-accounting-detail', accountingText(gate.accounting, secondaryAccounting));
+  }
   if (gate.blockingStage) {
-    const reason = typeof gate.reason === 'string' ? gate.reason.replaceAll('-', ' ') : 'unavailable';
-    text('gate-blocker', `Blocked at ${selectorLabel(gate.blockingStage)} (${reason}).`);
+    const reason = gateReason(gate.reason);
+    const blockingStage = gate.stages.find(stage => stage.suite === gate.blockingStage);
+    const flaky = blockingStage?.counts?.flaky;
+    const policyReason = gate.reason === 'flaky-tests' && gate.policy?.failOnFlaky === true && Number.isSafeInteger(flaky)
+      ? ' ' + displayNumber(flaky) + (flaky === 1 ? ' flaky test violates' : ' flaky tests violate') + ' the configured strict flaky-test policy.'
+      : '';
+    text('gate-blocker', `Blocked at ${selectorLabel(gate.blockingStage)} (${reason}).` + policyReason);
     byId('gate-blocker').hidden = false;
   }
   for (const stage of gate.stages) {
@@ -262,10 +510,16 @@ function renderGate(gate, mode, artifacts) {
     badge.className = 'status';
     badge.dataset.state = stage.status;
     badge.textContent = label(stage.status);
-    const metrics = document.createElement('p');
-    const duration = stage.durationMs == null ? '—' : displayDuration(stage.durationMs / 1000);
-    metrics.textContent = `Planned ${displayNumber(stage.planned)} · Executed ${displayNumber(stage.executed)} · ${counts(stage)} · Retries ${displayNumber(stage.retries)} · ${duration}`;
-    panel.append(heading, badge, metrics);
+    panel.append(heading, badge, stageMetrics(stage, functional));
+    if (privateMode) {
+      const stageReason = document.createElement('p');
+      if (stage.status === 'not-executed') {
+        stageReason.textContent = gate.blockingStage && gate.reason
+          ? 'Progression stopped at ' + selectorLabel(gate.blockingStage) + ' (' + gateReason(gate.reason) + ').'
+          : 'Progression reason unavailable.';
+      } else if (stage.reason) stageReason.textContent = 'Recorded reason: ' + gateReason(stage.reason);
+      if (stageReason.textContent) panel.append(stageReason);
+    }
     if (privateMode && stage.status !== 'not-executed') {
       const stageIdentity = gateIdentity(stage.runId, stageRunPattern, 'Run ID');
       if (stageIdentity) panel.append(stageIdentity);
@@ -319,7 +573,7 @@ function renderGate(gate, mode, artifacts) {
     byId('gate-evidence-links').append(evidence);
     byId('gate-stages').append(panel);
   }
-  text('gate-evidence-note', 'Execution evidence is organised by stage.');
+  text('gate-evidence-note', 'Native reports, runtime exports and execution artifacts belong to their individual stage executions.');
 }
 
 if (byId('execution-status')) {
@@ -781,10 +1035,12 @@ function artifactDetails(table, actions, name, file, summary) {
   const stored = value => typeof value === 'string' && value.trim() && value !== '—' ? value : 'Unavailable';
   evidenceDetails(table, actions, name, 'Artifact details', [
     ['Exact file size', Number.isSafeInteger(file.size) && file.size >= 0 && displayNumber(file.size) + ' bytes'],
+    ...(privateMode && file.type === 'Trace ZIP' ? [['Open trace', 'Download the ZIP, then run npx playwright show-trace <downloaded-file.zip>.']] : []),
     ...(privateMode ? [
       ['Environment', stored(environmentName(summary.environment, summary))],
     ] : []),
     ...(privateMode && attemptEvidence ? [
+      ['Consumer case ID', artifactCaseId(file.title)],
       ['Test title', stored(file.title)],
       ['Application', stored(file.application)],
       ['Browser', stored(Object.hasOwn(labels, file.browser) ? label(file.browser) : file.browser)],
@@ -799,7 +1055,7 @@ function artifactDetails(table, actions, name, file, summary) {
     ...(privateMode ? [
       ['Execution ID', stored(file.runId ?? summary.executionIdentity?.runId)],
       ...(summary.runtimeExecution?.type === 'gate-stage' ? [['Parent gate ID', stored(summary.runtimeExecution.gateId)]] : []),
-      ...(attemptEvidence ? [['Test case ID', stored(file.testId)]] : []),
+      ...(attemptEvidence ? [['Native test ID', stored(file.testId)]] : []),
     ] : []),
   ]);
 }
@@ -808,7 +1064,7 @@ function artifactName(file, summary) {
   const name = file.type || file.name?.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ') || 'Artifact';
   if (!['local', 'internal'].includes(summary.mode)) return name;
   const title = typeof file.title === 'string' ? file.title.trim() : '';
-  const caseLabel = title.match(/^([a-z][a-z0-9]*[-_]\d+)\b/i)?.[1] || title || file.testId;
+  const caseLabel = artifactCaseId(title) || title || file.testId;
   const context = [
     caseLabel,
     file.repeatIndex > 0 && Number.isSafeInteger(file.repeatIndex) && 'Repeat ' + file.repeatIndex,
@@ -840,6 +1096,10 @@ function artifactActions(file, format, name) {
   return actions;
 }
 
+const artifactValue = value => typeof value === 'string' && value.trim() ? value.trim() : 'Unavailable';
+const artifactIndex = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : 'Unavailable';
+const artifactCaseId = title => typeof title === 'string' && title.trim().match(/^([a-z][a-z0-9]*[-_]\d+)\b/i)?.[1];
+
 function renderArtifacts(summary) {
   const privateMode = summary.mode === 'local' || summary.mode === 'internal';
   const artifacts = (Array.isArray(summary.artifacts) ? summary.artifacts : [])
@@ -850,7 +1110,10 @@ function renderArtifacts(summary) {
     const format = Object.hasOwn(artifactFormats, extension) ? artifactFormats[extension] : extension?.toUpperCase() ?? 'File';
     const category = Object.hasOwn(artifactCategories, format) ? artifactCategories[format] : 'Other files';
     if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push({ file, format });
+    groups.get(category).push({ file, format, category, purpose: category === 'Business documents' ? 'Business' : 'Technical',
+      test: artifactValue(file.testId ?? file.title), testTitle: artifactValue(file.title ?? file.testId), browser: artifactValue(file.browser),
+      repeat: artifactIndex(file.repeatIndex), retry: artifactIndex(file.retry),
+      'attempt-outcome': artifactValue(file.attemptOutcome), 'final-outcome': artifactValue(file.finalOutcome) });
   }
   const status = summary.artifactStatus;
   text('artifact-status', artifacts.length ? label(status) : status === 'blocked-policy'
@@ -860,22 +1123,47 @@ function renderArtifacts(summary) {
   byId('artifact-controls').hidden = !artifacts.length;
   const list = byId('artifact-groups');
   list.hidden = !artifacts.length;
-  const filter = byId('artifact-category');
   const reset = byId('artifact-reset');
-  const current = filter.value;
-  filter.length = 1;
-  for (const [category, items] of groups) filter.add(new Option(category + ' (' + displayNumber(items.length) + ')', category));
-  filter.value = groups.has(current) ? current : '';
+  const groupAttempt = byId('artifact-group-attempt');
+  byId('artifact-grouping-control').hidden = !privateMode;
+  groupAttempt.checked = privateMode && groupAttempt.checked;
+  const entries = [...groups.values()].flat();
+  const basic = ['category', 'purpose', 'format'];
+  const keys = [...basic, 'test', 'browser', 'repeat', 'retry', 'attempt-outcome', 'final-outcome'];
+  const filters = new Map(keys.map(key => [key, byId('artifact-' + key)]));
+  const testTitles = new Map(entries.map(item => [item.test, item.testTitle]));
+  const titleCounts = new Map();
+  for (const title of testTitles.values()) titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+  for (const [key, select] of filters) {
+    const counts = new Map();
+    if (privateMode || basic.includes(key)) {
+      for (const item of entries) counts.set(item[key], (counts.get(item[key]) ?? 0) + 1);
+    }
+    const previous = select.value;
+    select.length = 1;
+    if (select.parentElement) select.parentElement.hidden = counts.size === 0;
+    for (const [value, count] of counts) {
+      const testTitle = testTitles.get(value);
+      const caption = key === 'test' ? testTitle + (titleCounts.get(testTitle) > 1 ? ' · ' + value.slice(-12) : '')
+        : Object.hasOwn(labels, value) ? label(value) : value;
+      select.add(new Option(caption + ' (' + displayNumber(count) + ')', value));
+    }
+    select.value = counts.has(previous) ? previous : '';
+    select.onchange = showGroups;
+  }
 
   function showGroups() {
-    reset.disabled = !filter.value;
+    const active = [...filters].filter(([, select]) => select.value);
+    reset.disabled = !active.length && !groupAttempt.checked;
     list.replaceChildren();
-    const shown = filter.value ? groups.get(filter.value) ?? [] : artifacts;
+    const shown = entries.filter(item => active.every(([key, select]) => select.value === item[key]));
+    byId('artifact-empty').hidden = !entries.length || !!shown.length;
     text('artifact-count', shown.length === artifacts.length
       ? displayNumber(artifacts.length) + (artifacts.length === 1 ? ' artifact' : ' artifacts')
       : 'Showing ' + displayNumber(shown.length) + ' of ' + displayNumber(artifacts.length) + ' artifacts');
-    for (const [category, items] of groups) {
-      if (filter.value && filter.value !== category) continue;
+    for (const category of groups.keys()) {
+      const items = shown.filter(item => item.category === category);
+      if (!items.length) continue;
       const group = document.createElement('details');
       group.className = 'artifact-group';
       group.open = list.children.length === 0;
@@ -894,21 +1182,42 @@ function renderArtifacts(summary) {
         cell.textContent = column;
         heading.append(cell);
       }
-      const body = table.createTBody();
-      for (const { file, format } of items) {
-        const row = body.insertRow();
-        const name = artifactName(file, summary);
-        for (const value of [name, format, artifactSize(file.size)]) row.insertCell().textContent = value;
-        const actions = artifactActions(file, format, name);
-        row.insertCell().append(actions);
-        artifactDetails(body, actions, name, file, summary);
+      const subgroups = new Map();
+      for (const item of items) {
+        const heading = groupAttempt.checked ? [item.testTitle, label(item.browser) === '—' ? item.browser : label(item.browser),
+          'Repeat ' + item.repeat, 'Retry ' + item.retry].join(' · ') : '';
+        const key = heading ? JSON.stringify([item.file.testId, heading]) : '';
+        if (!subgroups.has(key)) subgroups.set(key, { caption: heading, members: [] });
+        subgroups.get(key).members.push(item);
+      }
+      for (const { caption, members } of subgroups.values()) {
+        const body = table.createTBody();
+        if (caption) {
+          const header = document.createElement('th');
+          header.scope = 'rowgroup';
+          header.colSpan = 4;
+          header.textContent = caption;
+          body.insertRow().append(header);
+        }
+        for (const { file, format } of members) {
+          const row = body.insertRow();
+          const name = artifactName(file, summary);
+          for (const value of [name, format, artifactSize(file.size)]) row.insertCell().textContent = value;
+          const actions = artifactActions(file, format, name);
+          row.insertCell().append(actions);
+          artifactDetails(body, actions, name, file, summary);
+        }
       }
       region.append(table);
       group.append(toggle, region);
       list.append(group);
     }
   }
-  filter.onchange = showGroups;
-  reset.onclick = () => { filter.value = ''; showGroups(); };
+  reset.onclick = () => {
+    for (const select of filters.values()) select.value = '';
+    groupAttempt.checked = false;
+    showGroups();
+  };
+  groupAttempt.onchange = showGroups;
   showGroups();
 }

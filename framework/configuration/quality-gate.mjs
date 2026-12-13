@@ -1,23 +1,26 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { replaceJson } from './replace-json.cjs';
 import { createRequire } from 'node:module';
+import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
+import { handoffGate } from './gate-handoff.mjs';
+import { allocateGate, commitGate } from './gate-terminal.mjs';
 import runSelection from './run-selection.cjs';
 import executionGit from './execution-git.cjs';
-import { emptyCounts, evaluateStage, fingerprintTestPopulation, readTestInstances } from './gate-results.mjs';
+import { emptyCounts, evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import { createRuntimeRunId } from '../utilities/data-export.mts';
 import suitePreflight from './suite-preflight.cjs';
-import localReports from '../reporting/local-reports.cjs';
+import allureGenerations from '../reporting/allure-generations.cjs';
 
 const require = createRequire(import.meta.url);
 const { paths } = project.defaults.reporting;
-const allureReport = paths.reports + '/allure';
 const relativePath = (base, target) => relative(base, target).replaceAll('\\', '/');
 const safeCliEnvironment = {
   PLAYWRIGHT_JSON_OUTPUT_FILE: '', PLAYWRIGHT_JSON_OUTPUT_DIR: '', PLAYWRIGHT_JSON_OUTPUT_NAME: '',
@@ -39,17 +42,15 @@ if ([process.env.SELECTED_APPLICATION, process.env.QA_TEST_APPLICATION].some(id 
 const { name: environment, label: environmentLabel } = project.resolveEnvironment();
 const runId = 'gate-' + randomUUID().replaceAll('-', '');
 const root = project.gatePath(runId);
-project.assertArtifactPath(root);
-mkdirSync(dirname(root), { recursive: true });
-mkdirSync(root);
 const summaryPath = resolve(root, 'summary.json');
 const summary = {
-  schemaVersion: 1, runId, strategy, environment, environmentLabel, configuredBrowsers: project.settings.execution.browsers, startedAt: new Date().toISOString(), endedAt: null,
+  hosted: process.env.GITHUB_ACTIONS === 'true' ? runSelection.hostedIdentity(process.env) : null,
+  schemaVersion: 2, runId, strategy, environment, environmentLabel, configuredBrowsers: project.settings.execution.browsers, startedAt: new Date().toISOString(), endedAt: null,
   git: executionGit.captureExecutionGit(project.root, process.env, { describeWorkspace: true }),
   applicationSnapshot: runSelection.captureApplicationSnapshot(),
   frameworkVersion: project.frameworkVersion.version, configurationSchemaVersion: project.configurationSchemaVersion,
   durationMs: null, status: 'running', blockingStage: null, reason: null,
-  policy: { failOnFlaky: policy.failOnFlaky, failOnSkipped: policy.failOnSkipped },
+  policy: { failOnFlaky: policy.failOnFlaky, skipPolicy: policy.skipPolicy },
   sequence,
   stages: sequence.map(suite => ({
     suite, browsers: project.settings.execution.suites[suite].browsers, status: 'not-executed', startedAt: null, endedAt: null, durationMs: null,
@@ -58,6 +59,7 @@ const summary = {
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
   })),
 };
+allocateGate(summary);
 const cases = new Set();
 const decisions = new Map();
 const hosted = process.env.GITHUB_ACTIONS === 'true';
@@ -69,11 +71,12 @@ let interrupted = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     interrupted = true;
-    child?.kill(signal);
+    // Attached Windows children receive the same console Ctrl+C event.
+    if (process.platform !== 'win32' || signal !== 'SIGINT') child?.kill(signal);
   });
 }
 
-function save() {
+function updateTotals() {
   summary.uniqueCases = summary.stages.every(stage => stage.planned !== null) ? cases.size : null;
   summary.planned = summary.stages.every(stage => stage.planned !== null)
     ? summary.stages.reduce((count, stage) => count + stage.planned, 0) : null;
@@ -82,15 +85,27 @@ function save() {
   }
   summary.counts = emptyCounts();
   for (const stage of summary.stages) for (const key of Object.keys(summary.counts)) summary.counts[key] += stage.counts[key];
-  const temporary = summaryPath + '.tmp';
-  writeFileSync(temporary, JSON.stringify(summary, null, 2) + '\n');
-  renameSync(temporary, summaryPath);
+  if (summary.endedAt) summary.accounting = gateAccounting(summary.stages);
+}
+
+let checkpointFailure;
+let checkpointDigest;
+function checkpoint() {
+  updateTotals();
+  try {
+    replaceJson(summaryPath, summary);
+    if (mode === 'internal') checkpointDigest = runSelection.reportDigest(JSON.stringify(summary, null, 2) + '\n');
+  } catch (error) {
+    checkpointFailure = error;
+    throw error;
+  }
 }
 
 function runNode(file, args, env, capture = false) {
   return new Promise((accept, reject) => {
     const stdio = capture ? ['ignore', 'pipe', hosted && !privateDiagnostics ? 'ignore' : 'inherit']
       : hosted && !privateDiagnostics ? 'ignore' : 'inherit';
+    if (hosted) delete env.GITHUB_OUTPUT;
     child = spawn(process.execPath, [file, ...args], { cwd: project.root, env, stdio });
     const chunks = [];
     child.stdout?.on('data', chunk => chunks.push(chunk));
@@ -109,9 +124,10 @@ function stageEnvironment(stage) {
   };
 }
 
-function block(stage, reason) {
+function block(stage, reason, interruptionPhase) {
   stage.reason = reason;
   stage.status = reason === 'interrupted' ? 'interrupted' : 'blocked';
+  if (interruptionPhase && stage.status === 'interrupted') stage.interruptionPhase = interruptionPhase;
   summary.status = stage.status;
   summary.blockingStage = stage.suite;
   summary.reason = reason;
@@ -119,15 +135,19 @@ function block(stage, reason) {
 
 const launcher = fileURLToPath(new URL('./test-suite.cjs', import.meta.url));
 const plans = new Map();
-save();
-try {
+async function executeGate() {
+  checkpoint();
   for (const stage of summary.stages) {
-    if (interrupted) break;
+    if (interrupted) {
+      block(stage, 'interrupted', 'discovery');
+      break;
+    }
     try {
       const env = stageEnvironment(stage.suite);
       suitePreflight.loadSuitePreflight()?.clearUnusedCredentials(stage.suite, env);
       const result = await runNode(launcher, [stage.suite, '--list', '--reporter=json', '--pass-with-no-tests'], env, true);
-      if (result.code !== 0) throw new Error('Discovery failed.');
+      if ([130, 143].includes(result.code)) interrupted = true;
+      if (interrupted || result.code !== 0) throw new Error('Discovery failed.');
       const report = JSON.parse(result.stdout);
       const instances = readTestInstances(report);
       if (report.errors.length) throw new Error('Discovery reported errors.');
@@ -145,17 +165,21 @@ try {
     } catch {
       // Evaluate this discovery failure only if the stage is reached.
     }
-    save();
+    if (interrupted) {
+      block(stage, 'interrupted', 'discovery');
+      break;
+    }
+    checkpoint();
   }
-  for (const stage of summary.stages) {
+  for (const stage of summary.status === 'interrupted' ? [] : summary.stages) {
     stage.startedAt = new Date().toISOString();
     stage.status = 'running';
-    save();
+    checkpoint();
     const started = Date.now();
     const env = stageEnvironment(stage.suite);
     const stagePath = project.gatePath(runId, stage.suite);
     try {
-      if (interrupted) block(stage, 'interrupted');
+      if (interrupted) block(stage, 'interrupted', 'execution');
       else if (stage.planned === null) block(stage, 'discovery-error');
       else if (!stage.planned) block(stage, 'no-tests-discovered');
       else {
@@ -178,86 +202,121 @@ try {
           }
           stage.runId = createRuntimeRunId();
           env.QA_CORTEX_GATE_STAGE_RUN_ID = stage.runId;
-          save();
+          decisions.get(stage.suite).runId = stage.runId;
+          checkpoint();
           const result = await runNode(launcher, [stage.suite], env);
           stage.exitCode = result.code;
           try {
             const report = JSON.parse(readFileSync(resolve(stagePath, paths.json), 'utf8'));
             if (report.config?.metadata?.environment !== environment) throw new Error('Unexpected result environment.');
             Object.assign(stage, evaluateStage(report, plans.get(stage.suite), result.code, policy));
-            if (interrupted || stage.reason) block(stage, interrupted ? 'interrupted' : stage.reason);
+            if (hosted) decisions.get(stage.suite).digest = runSelection.reportDigest(JSON.stringify(report));
+            if (interrupted || stage.reason) block(stage, interrupted ? 'interrupted' : stage.reason, 'execution');
             else stage.status = 'passed';
           } catch {
-            block(stage, interrupted || [130, 143].includes(result.code) ? 'interrupted' : 'missing-or-invalid-result');
+            block(stage, interrupted || [130, 143].includes(result.code) ? 'interrupted' : 'missing-or-invalid-result', 'execution');
           }
           stage.endedAt = new Date().toISOString();
           stage.durationMs = Date.now() - started;
-          save();
+          checkpoint();
           const raw = resolve(stagePath, paths.allureResults);
-          if (!interrupted) {
-            let staging;
-            let generated = false;
+          const reports = resolve(stagePath, paths.reports);
+          if (stage.status !== 'interrupted') {
             try {
               runSelection.assertArtifactTree(raw);
               if (existsSync(raw) && readdirSync(raw).some(name => name.endsWith('-result.json'))) {
-                const output = project.gatePath(runId, stage.suite, allureReport);
-                runSelection.assertArtifactTree(output);
-                staging = mkdtempSync(resolve(stagePath, '.allure-staging-'));
+                const directory = allureGenerations.begin(reports);
                 const cli = resolve(dirname(require.resolve('allure-commandline/package.json')), 'bin/allure');
-                const result = await runNode(cli, ['generate', raw, '--output', staging], env);
+                const result = await runNode(cli, ['generate', raw, '--output', directory], env);
+                if (interrupted || [130, 143].includes(result.code)) {
+                  interrupted = true;
+                  throw new Error('Allure generation was interrupted.');
+                }
                 if (result.code !== 0) throw new Error('Check Java and the CLI output.');
-                runSelection.assertArtifactFile(resolve(staging, 'index.html'));
-                runSelection.assertArtifactTree(staging);
-                generated = true;
-                localReports.publishAllure(staging, output);
+                allureGenerations.complete(reports, directory);
               }
             } catch (error) {
               console.warn('Allure report unavailable for ' + stage.suite + '.' +
                 (!hosted || privateDiagnostics ? ' ' + error.message : ' Check Java and report storage.'));
-            } finally {
-              if (staging && !generated) {
-                try { rmSync(staging, { recursive: true, force: true, maxRetries: 3 }); }
-                catch { console.warn('Could not clean temporary Allure files for ' + stage.suite + '.'); }
-              }
             }
           }
           for (const [key, path] of Object.entries({
-            playwright: paths.html + '/index.html', allure: allureReport + '/index.html', allureResults: paths.allureResults,
+            playwright: paths.html + '/index.html', allureResults: paths.allureResults,
             json: paths.json, junit: paths.junit, runtime: paths.runtimeExports, evidence: paths.testResults,
           })) {
             stage.artifacts[key] = existsSync(resolve(stagePath, path)) ? `${stage.suite}/${path}` : null;
           }
-          if (interrupted) block(stage, 'interrupted');
+          const allure = allureGenerations.resolveReport(reports);
+          stage.artifacts.allure = allure ? relativePath(root, resolve(allure, 'index.html')) : null;
+          if (interrupted && stage.status !== 'interrupted') block(stage, 'interrupted', 'reporting');
         }
       }
     } catch (error) {
+      if (checkpointFailure) throw error;
       if (!hosted || privateDiagnostics) console.error(error);
-      block(stage, interrupted ? 'interrupted' : 'execution-error');
+      block(stage, interrupted ? 'interrupted' : 'execution-error', 'execution');
     } finally {
       stage.endedAt ??= new Date().toISOString();
       stage.durationMs ??= Date.now() - started;
       console.log(`${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`);
-      save();
+      if (!checkpointFailure && stage.status === 'passed' && stage !== summary.stages.at(-1)) checkpoint();
     }
     if (stage.status !== 'passed') break;
   }
   if (summary.status === 'running') summary.status = 'passed';
-} finally {
+}
+
+async function finishGate() {
   summary.endedAt = new Date().toISOString();
   summary.durationMs = Date.parse(summary.endedAt) - Date.parse(summary.startedAt);
-  save();
-  console.log(`Gate ${summary.status}: ${relativePath(project.root, summaryPath)}`);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `gate_root=${relativePath(project.root, root)}\ngate_mode=${mode}\n`);
+  updateTotals();
+  let saved;
+  try {
+    saved = commitGate(summary);
+  } catch (error) {
+    console.error('Gate ' + summary.status + ' terminal save failed. Check artifact storage. Approval withheld.');
+    if (!hosted || privateDiagnostics) console.error(error);
+    process.exitCode = 1;
+    return;
   }
+  console.log(`Gate ${saved.status}: ${relativePath(project.root, resolve(root, 'terminal.json'))}`);
+  const upload = mode !== 'local' && process.env.EXECUTION_STRATEGY;
+  const manifest = upload ? new Map() : undefined;
+  let built = false;
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Quality gate: ${strategy} (${environment})\n\n` +
-      `Status: ${summary.status} · Planned: ${summary.planned ?? 'unavailable'} · Executed: ${summary.executed}\n\n` +
-      summary.stages.map(stage => `- ${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`).join('\n') + '\n');
+      `Status: ${saved.status} · Planned: ${saved.planned ?? 'unavailable'} · Executed: ${saved.executed}\n\n` +
+      saved.stages.map(stage => `- ${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`).join('\n') + '\n');
   }
-  const dashboard = await buildGateDashboard(summary, mode, decisions);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `gate_dashboard=${relativePath(project.root, dashboard)}\n`);
+  try {
+    await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null, manifest });
+    built = true;
+  } catch (error) {
+    console.error('Dashboard unavailable. The gate decision was saved. Rebuild locally with --gate=' + runId);
+    if (!hosted || privateDiagnostics) console.error(error);
+    process.exitCode = 1;
   }
+  // Deliver console signals queued during synchronous dashboard writes before choosing the exit code.
+  await yieldTurn();
+  await yieldTurn();
+  if (upload && (mode === 'internal' || (built && !interrupted && saved.status !== 'interrupted'))) {
+    try {
+      handoffGate({ saved, mode, decisions, manifest: built ? manifest : null, checkpoint: checkpointDigest });
+    } catch {
+      console.error('Gate upload withheld. Check workflow identity, stage evidence, credential exclusion, dashboard integrity and output storage.');
+      process.exitCode = saved.status === 'blocked' ? 2 : 1;
+    }
+  }
+  if (interrupted || saved.status === 'interrupted') process.exitCode = 130;
+  else process.exitCode ??= saved.status === 'passed' ? 0 : 1;
 }
-process.exitCode = summary.status === 'passed' ? 0 : summary.status === 'interrupted' ? 130 : 1;
+
+try {
+  await executeGate();
+} catch (error) {
+  if (!checkpointFailure) throw error;
+  const detail = !hosted || privateDiagnostics ? ' (' + (error.code ?? 'I/O') + ') ' + runId : '';
+  console.error('Gate checkpoint failed' + detail + '. Check artifact storage and locks. Execution stopped without approval.');
+  process.exitCode = 1;
+}
+if (!checkpointFailure) await finishGate();

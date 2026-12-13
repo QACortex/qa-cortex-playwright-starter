@@ -21,7 +21,7 @@ const runURL = id => '_executions/independent/' + id + '/';
 const write = (file, data) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, data); };
 const json = (file, data) => write(file, JSON.stringify(data));
 
-function fixture(t, overrides = {}) {
+function fixture(t, overrides = {}, options) {
   const previews = [];
   // Stop child processes before the synthetic fixture removes their working
   // directory. Windows holds that directory open while a preview is running.
@@ -29,7 +29,7 @@ function fixture(t, overrides = {}) {
     for (const { child } of previews) child.kill();
     await Promise.all(previews.map(({ closed }) => closed));
   });
-  const { root, load } = syntheticProject({ publication: undefined, ...overrides });
+  const { root, load } = syntheticProject({ publication: undefined, ...overrides }, options);
   const env = { ...process.env, GITHUB_ACTIONS: '', ENV: 'qa', GITHUB_RUN_ID: '', GITHUB_SHA: '' };
   function run(n, options = {}) {
     const id = idFor(n);
@@ -109,6 +109,66 @@ async function preview(fixture, mode, args = [], env = {}) {
   };
 }
 
+test('T06 a live preview reads completed trees through a partial write, failed build and handoff', async t => {
+  const instance = fixture(t, {}, { linkDependencies: false });
+  const run = instance.run(1);
+  const args = ['--run=' + run.id];
+  instance.build('local', args);
+  const server = await preview(instance, 'local', args);
+  const summary = 'data/execution-summary.json';
+  const native = 'playwright/index.html';
+  const old = await (await server.get(summary)).text();
+  const oldHtml = await (await server.get(native)).text();
+  write(join(run.folder, 'reports', native), '<p>replacement</p>');
+  const hook = join(instance.root, 'pause.cjs');
+  write(hook, `
+    const fs = require('node:fs');
+    const write = fs.writeFileSync, rename = fs.renameSync;
+    function pause() {
+      fs.writeSync(1, 'ready');
+      fs.readSync(0, Buffer.alloc(1), 0, 1, null);
+    }
+    fs.writeFileSync = (path, data, ...options) => {
+      if (String(path).endsWith('execution-summary.json')) {
+        write(path, '{');
+        pause();
+        if (process.env.FAIL_WRITE) throw Object.assign(Error('write failure'), { code: 'EPERM' });
+      }
+      return write(path, data, ...options);
+    };
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (to.endsWith('prior')) pause();
+    };
+  `);
+  for (const fail of [true, false]) {
+    const child = spawn(process.execPath, ['--require', hook, 'framework/dashboard/build-dashboard.mjs', ...args],
+      { cwd: instance.root, env: { ...instance.env, REPORT_MODE: 'local', FAIL_WRITE: fail ? '1' : '' } });
+    const done = once(child, 'close');
+    const ready = async () => assert.equal(String((await Promise.race([once(child.stdout, 'data'), done]))[0]), 'ready');
+    try {
+      await ready();
+      assert.equal(await (await server.get(summary)).text(), old);
+      assert.equal(await (await server.get(native)).text(), oldHtml);
+      assert.equal((await server.get('assets/dashboard.js')).status, 200);
+      const swapped = fail ? null : ready();
+      child.stdin.write('x');
+      if (swapped) {
+        await swapped;
+        const pending = server.get(summary);
+        setTimeout(() => child.stdin.end('x'), 35);
+        assert.equal((await pending).status, 200);
+      }
+      assert.equal((await done)[0], fail ? 1 : 0);
+      assert.equal(await (await server.get(native)).text(), fail ? oldHtml : '<p>replacement</p>');
+      assert.equal((await (await server.get(summary)).json()).executionIdentity.runId, run.id);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await done;
+    }
+  }
+});
+
 test('Local history filters before limits, keeps groups and gates separate, and serves same-mode previous assets read-only', async t => {
   const instance = fixture(t);
   const earlier = instance.run(1, { suite: 'smoke', environment: 'uat' });
@@ -133,11 +193,18 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   const before = hashes();
   const server = await preview(instance, 'local', ['--run=' + current.id]);
   const overview = await (await server.get('')).text();
-  assert.match(overview, /aria-current="page" href="\.\/index\.html">Execution Overview/);
+  assert.ok(overview.includes('aria-current="page" href="' + prefix + 'overview.html">Execution Overview'));
   assert.match(overview, /id="overview"/);
-  assert.match(overview, /href="\.\/history\.html">Execution History/);
+  assert.ok(overview.includes('href="' + prefix + 'history.html">Execution History'));
   const history = await (await server.get('history.html')).text();
-  assert.match(history, /aria-current="page" href="\.\/history\.html"/);
+  assert.ok(history.includes('aria-current="page" href="' + prefix + 'history.html"'));
+  assert.match(history, /data-history-kind="independent" data-history-view="trends"/);
+  assert.match(await (await server.get('execution-flaky.html')).text(), /data-history-kind="independent" data-history-view="flaky"/);
+  assert.match(await (await server.get('gate-history.html')).text(), /data-history-kind="gate" data-history-view="trends"/);
+  assert.match(await (await server.get('gate-flaky.html')).text(), /data-history-kind="gate" data-history-view="flaky"/);
+  assert.equal(new URL((await server.get('quality-gates.html')).url).pathname, prefix + gateURL);
+  assert.match(await (await server.get('quality-gates.html')).text(), /aria-current="page"[^>]+>Quality Gates/);
+  assert.equal((await server.get('gate-history.html?gate=invalid')).status, 404);
   assert.match(history, /id="history-trends-view"[^>]+aria-pressed="true"/);
   assert.match(history, /id="history-flaky-panel" hidden/);
   assert.match(history, /History requires the Local or explicitly selected Internal loopback preview/);
@@ -163,6 +230,10 @@ test('Local history filters before limits, keeps groups and gates separate, and 
   assert.equal(gates.totals.gate.matchingExecutions, 1);
   assert.deepEqual(gates.records[0].stages.map(stage => stage.status), ['passed', 'blocked', 'not-executed']);
   assert.equal(gates.records[0].dashboardHref, prefix + gateURL);
+  const strictGates = await (await server.get('history-data.json?kind=gate&policy=strict')).json();
+  assert.deepEqual(strictGates.records.map(row => row.id), gates.records.map(row => row.id));
+  const noTolerantGates = await (await server.get('history-data.json?kind=gate&policy=tolerant')).json();
+  assert.deepEqual(noTolerantGates.records, []);
   assert.equal((await server.get(gateURL)).status, 200);
   const nested = await server.get(gateURL + nestedTrace);
   assert.equal(nested.headers.get('content-disposition'), 'attachment; filename="trace.zip"');
@@ -194,7 +265,9 @@ test('Local history filters before limits, keeps groups and gates separate, and 
     assert.equal(await server.raw(path), 404, path);
   }
   for (const query of ['limit=100', 'suite=../x', 'environment=qa&environment=uat', 'browsers=unknown', 'kind=gate&application=all',
-    'options=1&limit=5', 'mode=public']) assert.equal((await server.get('history-data.json?' + query)).status, 400);
+    'options=1&limit=5', 'mode=public', 'policy=strict', 'kind=gate&policy=invalid']) {
+    assert.equal((await server.get('history-data.json?' + query)).status, 400);
+  }
   assert.deepEqual(hashes(), before);
   rmSync(join(prior, 'index.html'));
   assert.equal((await server.get(runURL(earlier.id))).status, 404);
@@ -216,10 +289,14 @@ test('Internal history requires explicit context and hosted Internal rejects mis
   assert.deepEqual(body.records.map(record => record.id), [own.id]);
   assert.equal((await chosen.get(runURL(own.id))).status, 200);
   assert.equal((await chosen.get(runURL(unrelated.id))).status, 404);
+  assert.match(await (await chosen.get('quality-gates.html')).text(), /No saved gate dashboard is authorised/);
   instance.gate('internal');
   const gate = await preview(instance, 'internal', [gateId]);
   assert.deepEqual((await (await gate.get('history-data.json?kind=gate')).json()).records.map(row => row.id), [gateId]);
   assert.equal((await gate.get(runURL(own.id))).status, 404);
+  assert.equal(new URL((await gate.get('quality-gates.html')).url).pathname, prefix + gateURL);
+  assert.match(await (await gate.get('overview.html')).text(), /No independent dashboard is authorised/);
+  assert.equal((await gate.get('gate-flaky.html?gate=gate-' + 'b'.repeat(32))).status, 404);
 
   const github = { GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', GITHUB_REPOSITORY: repository,
     GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_SHA: 'a'.repeat(40),
@@ -234,6 +311,80 @@ test('Internal history requires explicit context and hosted Internal rejects mis
   const mismatch = await preview(instance, 'internal', ['--run=' + own.id], { ...github, GITHUB_RUN_ATTEMPT: '3' });
   assert.equal((await mismatch.get('history-data.json')).status, 403);
   assert.equal((await mismatch.get(runURL(own.id))).status, 404);
+});
+
+test('primary landings use recorded latest executions and retain legacy and empty states', async t => {
+  const instance = fixture(t);
+  const empty = await preview(instance, 'local');
+  const gates = await (await empty.get('quality-gates.html')).text();
+  const overview = await (await empty.get('overview.html')).text();
+  assert.match(gates, /No quality gates are saved yet/);
+  assert.match(overview, /latest independent dashboard is unavailable/);
+  for (const html of [gates, overview]) assert.doesNotMatch(html, /<script\b|\{\{HISTORY_SCRIPT\}\}/i);
+  assert.match(await (await empty.get('history.html')).text(), /<script src="[^"]*history\.js" defer><\/script>/);
+  instance.gate('local');
+  const gateFolder = join(instance.root, 'artifacts/quality-gates', gateId);
+  const newestId = 'gate-' + '0'.repeat(32);
+  const newestFolder = join(instance.root, 'artifacts/quality-gates', newestId);
+  const newest = JSON.parse(readFileSync(join(gateFolder, 'summary.json'), 'utf8'));
+  json(join(newestFolder, 'summary.json'), { ...newest, runId: newestId, endedAt: stamp(11) });
+  assert.match(await (await empty.get('quality-gates.html')).text(), /latest gate dashboard is unavailable/);
+  write(join(newestFolder, 'dashboard/local/index.html'), '<main>Latest gate</main>');
+  assert.equal(new URL((await empty.get('quality-gates.html')).url).pathname, prefix + '_executions/gate/' + newestId + '/');
+  assert.equal((await empty.get(gateURL)).status, 200);
+  const run = instance.run(1);
+  instance.build('local', ['--run=' + run.id]);
+  json(join(instance.root, 'artifacts/runs/latest.json'), {
+    schemaVersion: 1, runId: run.id, completedAt: run.summary.completedAt, completionTick: '1',
+  });
+  assert.equal(new URL((await empty.get('overview.html')).url).pathname, prefix + runURL(run.id));
+  const unavailable = instance.run(2);
+  json(join(instance.root, 'artifacts/runs/latest.json'), {
+    schemaVersion: 1, runId: unavailable.id, completedAt: unavailable.summary.completedAt, completionTick: '2',
+  });
+  const missing = await preview(instance, 'local');
+  assert.match(await (await missing.get('overview.html')).text(), /latest independent dashboard is unavailable/);
+  assert.equal(new URL((await missing.get('quality-gates.html')).url).pathname, prefix + '_executions/gate/' + newestId + '/');
+});
+
+test('live dashboard navigation keeps the gate and independent views on separate routes', {
+  skip: !process.env.QA_DASHBOARD_TEST_BROWSER && 'Set QA_DASHBOARD_TEST_BROWSER to a Chromium executable.',
+}, async t => {
+  const instance = fixture(t);
+  const run = instance.run(1);
+  instance.build('local', ['--run=' + run.id]);
+  instance.gate('local');
+  const server = await preview(instance, 'local', ['--run=' + run.id]);
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.QA_DASHBOARD_TEST_BROWSER });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto((await server.get('')).url);
+  const primary = page.getByRole('navigation', { name: 'Execution views' });
+  await primary.getByRole('link', { name: 'Quality Gates' }).click();
+  await page.waitForURL('**/' + gateURL);
+  assert.equal(await primary.getByRole('link', { name: 'Quality Gates' }).getAttribute('aria-current'), 'page');
+  const secondary = page.getByRole('navigation', { name: 'Section views' });
+  await secondary.getByRole('link', { name: 'Gate Overview' }).focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await secondary.getByRole('link', { name: 'Gate History' }).evaluate(link => link.matches(':focus-visible')), true);
+  const [gateResults] = await Promise.all([
+    page.waitForResponse(response => response.url().includes('kind=gate&view=trends&limit=')),
+    page.keyboard.press('Enter'),
+  ]);
+  assert.deepEqual((await gateResults.json()).records.map(record => record.id), [gateId]);
+  await secondary.getByRole('link', { name: 'Flaky Insights' }).click();
+  await page.waitForURL('**/gate-flaky.html?gate=' + gateId);
+  await page.goBack();
+  assert.match(page.url(), /gate-history\.html\?gate=/);
+  await page.goForward();
+  await page.reload();
+  assert.equal(await secondary.getByRole('link', { name: 'Flaky Insights' }).getAttribute('aria-current'), 'page');
+  const [runResults] = await Promise.all([
+    page.waitForResponse(response => response.url().includes('kind=independent&view=trends&limit=')),
+    primary.getByRole('link', { name: 'Execution History' }).click(),
+  ]);
+  assert.deepEqual((await runResults.json()).records.map(record => record.id), [run.id]);
 });
 
 test('consumer dashboards and history survive changed and removed selectors with framework files unchanged', async t => {
@@ -351,7 +502,7 @@ test('consumer dashboards and history survive changed and removed selectors with
   assert.equal(oldDashboard.applications, undefined);
 
   const dom = new Map();
-  const node = () => ({ children: [], dataset: {}, childrenOptions: [], classList: { add() {} },
+  const node = () => ({ children: [], dataset: {}, style: {}, childrenOptions: [], classList: { add() {} },
     add(option) { this.childrenOptions.push(option); },
     setAttribute(name, value) { this[name] = String(value); },
     append(...children) { this.children.push(...children); },
@@ -411,7 +562,8 @@ test('Public builds and serves its existing overview without loading the history
   assert.doesNotMatch(index, /Execution History|run-2026/);
   const server = await preview(instance, 'public');
   for (const path of ['history-data.json', 'history-data.json?view=flaky', 'history.html', 'assets/history.css', 'assets/history.js',
-    'History.html', runURL(execution.id)]) assert.equal((await server.get(path)).status, 404);
+    'History.html', 'overview.html', 'quality-gates.html', 'gate-history.html', 'gate-flaky.html',
+    'execution-flaky.html', '_navigation/history.js', runURL(execution.id)]) assert.equal((await server.get(path)).status, 404);
 });
 
 test('Public output withholds private URLs while keeping approved links', async t => {

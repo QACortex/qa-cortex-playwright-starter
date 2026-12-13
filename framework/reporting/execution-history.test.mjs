@@ -102,6 +102,45 @@ function hashTree(root) {
   return files;
 }
 
+test('gate history uses recorded policy compatibility and retains the exact recorded blocker', async () => {
+  const { root, gate, collect } = await fixture();
+  const first = gate(1);
+  const revise = (n, changes) => {
+    const id = gate(n);
+    const path = join(root, 'artifacts/quality-gates', id, 'summary.json');
+    const summary = JSON.parse(readFileSync(path, 'utf8'));
+    if (changes.blockingStage) Object.assign(summary.stages.find(stage => stage.suite === changes.blockingStage),
+      { status: changes.status, reason: changes.reason });
+    json(path, { ...summary, ...changes });
+    return id;
+  };
+  const second = revise(2, { status: 'blocked', blockingStage: 'regression', reason: 'unexpected-skips',
+    policy: { failOnFlaky: true, skipPolicy: 'unexpected-only' } });
+  const strict = revise(3, { policy: { failOnFlaky: true, skipPolicy: 'all' } });
+  const legacy = revise(4, { durationMs: undefined, policy: undefined });
+  const noDuration = revise(5, { durationMs: -1 });
+  const tolerant = revise(6, { policy: { failOnFlaky: false, skipPolicy: 'unexpected-only' } });
+  const { records } = collect({ filters: { kind: 'gate' } });
+  const byId = new Map(records.map(record => [record.id, record]));
+  const record = byId.get(second);
+  assert.equal(record.blockingStage, 'regression');
+  assert.equal(record.reason, 'unexpected-skips');
+  assert.equal(record.passRate, 1);
+  assert.ok(record.comparison.seriesId);
+  assert.equal(record.comparison.seriesId, byId.get(first).comparison.seriesId);
+  assert.notEqual(record.comparison.groupId, byId.get(strict).comparison.groupId);
+  assert.equal(byId.get(legacy).policy, null);
+  assert.equal(byId.get(legacy).comparison.seriesId, null);
+  assert.equal(byId.get(noDuration).durationMs, null);
+  assert.equal(byId.get(noDuration).comparison.seriesId, null);
+  assert.notEqual(record.comparison.groupId, byId.get(tolerant).comparison.groupId);
+  const filtered = policy => collect({ filters: { kind: 'gate', policy }, limit: 5 }).records.map(row => row.id);
+  assert.deepEqual(filtered('tolerant'), [tolerant]);
+  assert.deepEqual(filtered('unavailable'), [legacy]);
+  assert.deepEqual(new Set(filtered('strict')), new Set([first, second, strict, noDuration]));
+  assert.throws(() => collect({ filters: { kind: 'independent', policy: 'strict' } }), /Invalid recorded gate policy/);
+});
+
 test('reconciles native outcomes, averages comparable executions and isolates changed populations and settings', async () => {
   const { root, collect, run } = await fixture();
   const initial = run(1, { outcome: 'passed' });
@@ -320,6 +359,10 @@ test('both analytics views reject contradictory evidence and accept recorded pos
     assert.equal(flaky.get(entry.id).comparison.eligibility, 'comparable');
   }
   assert.equal(trends.get(zero.id).passRate, 0);
+  truncateSync(join(historical.directory, 'reports/runtime-diagnostics.json'), 10);
+  const truncated = collect().records.find(row => row.id === historical.id);
+  assert.equal(truncated.metricsStatus, 'invalid');
+  assert.equal(truncated.passRate, null);
 });
 
 test('recorded per-project timeout changes split comparison series, including unknown to known', async () => {
@@ -386,16 +429,16 @@ test('combined history reconciles saved application counts and keeps exact execu
   const [combinedCell, singleCell, legacyCell] = runInNewContext(
     readFileSync(new URL('../dashboard/assets/history.js', import.meta.url), 'utf8') + '\napplicationRows.map(applicationCell);', {
       applicationRows: [row, rows.get(single.id), rows.get(legacy.id)],
-      document: { getElementById: element, createElement: element },
+      document: { documentElement: { dataset: {} }, getElementById: element, createElement: element },
       fetch: () => new Promise(() => {}), AbortController, URLSearchParams,
     });
   const [details] = combinedCell.children;
   assert.equal(details.tag, 'details');
   assert.equal(details.children[0].textContent, 'Application breakdown');
   assert.deepEqual(details.children[1].children.map(item => item.textContent), [
-    'Original Accounts · Passed 0 · Failed 0 · Flaky 1 · Skipped 0',
-    'Ledger · Passed 0 · Failed 1 · Flaky 0 · Skipped 0',
-    'Unassigned · Passed 1 · Failed 0 · Flaky 0 · Skipped 1',
+    'Original Accounts · Passed 1 · Clean passed 0 · Failed 0 · Flaky 1 · Skipped 0',
+    'Ledger · Passed 0 · Clean passed 0 · Failed 1 · Flaky 0 · Skipped 0',
+    'Unassigned · Passed 1 · Clean passed 1 · Failed 0 · Flaky 0 · Skipped 1',
   ]);
   assert.equal(singleCell.children.length, 0);
   assert.equal(legacyCell.children[0].textContent, 'Application breakdown unavailable');
@@ -413,6 +456,7 @@ test('private gate stage dashboard uses saved ownership after configuration chan
   saved.applicationSnapshot = { accounts: { name: 'Original Accounts', testDir: 'automation/tests/nested' } };
   for (const execution of [saved, legacy]) {
     for (const stage of execution.stages) stage.exitCode = 0;
+    json(join(root, 'artifacts/quality-gates', execution.runId, 'summary.json'), execution);
   }
   // The Playwright JSON normally uses report-relative forward slashes.
   const reportPath = join(root, 'artifacts/quality-gates', savedId, 'smoke/reports/json/results.json');

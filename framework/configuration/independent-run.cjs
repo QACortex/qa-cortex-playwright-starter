@@ -1,31 +1,16 @@
-const { randomUUID } = require('node:crypto');
-const { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } = require('node:fs');
+const { lstatSync, mkdirSync, rmdirSync } = require('node:fs');
+const { replaceJson } = require('./replace-json.cjs');
 const { dirname } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const project = require('./project.cjs');
-const { captureApplicationSnapshot, reportBytes, reportDigest } = require('./run-selection.cjs');
+const { captureApplicationSnapshot, readLatestPointer, readRun, reportBytes, reportDigest } = require('./run-selection.cjs');
 const { captureExecutionGit } = require('./execution-git.cjs');
-const { createRuntimeRunId, isRunId } = require('../utilities/data-export.mts');
+const { createRuntimeRunId } = require('../utilities/data-export.mts');
 
-function readJson(path) {
-  project.assertArtifactPath(path, false);
-  return JSON.parse(readFileSync(path, 'utf8'));
-}
-
-function writeJson(path, value) {
-  project.assertArtifactPath(path, false);
-  const temporary = path + '.' + randomUUID() + '.tmp';
-  const file = openSync(temporary, 'wx');
-  try {
-    try {
-      writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
-    } finally {
-      closeSync(file);
-    }
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
+function runningSummary(runId) {
+  const summary = readRun(runId, { maxBytes: 128 * 1024 });
+  if (summary.status !== 'running') throw new Error('Independent run already finalized.');
+  return summary;
 }
 
 function allocateRun({ suite, application = null, browsers, sourceRunId, repeatEach, selectionScope, selectionFingerprint, hosted, rerun, env = process.env }) {
@@ -50,14 +35,14 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     ...(sourceRunId !== undefined && { sourceRunId }),
     ...(hosted && { hosted }),
   };
-  writeJson(project.runPath(runId, 'summary.json'), summary);
+  replaceJson(project.runPath(runId, 'summary.json'), summary);
   return summary;
 }
 
 function recordRunOutcome(runId, outcome, browsers, postTestFailure) {
   const path = project.runPath(runId, 'summary.json');
-  const summary = readJson(path);
-  writeJson(path, { ...summary, browsers, outcome, postTestFailure });
+  const summary = runningSummary(runId);
+  replaceJson(path, { ...summary, browsers, outcome, postTestFailure });
 }
 
 async function updateLatest(summary, completionTick) {
@@ -73,40 +58,44 @@ async function updateLatest(summary, completionTick) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       if (attempt === 199) {
-        throw new Error('Latest-run pointer is locked. Stop isolated executions before using the recovery steps in docs/reporting.md.', { cause: error });
+        throw Object.assign(new Error('Latest-run pointer is locked.', { cause: error }), { code: 'LATEST_LOCK_BUSY' });
       }
       project.assertArtifactPath(lock);
       await wait(25);
     }
   }
+  const owned = lstatSync(lock, { bigint: true });
+  let failure;
   try {
-    let current;
-    try {
-      current = readJson(latestPath);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-    if (current) {
-      const completion = Date.parse(current.completedAt);
-      if (current.schemaVersion !== 1 || !isRunId(current.runId) || !Number.isFinite(completion) ||
-          typeof current.completionTick !== 'string' || !/^\d{1,30}$/.test(current.completionTick) ||
-          new Date(completion).toISOString() !== current.completedAt) throw new Error('Invalid latest run pointer.');
-    }
+    const current = readLatestPointer()?.pointer;
     // Use the host's monotonic clock to order completions within the same wall-clock millisecond.
     if (!current || summary.completedAt > current.completedAt ||
         (summary.completedAt === current.completedAt && completionTick > BigInt(current.completionTick))) {
-      writeJson(latestPath, {
+      replaceJson(latestPath, {
         schemaVersion: 1, runId: summary.runId, completedAt: summary.completedAt, completionTick: completionTick.toString(),
       });
     }
-  } finally {
-    rmdirSync(lock);
+  } catch (error) {
+    failure = error;
   }
+  try {
+    const found = lstatSync(lock, { bigint: true });
+    if (!found.isDirectory() || found.dev !== owned.dev || found.ino !== owned.ino) {
+      throw new Error('Latest-run lock ownership changed.');
+    }
+    rmdirSync(lock);
+  } catch (error) {
+    if (!failure) {
+      throw Object.assign(new Error('Latest-run lock release failed. Verify the pointer before recovery.', { cause: error }),
+        { code: 'LATEST_LOCK_RELEASE' });
+    }
+  }
+  if (failure) throw failure;
 }
 
 async function finishRun(runId, { code, signal, completedAt = new Date().toISOString(), completionTick = process.hrtime.bigint() }) {
   const path = project.runPath(runId, 'summary.json');
-  const summary = readJson(path);
+  const summary = runningSummary(runId);
   const interrupted = Boolean(signal) || code === 130 || code === 143 || summary.outcome === 'interrupted';
   if (interrupted) {
     Object.assign(summary, { status: 'interrupted', outcome: 'interrupted' });
@@ -127,8 +116,18 @@ async function finishRun(runId, { code, signal, completedAt = new Date().toISOSt
       if (bytes) summary.hosted.digests[kind] = reportDigest(bytes);
     }
   }
-  writeJson(path, summary);
-  if (summary.status === 'completed') await updateLatest(summary, completionTick);
+  replaceJson(path, summary);
+  if (summary.status === 'completed') {
+    try {
+      await updateLatest(summary, completionTick);
+    } catch (cause) {
+      const reason = ['LATEST_LOCK_BUSY', 'LATEST_LOCK_RELEASE'].includes(cause.code) ? cause.message :
+        'Latest-run pointer update failed (' + (cause.code ?? 'check pointer metadata') + ').';
+      const error = new Error(reason + ' Terminal summary saved. Use --run=' + runId + ' and see docs/reporting.md.', { cause });
+      error.code = 'LATEST_UPDATE_FAILED';
+      throw error;
+    }
+  }
   return summary;
 }
 

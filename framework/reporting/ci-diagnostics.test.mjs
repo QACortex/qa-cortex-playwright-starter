@@ -1,10 +1,38 @@
 import assert from 'node:assert/strict';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import test from 'node:test';
 import { syntheticProject } from '../security/validation-fixture.mjs';
 const fixture = syntheticProject();
 const { renderAttemptDiagnostics } = await fixture.load('reporting/ci-diagnostics.mjs');
+
+test('T07 partial runtime diagnostics cannot establish finalization or persistence', () => {
+  const report = { suites: [{ specs: [spec('chromium', [{ status: 'passed', retry: 0 }])] }] };
+  report.suites[0].specs[0].tests[0].expectedStatus = 'passed';
+  for (const runtime of [{ status: 'completed' }, { attempts: { 'opaque-internal-id:0': 'persisted' } },
+    { status: 'completed', attempts: {} }, { status: 'completed', attempts: { 'other:0': 'persisted' } },
+    { status: 'completed', attempts: [] }, { status: 'completed', attempts: { 'opaque-internal-id:0': 'failed' } }]) {
+    const markdown = renderAttemptDiagnostics(report, runtime);
+    assert.match(markdown, /Runtime finalization: unavailable/);
+    assert.doesNotMatch(markdown, /\| persisted \|/);
+  }
+});
+
+test('T07 truncated CI inputs and failed step-summary append do not manufacture success', () => {
+  const { root } = syntheticProject({}, { linkDependencies: false });
+  const reports = join(root, 'artifacts/reports');
+  mkdirSync(join(reports, 'json'), { recursive: true });
+  writeFileSync(join(reports, 'json/results.json'), '{"suites":[');
+  writeFileSync(join(reports, 'runtime-diagnostics.json'), '{"status":"completed",');
+  const invoke = path => spawnSync(process.execPath, ['framework/reporting/ci-diagnostics.mjs'], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', GITHUB_STEP_SUMMARY: path },
+  });
+  const output = join(root, 'step.md');
+  assert.equal(invoke(output).status, 0);
+  assert.match(readFileSync(output, 'utf8'), /Runtime finalization: unavailable[\s\S]*No approved test attempts/);
+  assert.notEqual(invoke(reports).status, 0);
+});
 
 function spec(projectName, results, overrides = {}) {
   return {

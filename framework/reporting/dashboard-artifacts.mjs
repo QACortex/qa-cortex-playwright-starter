@@ -1,4 +1,5 @@
 import project from '../configuration/project.cjs';
+import allureGenerations from './allure-generations.cjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import { scanJson } from '../security/public-content-validation.mjs';
 import { createHash } from 'node:crypto';
@@ -121,8 +122,8 @@ export function collectPrivateReports(root, files, summary, { runtimeDiagnostics
   const folders = managed ? { playwright: 'playwright', allure: 'allure', testResults: '../test-results' } : project.companionReports(root);
   for (const kind of ['playwright', 'allure']) {
     const folder = folders[kind];
-    const directoryName = join(root, folder);
     try {
+      const directoryName = (kind === 'allure' && allureGenerations.resolveReport(root, folder)) || join(root, folder);
       const folderStat = lstatSync(directoryName, { throwIfNoEntry: false });
       if (!folderStat) continue;
       const index = folderStat.isDirectory() && regularFile(join(directoryName, 'index.html'));

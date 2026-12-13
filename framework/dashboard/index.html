@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="{{DESCRIPTION}}">
   <title>{{NAME}} · Automation Execution Dashboard</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./assets/styles.css">
   <script src="./assets/dashboard.js" defer></script>
 </head>
@@ -42,7 +43,8 @@
         <div id="gate-parent" hidden><dt>Quality gate</dt><dd><a id="gate-parent-link">Back to gate overview</a></dd></div>
         <div><dt id="suite-label">Test suite</dt><dd id="suite">—</dd></div>
         <div><dt>Execution time (UTC)</dt><dd id="started-at">—</dd></div>
-        <div><dt>Duration</dt><dd id="duration">—</dd></div>
+        <div><dt>Duration</dt><dd class="duration-value" id="duration">—</dd></div>
+        <div id="gate-policy-field" hidden><dt>Recorded flaky-test policy</dt><dd id="gate-policy">Unavailable</dd></div>
         <div><dt>Commit</dt><dd><code id="commit">—</code></dd></div>
         <div id="execution-run" hidden>
           <dt>Run ID</dt>
@@ -63,6 +65,10 @@
     </section>
 
     <section id="gate" class="section" aria-labelledby="gate-title" hidden>
+      <dl id="gate-accounting" class="stat-grid gate-accounting" aria-label="Gate test instances" hidden></dl>
+      <p id="gate-accounting-detail" class="hint" hidden></p>
+      <p id="gate-skip-policy" class="hint" hidden></p>
+      <div id="gate-outcome-summary"></div>
       <h2 id="gate-title">Quality gate stages</h2>
       <p id="gate-blocker" class="hint" hidden></p>
       <div id="gate-stages" class="gate-grid"></div>
@@ -80,15 +86,29 @@
         <select id="application-filter"><option value="">All applications</option></select>
         <p id="application-scope" class="hint"></p>
       </div>
-      <dl class="stat-grid">
+      <dl class="stat-grid outcome-headlines">
         <div class="stat"><dt>Total tests</dt><dd id="total">—</dd></div>
-        <div class="stat"><dt>Passed</dt><dd id="passed">—</dd></div>
-        <div class="stat"><dt>Failed</dt><dd id="failed">—</dd></div>
-        <div class="stat"><dt>Flaky</dt><dd id="flaky">—</dd></div>
-        <div class="stat"><dt>Skipped</dt><dd id="skipped">—</dd></div>
-        <div class="stat"><dt>Pass rate</dt><dd id="pass-percentage">—</dd></div>
+        <div class="stat"><dt>Passed <button type="button" id="outcome-passed" aria-label="Passed test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="passed">—</dd><dd class="hint" id="passed-breakdown"></dd></div>
+        <div class="stat"><dt>Failed <button type="button" id="outcome-failed" aria-label="Failed test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="failed">—</dd></div>
+        <div class="stat"><dt>Skipped <button type="button" id="outcome-skipped" aria-label="Skipped test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="skipped">—</dd></div>
       </dl>
-      <p class="hint">Pass rate is the share of executed tests that passed without a flaky outcome. Skipped tests are excluded.</p>
+      <dl class="outcome-supplement">
+        <div class="stat"><dt>Flaky <button type="button" id="outcome-flaky" aria-label="Flaky test details" aria-controls="overview-outcomes" aria-pressed="false" hidden>Details</button></dt><dd id="flaky">—</dd></div>
+        <div class="stat" id="overview-retry-stat" hidden><dt>Additional retries</dt><dd id="overview-retries">Unavailable</dd></div>
+      </dl>
+      <div id="execution-outcome-summary"></div>
+      <section class="panel overview-outcomes" id="overview-outcomes" aria-labelledby="overview-outcome-title" hidden>
+        <div class="heading-row"><h3 id="overview-outcome-title" tabindex="-1"></h3>
+          <button type="button" id="overview-outcome-close">Close details</button>
+        </div>
+        <p class="hint" id="overview-outcome-status" role="status"></p>
+        <div class="export-table" id="overview-outcome-region" tabindex="0" role="region" aria-label="Logical test instances" hidden>
+          <table><thead><tr><th scope="col">Test case</th><th scope="col">Application</th><th scope="col">Browser</th>
+            <th scope="col">Repeat</th><th scope="col">Final outcome</th><th scope="col">Attempts and evidence</th></tr></thead>
+            <tbody id="overview-outcome-rows"></tbody>
+          </table>
+        </div>
+      </section>
     </section>
 
     <div id="execution-details" class="detail-grid">
@@ -99,9 +119,9 @@
           <table aria-label="Browser execution results">
             <thead><tr><th scope="col">Browser</th><th scope="col">Result</th><th scope="col">Time</th><th scope="col">Counts</th></tr></thead>
             <tbody>
-              <tr id="chromium-row" hidden><th scope="row">Chromium</th><td><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span></td><td id="chromium-duration">—</td><td id="chromium-counts">—</td></tr>
-              <tr id="firefox-row" hidden><th scope="row">Firefox</th><td><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span></td><td id="firefox-duration">—</td><td id="firefox-counts">—</td></tr>
-              <tr id="webkit-row" hidden><th scope="row">WebKit</th><td><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span></td><td id="webkit-duration">—</td><td id="webkit-counts">—</td></tr>
+              <tr id="chromium-row" hidden><th scope="row">Chromium</th><td class="browser-status"><span id="chromium-status" data-state="unavailable" class="status">Unavailable</span><span id="chromium-flaky" data-state="flaky" class="status" hidden></span></td><td class="duration-value" id="chromium-duration">—</td><td id="chromium-counts">—</td></tr>
+              <tr id="firefox-row" hidden><th scope="row">Firefox</th><td class="browser-status"><span id="firefox-status" data-state="unavailable" class="status">Unavailable</span><span id="firefox-flaky" data-state="flaky" class="status" hidden></span></td><td class="duration-value" id="firefox-duration">—</td><td id="firefox-counts">—</td></tr>
+              <tr id="webkit-row" hidden><th scope="row">WebKit</th><td class="browser-status"><span id="webkit-status" data-state="unavailable" class="status">Unavailable</span><span id="webkit-flaky" data-state="flaky" class="status" hidden></span></td><td class="duration-value" id="webkit-duration">—</td><td id="webkit-counts">—</td></tr>
             </tbody>
           </table>
         </div>
@@ -167,11 +187,28 @@
       <div class="panel exports">
         <p id="artifact-status" role="status">Not generated</p>
         <div id="artifact-controls" hidden>
-          <label>Category <select id="artifact-category"><option value="">All categories</option></select></label>
-          <button type="button" id="artifact-reset" disabled>Reset category</button>
+          <div class="artifact-filter-grid">
+            <label>Category <select id="artifact-category"><option value="">All categories</option></select></label>
+            <label>Purpose <select id="artifact-purpose"><option value="">All purposes</option></select></label>
+            <label>Format <select id="artifact-format"><option value="">All formats</option></select></label>
+            <label hidden>Test case <select id="artifact-test"><option value="">All tests</option></select></label>
+            <label hidden>Browser <select id="artifact-browser"><option value="">All browsers</option></select></label>
+            <label hidden>Repeat <select id="artifact-repeat"><option value="">All repeats</option></select></label>
+            <label hidden>Retry <select id="artifact-retry"><option value="">All retries</option></select></label>
+            <label hidden>Attempt outcome <select id="artifact-attempt-outcome"><option value="">All attempt outcomes</option></select></label>
+            <label hidden>Final test outcome <select id="artifact-final-outcome"><option value="">All final outcomes</option></select></label>
+          </div>
+          <div class="artifact-filter-actions">
+            <label id="artifact-grouping-control" hidden><input type="checkbox" id="artifact-group-attempt"> Group by test and attempt</label>
+            <button type="button" id="artifact-reset" disabled>
+              <svg class="ui-icon" aria-hidden="true"><use href="./assets/icons.svg#reset"></use></svg>
+              Reset artifact filters
+            </button>
+          </div>
           <p id="artifact-count" class="hint" role="status"></p>
         </div>
         <div id="artifact-groups" hidden></div>
+        <p id="artifact-empty" class="hint" hidden>No artifacts match the selected filters.</p>
       </div>
     </section>
     {{QUICK_LINKS}}

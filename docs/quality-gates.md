@@ -15,8 +15,8 @@ qualityGates: {
     deployment: ['critical', 'functional'],
     certification: ['critical', 'functional', 'e2e'],
   },
-  failOnFlaky: true,
-  failOnSkipped: true,
+  failOnFlaky: false,
+  skipPolicy: 'unexpected-only',
 },
 ```
 
@@ -29,13 +29,24 @@ Gate IDs start with a lowercase letter and contain up to 40 lowercase letters, d
 
 The runner discovers each stage without executing tests and uses the plan to verify the stage's structured Playwright JSON. Each executed stage runs with its suite browsers, workers, credential preflight, and native retries. The next stage starts after a pass. The generic command accepts only the gate ID, and aliases accept no additional arguments. Gates always cover all configured applications.
 
-Both strictness flags are required when defining gates and are set to `true` in the starter. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression. `failOnFlaky` controls tests that pass on retry. `failOnSkipped` controls unexpected skips. Declared skips are recorded, and a stage still needs at least one executed instance. The summary records native stage exit codes separately from the gate exit code.
+`failOnFlaky` defaults to `false` (Tolerant). A test that passes on retry contributes to overall passed and remains classified as flaky. Set `failOnFlaky: true` for Strict policy, which blocks progression on any flaky outcome without reclassifying it as a failed test. A strict gate can be Blocked at 100% overall pass rate. Explicit consumer settings are retained and historical gates keep their recorded policy and approval outcome.
+
+`skipPolicy` defaults to `unexpected-only`. Use `none` to allow both declared and runtime skips, `unexpected-only` to block unexpected skips, or `all` to block any skip. Existing `failOnSkipped: true` maps to `unexpected-only` and `false` maps to `none`. Remove the legacy setting when selecting a conflicting mode. Failed tests, interruption, missing or inconsistent results, zero discovered or executed tests, and configuration or credential errors block progression under every skip policy. New gate summaries record the resolved policy and native stage exit codes. Gate approval does not authorise Public publication.
+
+Each planned instance represents a discovered test case, project and repeat within its stage. Retries are attempts of that instance. Started instances have a non-skipped attempt or worker-backed runtime skip evidence. Executed instances have at least one non-skipped attempt. Declared skips follow discovery, and runtime skips are unexpected when discovery did not declare them. A stage prevented from running contributes its verified discovery count to Never started. A completed and reconciled result reports zero never-started instances when every planned instance is accounted for. Interrupted instances require a native interrupted attempt. An interrupted stage can leave that count and other totals unavailable. Gate totals aggregate stage instances, so a case selected in multiple stages contributes once per selected stage and project/repeat.
+
+On Windows, use Ctrl+C in the gate's console for graceful interruption. The gate saves the affected stage and phase and exits with code 130. Interruption during discovery starts no stage. If the interruption happens during Allure generation after verified browser results have been saved, the gate keeps those results and stops progression. Native Playwright totals can include interrupted attempts under skipped. Gate accounting reports the two separately when evidenced. Forced process termination can prevent the final summary from being written. A saved running summary remains ineligible for trends and approval.
+
+Open **Quality Gates** for ordered stages, the recorded policy, and the exact reason progression stopped. Open the relevant stage for its Playwright and Allure reports, runtime exports, and execution artifacts. Historical gates with no saved policy show it as unavailable.
 
 ## Artifacts and dashboard
 
 ```text
 artifacts/quality-gates/<run-id>/
+  allocation.json
   summary.json
+  terminal.json
+  complete.json
   smoke/
     reports/
     allure-results/
@@ -48,7 +59,11 @@ artifacts/quality-gates/<run-id>/
 
 Executed stages preserve their own HTML, JSON and JUnit reports, Allure raw results and HTML when Java and results are available, runtime exports, and retained failure evidence. The gate decision reflects test results. Missing optional HTML is shown as unavailable. Reports and runtime exports can contain sensitive data. Keep raw stage directories private.
 
-The summary distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
+New gates bind the execution identity and recorded policy in `allocation.json` before the first progress checkpoint. The mutable `summary.json` can still show a running gate after completion. The gate resolver validates the write-once `terminal.json` against the allocation and the gate ID and SHA-256 digest in `complete.json`. Keep all three files together. Only older gates without any of these files can use a valid terminal schema 1 summary.
+
+If completion is missing or invalid, retain the directory for investigation. Never rename a temporary file into place or reconstruct an approval from stage results. A previous completed gate can still appear in history under its own ID.
+
+The terminal record distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
 
 The gate overview shows the recorded stage browser selections and any browsers represented in the available stage results. Local and Internal views show the selected gate ID and Run IDs assigned when stages launch. Older records may have no stage Run ID. Stage cards link to their own reports, runtime data and artifacts when available. The primary blocking reason is retained alongside additional violations supported by the recorded policy and outcome counts.
 
@@ -60,6 +75,22 @@ node framework/dashboard/preview-dashboard.mjs <run-id>
 
 Use the stage report links for failures and the stage runtime and evidence link for available downloads. For invalid or missing results, check the original terminal output and the isolated stage directory. A force-killed process may leave the last saved summary in the running state.
 
+### Recover a local Quick or Release dashboard
+
+If assembly stopped after the terminal decision was saved, use the printed gate ID. Replace the example below with that ID. These commands rebuild and preview the local dashboard from saved evidence without launching tests.
+
+```powershell
+$gate = 'gate-0123456789abcdef0123456789abcdef'
+node framework/dashboard/build-dashboard.mjs "--gate=$gate"
+node framework/dashboard/preview-dashboard.mjs "$gate"
+```
+
+Recovery requires a validated terminal gate or a supported completed legacy summary. It cannot approve an incomplete execution or publish a site. A missing or invalid stage report can remain unavailable. Use the original stage directory to investigate. If the dashboard is locked, close the affected files and follow the [report lock guidance](reporting.md#private-dashboard-recovery). Keep the gate directory and all Allure generations.
+
 ## GitHub Actions
+
+The hosted launcher resolves the current modern decision and verifies its workflow identity. The private opt-in package includes allocation, checkpoint, terminal record, completion marker, selected stage evidence and the validated Internal dashboard when available. Restore it under the original gate ID to preserve Allure scope. Legacy gates remain available for local history only.
+
+Pages receives only the current sanitised dashboard after the launcher checks stage provenance, approved report links and every generated file. A failed test can still produce a summary. Full reports and runtime data retain separate input approval and content checks. An interrupted gate cannot publish. Both uploads require a verified receipt for this run and attempt. A reporting or handoff failure leaves the immutable decision intact.
 
 Select Independent, Quick Gate, or Release Gate in the manual workflow. The suite input applies to Independent. The selected environment's existing account is needed if the gate reaches Sanity. Registration credentials are needed for Regression unless an eligible public QA run can synthesize them. The gate runner produces the final outcome and dashboard on the same runner. Private diagnostics require the existing private-repository opt-in. Public builds use validated stage dashboards and allowlisted summary fields. UAT remains ineligible for Pages publication.

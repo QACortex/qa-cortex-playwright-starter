@@ -38,7 +38,7 @@ Inspect a failing run in headed mode, open the [report](reporting.md), or use `-
 
 ## Allure generation fails or results look stale
 
-Check `java -version` and `npx allure --version`. Ensure Java is on `PATH` or set `JAVA_HOME` to its installation directory. Verify raw results exist under `artifacts/allure-results` before running `npm run report:allure`. The shortcut opens only after generation succeeds. Use a fresh run for a clean set of results. See [reporting commands and retention](reporting.md).
+Check `java -version` and `npx allure --version`. Ensure Java is on `PATH` or set `JAVA_HOME` to its installation directory. Verify that the selected execution still has raw `allure-results`. If a completed report could not be published, regenerate for the same execution with `npm run report:allure:generate -- --run=<run-id>`, then open its dashboard. The filesystem diagnostic identifies the generation location. Earlier completed reports remain available if a regeneration attempt fails. [Reporting commands and retention](reporting.md)
 
 ## A suite override selects no tests
 
