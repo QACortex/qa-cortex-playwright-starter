@@ -359,6 +359,10 @@ test('both analytics views reject contradictory evidence and accept recorded pos
     assert.equal(flaky.get(entry.id).comparison.eligibility, 'comparable');
   }
   assert.equal(trends.get(zero.id).passRate, 0);
+  truncateSync(join(historical.directory, 'reports/runtime-diagnostics.json'), 10);
+  const truncated = collect().records.find(row => row.id === historical.id);
+  assert.equal(truncated.metricsStatus, 'invalid');
+  assert.equal(truncated.passRate, null);
 });
 
 test('recorded per-project timeout changes split comparison series, including unknown to known', async () => {

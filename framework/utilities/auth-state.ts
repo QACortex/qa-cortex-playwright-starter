@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, open, readdir, rename, rmdir, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BrowserContext } from '@playwright/test';
 import project from '../configuration/project.cjs';
@@ -90,6 +90,23 @@ async function acquire(lock: string): Promise<void> {
   throw new Error('Authentication state is locked. Check for an interrupted run or use a new run ID.');
 }
 
+async function replaceState(temporary: string, path: string): Promise<void> {
+  const delays = [50, 100, 200, 400];
+  for (let attempt = 0; ; attempt++) {
+    project.assertArtifactPath(dirname(path));
+    await fileStat(path);
+    await fileStat(temporary);
+    try {
+      await rename(temporary, path);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EBUSY') || attempt >= delays.length) throw error;
+      await delay(delays[attempt]);
+    }
+  }
+}
+
 export async function getAuthState(scope: AuthScope, callbacks: AuthCallbacks): Promise<AuthState | undefined> {
   const policy = project.settings.authentication;
   if (!policy?.enabled) return undefined;
@@ -106,6 +123,7 @@ export async function getAuthState(scope: AuthScope, callbacks: AuthCallbacks): 
   const path = join(directory, key + '.json');
   const lock = join(directory, key + '.lock');
   let locked = false;
+  let failed = false;
   try {
     project.assertArtifactPath(directory);
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -131,18 +149,20 @@ export async function getAuthState(scope: AuthScope, callbacks: AuthCallbacks): 
       } finally {
         await handle.close();
       }
-      await rename(temporary, path);
-    } finally {
-      await unlink(temporary).catch(error => {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      });
+      await replaceState(temporary, path);
+    } catch (error) {
+      await unlink(temporary).catch(() => undefined);
+      throw error;
     }
     return state;
   } catch {
+    failed = true;
     throw new Error('Authentication state unavailable. Check the private cache, account setup and session validation.');
   } finally {
     if (locked) {
-      await rmdir(lock).catch(() => { throw new Error('Could not release the private authentication state lock.'); });
+      await rmdir(lock).catch(() => {
+        if (!failed) throw new Error('Could not release the private authentication state lock.');
+      });
     }
   }
 }

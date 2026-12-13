@@ -86,7 +86,13 @@ export default class RuntimeDataReporter implements Reporter {
     await this.writeDiagnostics(failed ? 'failed' : finalized ? 'completed' : 'not-finalized', attempts);
     if (this.browsers.length && !project.gateStage() && process.env.QA_CORTEX_RUN_ID === runId) {
       const postTestFailure = failed && result.status === 'passed' ? 'runtime-export' : undefined;
-      recordRunOutcome(runId, postTestFailure ? 'failed' : result.status, this.browsers, postTestFailure);
+      try {
+        recordRunOutcome(runId, postTestFailure ? 'failed' : result.status, this.browsers, postTestFailure);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        console.error('Independent outcome save failed (' + (code ?? 'I/O') + '). Check run storage and locks.');
+        return { status: 'failed' };
+      }
     }
     if (failed) return { status: 'failed' };
   }

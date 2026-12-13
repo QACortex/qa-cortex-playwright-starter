@@ -223,12 +223,14 @@ child.once('close', async (code, signal) => {
   if (run) {
     try {
       const summary = await finishRun(run.runId, { code, signal: signal ?? requestedSignal });
-      if (source && summary.status === 'aborted') {
-        console.error('Rerun did not execute recorded tests. If test identities changed, run the source suite again.');
+      if (summary.status === 'aborted') {
+        console.error(source ? 'Rerun did not execute recorded tests. If test identities changed, run the source suite again.' :
+          'Independent outcome unavailable. Check reporter output and run storage. Latest was not advanced.');
+        if (process.exitCode === 0) process.exitCode = 1;
       }
     } catch (error) {
-      console.error(error.message.startsWith('Latest-run pointer is locked') ? error.message :
-        'Could not finalize independent run metadata. Check the run directory.');
+      console.error(error.code === 'LATEST_UPDATE_FAILED' ? error.message :
+        'Could not finalize independent run metadata (' + (error.code ?? 'I/O') + '). Check run storage and locks. Latest was not advanced.');
       if (process.exitCode === 0) process.exitCode = 1;
     }
   }

@@ -119,29 +119,40 @@ function readRun(id, options) {
   return run;
 }
 
-function selectRun(id) {
-  if (id !== undefined) return readRun(id);
+function readLatestPointer() {
   let pointer;
   try {
-    pointer = readArtifactJson(project.artifactPath('runs', 'latest.json'));
+    pointer = readArtifactJson(project.artifactPath('runs', 'latest.json'), { maxBytes: 4096 });
   } catch (error) {
-    if (error.code === 'ENOENT') {
-      const runs = project.artifactPath('runs');
-      project.assertArtifactPath(runs);
-      if (exists(runs) && readdirSync(runs).some(isRunId)) {
-        throw new Error('No latest completed run is recorded. Choose an explicit --run=<run-id>.', { cause: error });
-      }
-      return null;
-    }
-    throw error;
+    if (error.code === 'ENOENT') return null;
+    throw new Error('Unreadable latest run pointer. Choose an explicit --run=<run-id>. See docs/reporting.md.', { cause: error });
   }
   if (pointer?.schemaVersion !== 1 || !isRunId(pointer.runId) || !timestamp(pointer.completedAt) ||
       typeof pointer.completionTick !== 'string' || !/^\d{1,30}$/.test(pointer.completionTick)) {
-    throw new Error('Invalid latest run pointer. Choose an explicit --run=<run-id>.');
+    throw new Error('Invalid latest run pointer. Choose an explicit --run=<run-id>. See docs/reporting.md.');
   }
-  const run = readRun(pointer.runId);
-  if (run.status !== 'completed' || run.completedAt !== pointer.completedAt) throw new Error('Latest run metadata does not match its pointer.');
-  return run;
+  let run;
+  try {
+    run = readRun(pointer.runId, { maxBytes: 128 * 1024 });
+  } catch (error) {
+    throw new Error('Latest run is unavailable. Choose an explicit --run=<run-id>. See docs/reporting.md.', { cause: error });
+  }
+  if (run.status !== 'completed' || run.completedAt !== pointer.completedAt) {
+    throw new Error('Latest run metadata does not match its pointer. Choose an explicit --run=<run-id>. See docs/reporting.md.');
+  }
+  return { pointer, run };
+}
+
+function selectRun(id) {
+  if (id !== undefined) return readRun(id);
+  const latest = readLatestPointer();
+  if (latest) return latest.run;
+  const runs = project.artifactPath('runs');
+  project.assertArtifactPath(runs);
+  if (exists(runs) && readdirSync(runs).some(isRunId)) {
+    throw new Error('No latest completed run is recorded. Choose an explicit --run=<run-id>.');
+  }
+  return null;
 }
 
 function hostedIdentity(env) {
@@ -280,7 +291,7 @@ function assertArtifactTree(root) {
 
 module.exports = {
   artifact, assertArtifactFile, assertArtifactTree, hostedIdentity, lockArtifacts, readArtifactJson,
-  readHostedReport, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
+  readHostedReport, readLatestPointer, readRun, reportBytes, reportDigest, runArguments, selectHostedRun, selectRun,
   isRecordedApplication, isSelectionFingerprint, fingerprintSelection,
   captureApplicationSnapshot, validApplicationSnapshot,
 };

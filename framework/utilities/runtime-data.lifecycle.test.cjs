@@ -17,7 +17,7 @@ async function fixture(t) {
   const files = [
     'framework/configuration/project.cjs', 'framework/configuration/defaults.ts', 'framework/configuration/gate-policy.cjs',
     'framework/configuration/independent-run.cjs', 'framework/configuration/run-selection.cjs',
-    'framework/configuration/execution-git.cjs',
+    'framework/configuration/execution-git.cjs', 'framework/configuration/replace-json.cjs',
     'framework/reporting/runtime-data.setup.ts', 'framework/reporting/runtime-data.reporter.ts',
     'framework/utilities/data-export.mts', 'framework/utilities/version-metadata.cjs', 'framework/version.json',
   ];

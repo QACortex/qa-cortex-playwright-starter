@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { replaceJson } from './replace-json.cjs';
 import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,11 +86,15 @@ function updateTotals() {
   if (summary.endedAt) summary.accounting = gateAccounting(summary.stages);
 }
 
+let checkpointFailure;
 function checkpoint() {
   updateTotals();
-  const temporary = summaryPath + '.tmp';
-  writeFileSync(temporary, JSON.stringify(summary, null, 2) + '\n');
-  renameSync(temporary, summaryPath);
+  try {
+    replaceJson(summaryPath, summary);
+  } catch (error) {
+    checkpointFailure = error;
+    throw error;
+  }
 }
 
 function runNode(file, args, env, capture = false) {
@@ -240,13 +245,14 @@ async function executeGate() {
         }
       }
     } catch (error) {
+      if (checkpointFailure) throw error;
       if (!hosted || privateDiagnostics) console.error(error);
       block(stage, interrupted ? 'interrupted' : 'execution-error', 'execution');
     } finally {
       stage.endedAt ??= new Date().toISOString();
       stage.durationMs ??= Date.now() - started;
       console.log(`${stage.suite}: ${stage.status}${stage.reason ? ' (' + stage.reason + ')' : ''}`);
-      if (stage.status === 'passed' && stage !== summary.stages.at(-1)) checkpoint();
+      if (!checkpointFailure && stage.status === 'passed' && stage !== summary.stages.at(-1)) checkpoint();
     }
     if (stage.status !== 'passed') break;
   }
@@ -277,5 +283,12 @@ async function finishGate() {
   process.exitCode = saved.status === 'passed' ? 0 : saved.status === 'interrupted' ? 130 : 1;
 }
 
-await executeGate();
-await finishGate();
+try {
+  await executeGate();
+} catch (error) {
+  if (!checkpointFailure) throw error;
+  const detail = !hosted || privateDiagnostics ? ' (' + (error.code ?? 'I/O') + ') ' + runId : '';
+  console.error('Gate checkpoint failed' + detail + '. Check artifact storage and locks. Execution stopped without approval.');
+  process.exitCode = 1;
+}
+if (!checkpointFailure) await finishGate();

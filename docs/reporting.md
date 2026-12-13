@@ -119,6 +119,12 @@ Run a suite such as `npm run test:smoke`. The command prints a run ID. Find its 
 
 Replace the example value below with the printed ID. Omit `--run` to use the latest completed managed run. When no managed run exists, the commands use legacy artifacts. An invalid explicit ID, a missing pointer with managed history, or a cleaned report produces an error.
 
+If an outcome or terminal summary cannot be saved, the command fails and leaves the previous latest selection alone. Keep the run directory for investigation. Temporary siblings are never evidence of completion.
+
+If the terminal summary was saved but the pointer update failed, the command prints the exact `--run` argument for that completed run. Use it to open the reports below. A previous valid pointer can still select an older run. A lock release error can also occur after the new pointer was written. Check the selected ID before relying on the default.
+
+For an unreadable or mismatched pointer, first stop all suite writers and verify the intended run by explicit ID. Preserve the invalid `artifacts/runs/latest.json` outside the runs directory for investigation. Once the invalid pointer has been set aside and no writer holds the lock, the next completed managed execution can establish a new default. Never copy a temporary summary or infer hosted approval from local history.
+
 ```powershell
 $run = 'run-20261203T143000123Z-0123456789abcdef0123456789abcdef'
 npm run report:html -- "--run=$run"

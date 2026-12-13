@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
+const { once } = require('node:events');
 const { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createRequire } = require('node:module');
@@ -116,6 +117,31 @@ test('unsafe aliases, links and authentication failures fail without exposing va
   const file = join(app.directory, readdirSync(app.directory)[0]);
   linkSync(file, join(outside, 'hardlink.json'));
   await assert.rejects(app.getAuthState(app.scope, auth), sanitized);
+});
+
+test('T07 killed cache writer leaves no reusable session and a new run does not steal the lock', async () => {
+  const app = await fixture(enable);
+  const modulePath = join(app.root, 'framework/utilities/auth-probe.cjs');
+  writeFileSync(modulePath, outputText);
+  const child = spawn(process.execPath, ['-e', `
+    const { getAuthState } = require('./framework/utilities/auth-probe.cjs');
+    getAuthState(JSON.parse(process.argv[1]), {
+      login: () => new Promise(() => { process.on('message', () => {}); process.send('locked'); }),
+    });
+  `, JSON.stringify(app.scope)], { cwd: app.root, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const done = once(child, 'close');
+  try {
+    assert.equal((await Promise.race([once(child, 'message'), done]))[0], 'locked');
+  } finally {
+    child.kill('SIGKILL');
+    await done;
+  }
+  const files = readdirSync(app.directory);
+  assert.equal(files.length, 1);
+  assert.match(files[0], /\.lock$/);
+  await assert.rejects(app.cleanAuthRun(app.scope.runId), /Could not clean/);
+  assert.deepEqual(await app.getAuthState({ ...app.scope, runId: randomUUID() }, callbacks()), state);
+  assert.deepEqual(readdirSync(app.directory), files);
 });
 
 test('authentication storage is outside dashboard and workflow upload sources', async () => {
