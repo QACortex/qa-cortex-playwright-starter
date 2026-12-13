@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, extname, resolve, sep } from 'node:path';
-import { dashboardFiles, gateDashboardDestination, generate, independentDashboardDestination, stageDashboardPath } from './build-dashboard.mjs';
+import { dashboardFiles, gateDashboardDestination, generate, historyDocument, independentDashboardDestination, stageDashboardPath } from './build-dashboard.mjs';
 import { regularFile } from '../reporting/dashboard-artifacts.mjs';
 
 const mode = process.env.REPORT_MODE ?? 'local';
@@ -105,7 +105,8 @@ function withNavigation(html, area, view, gateId) {
 function historyPage(area, view, gateId) {
   const title = area === 'gate' ? 'Quality Gates' : 'Execution History';
   const kind = area === 'gate' ? 'gate' : 'independent';
-  const html = withNavigation(String(navigation.get('history.html')), area, view, gateId)
+  const template = view === 'overview' ? historyDocument({ interactive: false }) : navigation.get('history.html');
+  const html = withNavigation(template, area, view, gateId)
     .replace('<html ', `<html data-history-kind="${kind}" data-history-view="${view}" data-history-api="${prefix}history-data.json" `)
     .replaceAll('./assets/', prefix + '_navigation/')
     .replace(/· Execution History<\/title>/, '· ' + title + '</title>')
@@ -122,7 +123,7 @@ function historyPage(area, view, gateId) {
 }
 
 function emptyPage(area, title, message) {
-  return historyPage(area, 'overview').replace(/<script\b[^>]*><\/script>/, '')
+  return historyPage(area, 'overview')
     .replace(/<button[^>]*id="history-theme"[^>]*>[^<]*<\/button>/, '')
     .replace(/<main\b[\s\S]*?<\/main>/, '<main class="shell" id="main">' + navigationMarkup(area, 'overview') +
       `<section class="section"><h1>${title}</h1><p>${message}</p></section></main>`);

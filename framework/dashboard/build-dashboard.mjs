@@ -301,7 +301,7 @@ export function independentOutcomes(report, summary, run, applications) {
   }
 }
 const staticFiles = ['index.html', 'assets/styles.css', 'assets/dashboard.js', 'assets/icons.svg'];
-const historyFiles = ['history.html', 'assets/history.css', 'assets/history.js'];
+const historyFiles = ['assets/history.css', 'assets/history.js'];
 const escapeHtml = value => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
@@ -349,6 +349,12 @@ function dashboardHtml(template, publicMode = false) {
     : Object.hasOwn(values, key) ? escapeHtml(values[key]) : match);
 }
 
+export function historyDocument({ interactive }) {
+  const template = readFileSync(resolve(source, 'history.html'), 'utf8');
+  return dashboardHtml(template.replace('{{HISTORY_SCRIPT}}',
+    interactive ? '<script src="./assets/history.js" defer></script>' : ''));
+}
+
 export function dashboardFiles(showHistory, publicMode = false) {
   const names = showHistory ? [...staticFiles, ...historyFiles] : staticFiles;
   const files = new Map(names.map(name => [name, readFileSync(resolve(source, name))]));
@@ -359,7 +365,7 @@ export function dashboardFiles(showHistory, publicMode = false) {
       '<a aria-current="page" href="./index.html">Execution Overview</a>' +
       '<a href="./history.html">Execution History</a></div>');
     overview = overview.replace('</head>', '  <link rel="stylesheet" href="./assets/history.css">\n</head>');
-    files.set('history.html', dashboardHtml(files.get('history.html').toString('utf8')));
+    files.set('history.html', historyDocument({ interactive: true }));
   }
   files.set('index.html', overview);
   return files;

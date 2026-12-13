@@ -316,8 +316,12 @@ test('Internal history requires explicit context and hosted Internal rejects mis
 test('primary landings use recorded latest executions and retain legacy and empty states', async t => {
   const instance = fixture(t);
   const empty = await preview(instance, 'local');
-  assert.match(await (await empty.get('quality-gates.html')).text(), /No quality gates are saved yet/);
-  assert.match(await (await empty.get('overview.html')).text(), /latest independent dashboard is unavailable/);
+  const gates = await (await empty.get('quality-gates.html')).text();
+  const overview = await (await empty.get('overview.html')).text();
+  assert.match(gates, /No quality gates are saved yet/);
+  assert.match(overview, /latest independent dashboard is unavailable/);
+  for (const html of [gates, overview]) assert.doesNotMatch(html, /<script\b|\{\{HISTORY_SCRIPT\}\}/i);
+  assert.match(await (await empty.get('history.html')).text(), /<script src="[^"]*history\.js" defer><\/script>/);
   instance.gate('local');
   const gateFolder = join(instance.root, 'artifacts/quality-gates', gateId);
   const newestId = 'gate-' + '0'.repeat(32);
