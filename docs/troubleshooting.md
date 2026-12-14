@@ -64,6 +64,25 @@ Typical affected symbols: `node:path`, `process`, `require`, `__dirname`, `NodeJ
 
 Playwright transpiles TypeScript. Run the installed TypeScript compiler with `npx tsc --noEmit -p tsconfig.json` for static checking.
 
+## Unfinalised executions
+
+A managed run or quality gate is unfinalised when it never saved its final record. Its summary still shows `running`, or a gate has no `complete.json`. Run `npm run doctor`. It lists them under **Reporting and Storage** and changes nothing.
+
+- **Active executions:** the recorded owner process is still running on this host. Wait for it to finish.
+- **Orphaned executions:** the recorded owner on this host has exited, for example after the process was killed or the machine shut down.
+- **Unverified executions:** the owner cannot be verified. This covers executions from version 1.2.0 or earlier, which record no owner, executions started on another host or container that shares the workspace, and unreadable owner records.
+
+The framework never completes, repairs or deletes these executions. It does not invent outcomes or gate decisions for them. Report, rebuild, cleanup and failed-test commands refuse them, and History omits them. Their evidence is left as saved.
+
+To recover:
+
+1. Confirm that no QA Cortex, Playwright or Allure process is still using the execution, on any host or container sharing the workspace. For unverified executions this check is essential.
+2. Keep any evidence you need, such as `playwright/`, `json/`, `junit/` or `allure-results/` under the execution folder.
+3. Move or delete the folder `artifacts/runs/<run-id>/` or `artifacts/quality-gates/<gate-id>/`, together with its owner folder `artifacts/.owners/runs/<run-id>/` or `artifacts/.owners/quality-gates/<gate-id>/`, if present.
+4. Run the suite or gate again to produce a complete record.
+
+Owner folders contain empty markers only. They live outside the execution folders, so dashboards, History and hosted packages never include them.
+
 ## Browser executable not found
 
 ```powershell

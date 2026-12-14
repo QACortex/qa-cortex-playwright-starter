@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
 import { handoffGate } from './gate-handoff.mjs';
 import { allocateGate, commitGate } from './gate-terminal.mjs';
+import executionOwner from './execution-owner.cjs';
 import runSelection from './run-selection.cjs';
 import executionGit from './execution-git.cjs';
 import { emptyCounts, evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances } from './gate-results.mjs';
@@ -59,7 +60,14 @@ const summary = {
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
   })),
 };
-allocateGate(summary);
+// Record the owning process outside the gate's evidence so an unfinalised gate can be classified later.
+const releaseOwner = executionOwner.claimExecution('quality-gates', runId);
+try {
+  allocateGate(summary);
+} catch (error) {
+  releaseOwner();
+  throw error;
+}
 const cases = new Set();
 const decisions = new Map();
 const hosted = process.env.GITHUB_ACTIONS === 'true';
@@ -278,6 +286,12 @@ async function finishGate() {
     if (!hosted || privateDiagnostics) console.error(error);
     process.exitCode = 1;
     return;
+  }
+  try {
+    releaseOwner();
+  } catch {
+    // A leftover marker for a committed gate is ignored by unfinalised-execution checks.
+    console.warn('Could not remove the owner marker for ' + runId + '. It can be deleted from artifacts/.owners/quality-gates.');
   }
   console.log(`Gate ${saved.status}: ${relativePath(project.root, resolve(root, 'terminal.json'))}`);
   const upload = mode !== 'local' && process.env.EXECUTION_STRATEGY;

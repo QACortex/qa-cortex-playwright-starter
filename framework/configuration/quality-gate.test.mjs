@@ -220,6 +220,8 @@ test('real native synthetic Release Gate isolates reports and runtime exports', 
   assert.equal(dashboard.stages[0].downloads, './smoke/#runtime');
   assert.equal(dashboard.stages[0].evidence, './smoke/#artifacts');
   assert.ok(!existsSync(join(fixture.root, 'artifacts', 'reports')));
+  // Gate stages are owned by the gate itself, so only the gate's shared, empty parent folder remains.
+  assert.deepEqual(readdirSync(join(fixture.root, 'artifacts', '.owners'), { recursive: true }), ['quality-gates']);
 });
 
 test('native flaky success advances tolerant gates and blocks strict gates without changing logical outcomes', async () => {
@@ -494,8 +496,19 @@ test('T08 hosted launch binds packages to current stages and separates failed ou
   const launcher = join(fixture.root, launch);
   writeFileSync(launcher, readFileSync(launcher, 'utf8').replace('    await buildGateDashboard(',
     "    if (process.env.PROBE_DASHBOARD_FAILURE) throw new Error('Build failed');\n    await buildGateDashboard("));
+  // An orphaned execution's owner marker must never reach dashboards, history or hosted packages.
+  const orphanMarker = join(fixture.root, 'artifacts/.owners/runs/run-20260101T000000000Z-' + 'f'.repeat(32), 'owner-' + 'a'.repeat(64) + '-1-' + 'b'.repeat(32));
+  mkdirSync(orphanMarker, { recursive: true });
   const current = run(1);
   assert.equal(current.line, 'gate_handoff=public-1234-1-passed\n', current.output);
+  assert.ok(existsSync(orphanMarker));
+  for (const tree of [join(current.packageRoot), join(fixture.root, 'artifacts/quality-gates')]) {
+    for (const entry of readdirSync(tree, { recursive: true })) {
+      assert.doesNotMatch(String(entry), /\.owners|owner-[a-f0-9]{64}/, entry);
+      const path = join(tree, String(entry));
+      if (/\.(json|js|html)$/.test(path)) assert.ok(!readFileSync(path, 'utf8').includes('.owners'), path);
+    }
+  }
   const site = join(current.packageRoot, 'public');
   assert.ok(existsSync(join(site, 'smoke/data/execution-summary.json')));
   assert.ok(!existsSync(join(site, 'terminal.json')));

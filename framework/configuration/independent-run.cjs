@@ -1,11 +1,15 @@
-const { lstatSync, mkdirSync, rmdirSync } = require('node:fs');
+const { mkdirSync } = require('node:fs');
 const { replaceJson } = require('./replace-json.cjs');
 const { dirname } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const project = require('./project.cjs');
 const { captureApplicationSnapshot, readLatestPointer, readRun, reportBytes, reportDigest } = require('./run-selection.cjs');
 const { captureExecutionGit } = require('./execution-git.cjs');
+const { acquireOwnedLock, claimExecution } = require('./execution-owner.cjs');
 const { createRuntimeRunId } = require('../utilities/data-export.mts');
+
+// Owner markers of runs allocated by this process, released once each run's terminal summary is saved.
+const runOwners = new Map();
 
 function runningSummary(runId) {
   const summary = readRun(runId, { maxBytes: 128 * 1024 });
@@ -19,7 +23,13 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
   const runId = createRuntimeRunId();
   const root = project.runPath(runId);
   mkdirSync(dirname(root), { recursive: true });
-  mkdirSync(root);
+  const releaseOwner = claimExecution('runs', runId);
+  try {
+    mkdirSync(root);
+  } catch (error) {
+    releaseOwner();
+    throw error;
+  }
   const summary = {
     schemaVersion: 1, runId, suite, environment, environmentLabel, application, browsers,
     configuredBrowsers: project.settings.execution.browsers,
@@ -35,7 +45,13 @@ function allocateRun({ suite, application = null, browsers, sourceRunId, repeatE
     ...(sourceRunId !== undefined && { sourceRunId }),
     ...(hosted && { hosted }),
   };
-  replaceJson(project.runPath(runId, 'summary.json'), summary);
+  try {
+    replaceJson(project.runPath(runId, 'summary.json'), summary);
+  } catch (error) {
+    releaseOwner();
+    throw error;
+  }
+  runOwners.set(runId, releaseOwner);
   return summary;
 }
 
@@ -45,26 +61,27 @@ function recordRunOutcome(runId, outcome, browsers, postTestFailure) {
   replaceJson(path, { ...summary, browsers, outcome, postTestFailure });
 }
 
+const lockGuidance = {
+  active: inspection => 'Another QA Cortex process (PID ' + inspection.pid + ') is updating it. Wait for that process to finish.',
+  foreign: () => 'It is held by a process on another host or container. Confirm that process has stopped before manual recovery.',
+  ownerless: () => 'It has no recorded owner, for example after an earlier version was force-terminated. Manual recovery is required.',
+  ambiguous: () => 'Its ownership cannot be verified. Manual recovery is required.',
+};
+
 async function updateLatest(summary, completionTick) {
   const lock = project.artifactPath('runs', '.latest-lock');
   const latestPath = project.artifactPath('runs', 'latest.json');
   project.assertArtifactPath(lock);
-  // Serialize the compare-and-replace across processes. Bound the wait if the
-  // lock owner was force-killed and cannot release its directory.
-  for (let attempt = 0; ; attempt++) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      if (attempt === 199) {
-        throw Object.assign(new Error('Latest-run pointer is locked.', { cause: error }), { code: 'LATEST_LOCK_BUSY' });
-      }
-      project.assertArtifactPath(lock);
-      await wait(25);
-    }
+  // Serialize the compare-and-replace across processes. Waiting is bounded. A lock whose recorded owner on this
+  // host has exited is recovered; active, foreign, ownerless and ambiguous locks are left in place.
+  let release;
+  try {
+    release = await acquireOwnedLock(lock, { attempts: 200, delay: 25, wait });
+  } catch (error) {
+    if (error.code !== 'LOCK_BUSY') throw error;
+    const guidance = lockGuidance[error.inspection.state]?.(error.inspection) ?? lockGuidance.ambiguous();
+    throw Object.assign(new Error('Latest-run pointer is locked. ' + guidance, { cause: error }), { code: 'LATEST_LOCK_BUSY' });
   }
-  const owned = lstatSync(lock, { bigint: true });
   let failure;
   try {
     const current = readLatestPointer()?.pointer;
@@ -79,11 +96,8 @@ async function updateLatest(summary, completionTick) {
     failure = error;
   }
   try {
-    const found = lstatSync(lock, { bigint: true });
-    if (!found.isDirectory() || found.dev !== owned.dev || found.ino !== owned.ino) {
-      throw new Error('Latest-run lock ownership changed.');
-    }
-    rmdirSync(lock);
+    project.assertArtifactPath(lock);
+    release();
   } catch (error) {
     if (!failure) {
       throw Object.assign(new Error('Latest-run lock release failed. Verify the pointer before recovery.', { cause: error }),
@@ -117,6 +131,14 @@ async function finishRun(runId, { code, signal, completedAt = new Date().toISOSt
     }
   }
   replaceJson(path, summary);
+  // The terminal summary is saved, so the run is no longer unfinalised even if the latest pointer cannot advance.
+  try {
+    runOwners.get(runId)?.();
+  } catch {
+    // A leftover marker for a finalised run is ignored by unfinalised-execution checks.
+    console.warn('Could not remove the owner marker for ' + runId + '. It can be deleted from artifacts/.owners/runs.');
+  }
+  runOwners.delete(runId);
   if (summary.status === 'completed') {
     try {
       await updateLatest(summary, completionTick);

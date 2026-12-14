@@ -118,6 +118,9 @@ if (managed && (reporters.length || hasOption('output', 'add-reporter', 'ui', 'u
 if (rerun && (isList || hasOption('help', 'h', 'last-failed', 'last-failed-file', 'pass-with-no-tests'))) {
   throw new Error('Use test:failed to execute recorded failures. Use a suite command for discovery.');
 }
+if (source?.status === 'running') {
+  throw new Error('The source run is still running or did not finalize, so its failures cannot be replayed. Run npm run doctor to check whether it is active or orphaned. See docs/troubleshooting.md#unfinalised-executions.');
+}
 if (source && (source.status !== 'completed' || !source.browsers?.length ||
     source.browsers.some(browser => !settings.execution.browsers.includes(browser)))) {
   throw new Error('The source must be a completed run with compatible browser selection.');

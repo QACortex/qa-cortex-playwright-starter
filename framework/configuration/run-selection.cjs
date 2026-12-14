@@ -249,7 +249,7 @@ function recoverReportLock(lock) {
 }
 
 function lockArtifacts(run) {
-  if (run?.status === 'running') throw new Error('The selected run is still running or did not finalize.');
+  if (run?.status === 'running') throw new Error('The selected run is still running or did not finalize. Run npm run doctor to check whether it is active or orphaned. See docs/troubleshooting.md#unfinalised-executions.');
   return acquireReportLock(artifact(run, '.report-lock'));
 }
 
