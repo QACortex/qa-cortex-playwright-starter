@@ -190,7 +190,13 @@ function comparisonReason(record) {
   if (stages?.some(stage => stage.populationVerification === 'unavailable')) return 'Stage population could not be verified.';
   if (comparison?.population === 'unknown') return 'The test population could not be confirmed.';
   if (comparison?.reason === 'forbid-only-unverified') {
-    return 'Playwright did not verify that focused tests were forbidden. For a comparable Regression run, use npm run test:regression -- --forbid-only.';
+    const unverified = 'Playwright did not verify that focused tests were forbidden.';
+    // Suite and application IDs are validated configuration selectors, so they form a valid command for this run.
+    const selector = /^[a-z][a-z0-9_-]*$/;
+    if (!selector.test(selection?.suite ?? '')) return unverified + ' Run the suite again with --forbid-only to compare it.';
+    const application = selector.test(selection.application ?? '') ? ' --app=' + selection.application : '';
+    return unverified + ' For a comparable ' + recordedLabel(selection.suite) + ' run, use npm run test:suite -- ' +
+      selection.suite + application + ' --forbid-only.';
   }
   if (comparison?.coverageVerified === false) return 'Full execution coverage could not be verified.';
   if (record.passRate === null && record.metricsStatus === 'complete') return 'No test instances contribute to a pass rate.';
@@ -283,8 +289,9 @@ function table(records) {
         duration(record.durationMs), record.frameworkVersion ?? missing);
     }
     if (record.metricsStatus === 'partial') {
-      const index = gate ? 5 : 8;
-      cells[index] += ' · Partial results';
+      // The gate outcome cell is an element holding the badge and recorded reason; independent counts are text.
+      if (gate) cells[5].append(html('small', 'Partial results'));
+      else cells[8] += ' · Partial results';
     }
     cells.push(dashboardLink(record, true));
     for (const value of cells) {
@@ -306,7 +313,11 @@ function svg(tag, attributes, text) {
 
 const chartRedraw = new Map();
 
-function axis(target, count, max, format, title, units, bars = false) {
+// Each execution keeps one number across the page: its position in the displayed range, oldest first.
+let executionNumbers = new Map();
+const executionNumber = (record, index) => executionNumbers.get(record.id) ?? index + 1;
+
+function axis(target, count, max, format, title, units, bars = false, positionLabel = index => index + 1) {
   const ticks = Array.from({ length: 5 }, (_, index) => max * index / 4);
   const left = Math.max(46, ...ticks.map(value => format(value).length * 8 + 14));
   const availableWidth = Math.floor(target.clientWidth || 0);
@@ -331,7 +342,7 @@ function axis(target, count, max, format, title, units, bars = false) {
   }
   const step = Math.max(1, Math.ceil(42 * (count - 1) / span));
   for (let index = 0; index < count; index += step) {
-    chart.append(svg('text', { x: x(index), y: bottom + 22, 'text-anchor': 'middle' }, number(index + 1)));
+    chart.append(svg('text', { x: x(index), y: bottom + 22, 'text-anchor': 'middle' }, number(positionLabel(index))));
   }
   viewport.append(chart);
   const readout = html('p');
@@ -436,7 +447,7 @@ function resultChart(records) {
   let unavailable = false;
   let zero = false;
   for (const [index, record] of records.entries()) {
-    const detail = 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' + record.id;
+    const detail = 'Execution ' + executionNumber(record, index) + ' · ' + date(record.completedAt) + ' · ' + record.id;
     if (!record.counts) {
       unavailable = true;
       gap(plot, x(index), detail + ' · Outcome counts unavailable', false, record);
@@ -470,7 +481,8 @@ function trend(target, records, group, settings) {
       : 'No executions match these filters. Change the filters or widen the range.');
     return;
   }
-  const plot = axis(target, records.length, max(available), tickFormat, title, pairedField ? 'Pass rate' : units);
+  const plot = axis(target, records.length, max(available), tickFormat, title, pairedField ? 'Pass rate' : units, false,
+    index => executionNumber(records[index], index));
   const { chart, x, y } = plot;
   const indexes = new Map(records.map((record, index) => [record.id, index]));
   let hasBreak = false;
@@ -509,11 +521,11 @@ function trend(target, records, group, settings) {
       const outcome = outcomeLegend ? record.outcome : null;
       const dot = svg('circle', { cx: x(index), cy: y(record[field]), r: pairedField ? 6 : 4,
         class: outcome ? 'point ' + outcome : pairedField ? 'point clean-rate' : 'point' });
-      describeMark(plot, dot, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
+      describeMark(plot, dot, 'Execution ' + executionNumber(record, index) + ' · ' + date(record.completedAt) +
         ' · ' + record.id + ' · ' + (outcome ? label(outcome) + ' · ' : '') + units + ': ' + format(record[field]), record);
       if (pairedField && Number.isFinite(record[pairedField])) {
         const overall = svg('circle', { cx: x(index), cy: y(record[pairedField]), r: 3, class: 'point overall-rate' });
-        describeMark(plot, overall, 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) +
+        describeMark(plot, overall, 'Execution ' + executionNumber(record, index) + ' · ' + date(record.completedAt) +
           ' · ' + record.id + ' · Overall pass rate: ' + format(record[pairedField]), record);
       }
     }
@@ -521,7 +533,7 @@ function trend(target, records, group, settings) {
   for (const [index, record] of records.entries()) {
     if (!record.comparison.seriesId || !Number.isFinite(record[field])) {
       hasGap = true;
-      gap(plot, x(index), 'Execution ' + (index + 1) + ' · ' + date(record.completedAt) + ' · ' +
+      gap(plot, x(index), 'Execution ' + executionNumber(record, index) + ' · ' + date(record.completedAt) + ' · ' +
         record.id + ' · ' + (record.comparison.seriesId ? unavailableMetricReason(record) : comparisonReason(record)), false, record);
     }
   }
@@ -686,6 +698,7 @@ function render(data) {
   }
   seriesSelect.disabled = !choices.length;
   table(records);
+  executionNumbers = new Map([...records].reverse().map((record, index) => [record.id, index + 1]));
   resultChart([...records].reverse());
   renderComparison();
   showMatching(data);

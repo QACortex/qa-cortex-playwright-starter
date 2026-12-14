@@ -479,7 +479,9 @@ test('history explains recorded eligibility and presents browser names without c
     outside('filtered', { selection: { ...selection, scope: 'filtered' } }),
     outside('rerun', { executionType: 'failed-test-rerun' }),
     outside('missing', { counts: null, metricsStatus: 'unavailable' }),
-    outside('partial', { metricsStatus: 'partial' })];
+    outside('partial', { metricsStatus: 'partial' }),
+    { ...unguarded, id: 'application', selection: { ...selection, application: 'ledger' } },
+    { ...unguarded, id: 'unrecorded-suite', selection: { ...selection, suite: null } }];
   const namedOptions = { options: { ...options.options, browsers: [browsers.join(',')] } };
   await respond(namedOptions);
   await respond({ records, totals: totals(records.length), groups: [{ id: '1', latestPassRate: 1, series: [
@@ -497,12 +499,14 @@ test('history explains recorded eligibility and presents browser names without c
   const labels = field('rows').children.map(row => row.children[6].children[0].children[1].children.map(item => item.textContent));
   assert.deepEqual(labels, [
     ['Eligible for trends', 'Results and execution coverage were verified.'],
-    ['Comparison unavailable', 'Playwright did not verify that focused tests were forbidden. For a comparable Regression run, use npm run test:regression -- --forbid-only.'],
+    ['Comparison unavailable', 'Playwright did not verify that focused tests were forbidden. For a comparable Settlement run, use npm run test:suite -- settlement --forbid-only.'],
     ['Comparison unavailable', 'Full execution coverage could not be verified.'],
     ['Excluded from trends', 'The execution used a restricted test scope.'],
     ['Excluded from trends', 'Reruns cover recorded failures only.'],
     ['Excluded from trends', 'Native result evidence is unavailable.'],
     ['Excluded from trends', 'Result evidence is incomplete.'],
+    ['Comparison unavailable', 'Playwright did not verify that focused tests were forbidden. For a comparable Settlement run, use npm run test:suite -- settlement --app=ledger --forbid-only.'],
+    ['Comparison unavailable', 'Playwright did not verify that focused tests were forbidden. Run the suite again with --forbid-only to compare it.'],
   ]);
   assert.match(field('pass-rate').children.at(-1).textContent, /One comparable execution/);
 

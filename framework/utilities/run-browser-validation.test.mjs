@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,10 +13,17 @@ test('the browser validation script names every real-browser validation file', (
   const scripts = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).scripts;
   const files = scripts['test:validation:browser'].split(' ').slice(2);
   assert.equal(scripts['test:validation:browser'].split(' ').slice(0, 2).join(' '), 'node framework/utilities/run-browser-validation.mjs');
-  // Every validation file that reads QA_DASHBOARD_TEST_BROWSER is included, and each is also in the full suite.
-  const users = spawnSync('git', ['grep', '-l', 'QA_DASHBOARD_TEST_BROWSER', '--', 'framework/**/*.test.mjs'], {
-    cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
-  if (users.status === 0) assert.deepEqual([...files].sort(), users.stdout.trim().split('\n').sort());
+  // Every validation file that reads QA_DASHBOARD_TEST_BROWSER to launch Chromium is included, and each is also in the
+  // full suite. Files that only pass the variable to child processes, such as this one, are not real-browser tests.
+  // The working tree is scanned directly, so committed and untracked files are treated alike and Git is not required.
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const readers = ['framework', 'automation']
+    .flatMap(folder => readdirSync(join(root, folder), { recursive: true }).map(file => `${folder}/${file.replaceAll('\\', '/')}`))
+    .filter(file => /\.test\.(?:mjs|cjs)$/.test(file) && !file.split('/').includes('node_modules'))
+    // The escaped pattern cannot match its own source text.
+    .filter(file => /process\.env\.QA_DASHBOARD_TEST_BROWSER\b/.test(readFileSync(join(root, file), 'utf8')));
+  assert.ok(readers.length > 0, 'No real-browser validation file was found.');
+  assert.deepEqual([...files].sort(), readers.sort());
   for (const file of files) assert.match(file, /^framework\/(configuration|reporting)\/[a-z-]+\.test\.mjs$/);
   assert.match(scripts['test:validation'], /framework\/configuration\/\*\.test\.mjs framework\/reporting\/\*\.test\.mjs/);
   assert.equal(/QA_DASHBOARD_TEST_BROWSER=|cross-env|\$env:|%[A-Z_]+%/.test(scripts['test:validation:browser']), false);
