@@ -1,6 +1,6 @@
 # QA Cortex Playwright Starter v1.2.1
 
-This patch release stabilises [v1.2.0](release-notes-v1.2.0.md). It fixes execution recovery, dashboard replacement on Windows and the dashboard command line, and adds Windows and real-browser pull request validation. Configuration schema 1 is unchanged, no dependency was upgraded, and no consumer automation changes are required.
+This patch release stabilises [v1.2.0](release-notes-v1.2.0.md). It fixes execution recovery, dashboard replacement on Windows and the dashboard command line, corrects defects found during final acceptance, and adds Windows and real-browser pull request validation. Configuration schema 1 is unchanged, no dependency was upgraded, and no consumer automation changes are required.
 
 ## Execution ownership and lock recovery
 
@@ -20,6 +20,15 @@ This patch release stabilises [v1.2.0](release-notes-v1.2.0.md). It fixes execut
 - Malformed IDs, missing values, duplicate or conflicting options, unsupported options and missing JSON report paths are rejected before anything is written.
 - Unknown, active, orphaned and unverified executions, and finalised gates without a dashboard, each get a specific message. Rebuild commands are suggested only for finalised executions and always use the real execution ID.
 - Expected refusals from the dashboard, report, suite, failed-test and gate commands print one line without a stack trace. Programming errors keep their full diagnostics.
+
+## Final acceptance fixes
+
+- **Authentication state on Windows:** cached authentication state written moments earlier is reused. Windows can report a new file's modification time a few milliseconds ahead of the system clock, and such a session was discarded, forcing an unnecessary sign-in. Sessions dated up to one second ahead are now accepted. Later dates and expired sessions are still regenerated. See [cache lifecycle and security](authentication.md#cache-lifecycle-and-security).
+- **Commit attribution through Windows short paths:** runs and gates record their Git commit when the project folder is reached through a Windows 8.3 short path, such as `C:\Users\RUNNER~1\...` on GitHub-hosted Windows runners. Previously the commit was recorded as unavailable.
+- **Gate History blocked outcomes:** a blocked gate with partial results shows its Blocked outcome and recorded reason. Previously the Outcome cell showed `[object HTMLDivElement] · Partial results`.
+- **Execution numbering:** History charts number each execution once for the whole page, by its position in the displayed range, oldest first. Previously the same run could have different numbers in different charts. Saved records are unchanged.
+- **Comparison guidance:** when a run is left out of comparisons because Playwright did not verify that focused tests were forbidden, History names the command for that run's suite and application, such as `npm run test:suite -- regression --forbid-only`. Previously it always suggested Regression. See [how execution comparisons work](reporting.md#how-execution-comparisons-work).
+- **Saved attachment attribution:** a file a test saved and then attached by path, such as a downloaded invoice, takes its attempt from its recorded attachment copy only when that copy is in the same attempt folder and has identical content. Previously such files were shown with an unavailable attempt. Ambiguous matches remain unavailable. See [verified execution and failure artifacts](reporting.md#verified-execution-and-failure-artifacts).
 
 ## Documentation
 
