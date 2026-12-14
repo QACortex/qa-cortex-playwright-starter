@@ -1,7 +1,7 @@
 <div align="center">
   <h1>QA Cortex Playwright Starter</h1>
   <p>A reusable, configuration-driven test automation framework built on Playwright and TypeScript.</p>
-  <p><strong>Framework v1.2.0</strong></p>
+  <p><strong>Framework v1.2.1</strong></p>
   <p>
     <a href="package.json"><img src="https://img.shields.io/badge/Playwright-45ba4b" alt="Built with Playwright"></a>
     <a href="tsconfig.json"><img src="https://img.shields.io/badge/TypeScript-3178c6" alt="Written in TypeScript"></a>
@@ -168,7 +168,7 @@ Each gate stage writes isolated evidence. When a stage is blocked, subsequent st
 
 Managed runs preserve Playwright HTML, JSON and JUnit results, Allure raw results, and configured failure screenshots, videos, and traces. A dashboard can include matching runtime JSON and eligible PDF evidence.
 
-Run `npm run dashboard` to build and open the local dashboard for the latest independent execution. Use `npm run dashboard -- --run=<run-id>` for a saved independent run or `npm run dashboard -- <gate-id>` for a saved gate. The command generates Allure HTML when the selected execution has raw results and needs a report. Install Java for Allure generation. If generation fails or raw results are unavailable, the dashboard can still show other available reports. If your browser does not open automatically, use the URL printed in the terminal.
+Run `npm run dashboard` to build and open the local dashboard for the latest independent execution. Use `npm run dashboard -- --run=<run-id>` for a saved independent run. Use `npm run dashboard -- --gate=<gate-id>`, or `npm run dashboard -- <gate-id>`, to open a saved gate's dashboard. Gate dashboards are built when the gate finishes and are never rebuilt by this command. If one is missing, the command prints the exact rebuild command, `node framework/dashboard/build-dashboard.mjs --gate=<gate-id>`. See [dashboard troubleshooting](docs/troubleshooting.md#a-dashboard-is-missing-or-was-not-generated). For independent runs, the command generates Allure HTML when the selected execution has raw results and needs a report. Install Java for Allure generation. If generation fails or raw results are unavailable, the dashboard can still show other available reports. If your browser does not open automatically, use the URL printed in the terminal.
 
 - **Execution Overview** shows the selected independent execution, browser and application results, retry counts, individual attempts and their available evidence.
 - **Execution History** shows independent runs, comparable trends and flaky-test insights.
@@ -203,7 +203,7 @@ The [report and dashboard walkthrough](docs/execution-walkthrough.md#3-open-the-
 
 | Workflow | What it runs |
 | --- | --- |
-| [PR Validation](.github/workflows/pr-validation.yml) | On pull requests targeting `main`, installs locked dependencies and runs ESLint, TypeScript checking, framework tests, and Playwright discovery. Application browser tests do not run. |
+| [PR Validation](.github/workflows/pr-validation.yml) | On pull requests targeting `main`, runs on Ubuntu 24.04 and Windows 2025. Installs locked dependencies and runs ESLint, TypeScript checking, framework tests, real-browser dashboard validation in Chromium, and Playwright discovery. Application browser tests do not run. |
 | [QA Cortex Test Automation](.github/workflows/test-automation.yml) | Manual hosted QA or UAT execution. Runs an independent suite, Quick Gate, or Release Gate. Installs browsers for the selected execution, retains run evidence, and supports conditional private Internal artifacts and eligible Public publication. |
 
 [GitHub Actions setup and secrets](docs/github-actions.md) · [GitHub Pages publication](docs/github-pages.md)
@@ -222,6 +222,7 @@ The [report and dashboard walkthrough](docs/execution-walkthrough.md#3-open-the-
 | `npm run test:debug` | Step through tests in Playwright Inspector |
 | `npm run codegen` | Record browser interactions and generate starter code |
 | `npm run check` | Run ESLint, TypeScript checking, and framework validation tests |
+| `npm run test:validation:browser` | Run the real-browser dashboard validation tests in Chromium. Install it first with `npx playwright install chromium` |
 
 [Code generation](docs/code-generation.md) · [Upgrade preview](docs/upgrade-preview.md) · [Run selection and report commands](docs/reporting.md#select-an-isolated-run)
 
@@ -258,10 +259,10 @@ Keep your application changes in consumer-owned configuration, automation, and w
 | Test data | [Environment and test data](docs/test-data-management.md) · [Static and dynamic data](docs/test-data.md) · [Runtime exports](docs/runtime-data-export.md) |
 | Execution and reporting | [Quality gates](docs/quality-gates.md) · [Reporting and analytics](docs/reporting.md) |
 | CI/CD and publication | [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md) |
-| Developer tools and maintenance | [Code scaffolding](docs/code-generation.md) · [Version management](docs/version-management.md) · [Upgrade preview](docs/upgrade-preview.md) · [Historical development roadmap](docs/development-roadmap.md) |
+| Developer tools and maintenance | [Code scaffolding](docs/code-generation.md) · [Version management](docs/version-management.md) · [Upgrade preview](docs/upgrade-preview.md) · [Architecture inventory](docs/architecture-inventory.md) · [Release validation checklist](docs/release-validation-checklist.md) · [Historical development roadmap](docs/development-roadmap.md) |
 
 ## Version, roadmap and licence
 
-**v1.2.0** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
+**v1.2.1** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
 
-[v1.2.0 release notes](docs/release-notes-v1.2.0.md) · [Migrate from v1.1.0](docs/migrate-v1.1-to-v1.2.md) · [v1.1.0 release notes](docs/release-notes-v1.1.0.md) · [Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)
+[v1.2.1 release notes and upgrade from v1.2.0](docs/release-notes-v1.2.1.md) · [v1.2.0 release notes](docs/release-notes-v1.2.0.md) · [Migrate from v1.1.0](docs/migrate-v1.1-to-v1.2.md) · [v1.1.0 release notes](docs/release-notes-v1.1.0.md) · [Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)

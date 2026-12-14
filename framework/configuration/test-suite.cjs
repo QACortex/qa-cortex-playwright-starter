@@ -4,6 +4,8 @@ const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { constants } = require('node:os');
 const { dirname } = require('node:path');
 const { parseArgs } = require('node:util');
+// Selection refusals print one concise line until Playwright starts.
+const acceptRefusals = require('./cli-errors.cjs').reportStartupRefusals();
 const project = require('./project.cjs');
 const { root, settings, resolveApplication } = project;
 const { allocateRun, finishRun } = require('./independent-run.cjs');
@@ -184,6 +186,7 @@ if (hosted && process.env.GITHUB_OUTPUT) {
   appendFileSync(process.env.GITHUB_OUTPUT, `managed_run_id=${run.runId}\n`);
 }
 
+acceptRefusals();
 const child = spawn(process.execPath, [
   require.resolve('@playwright/test/cli'),
   'test',

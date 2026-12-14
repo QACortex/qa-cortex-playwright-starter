@@ -10,7 +10,7 @@ Run `npm run doctor` from the project root to diagnose readiness. [Setup](setup.
 | Project Configuration | The existing project validator, selected environment, configured application directories, `.env` availability and optional consumer preflight by suite |
 | Browser Availability | Executables for configured browsers, including the Chromium headless shell when configured for headless execution |
 | Test Discovery | Credential-free Playwright listing for each suite in `execution.suites`. Counts are test instances across that suite's selected browser projects |
-| Reporting and Storage | Optional Allure CLI and Java, and a temporary write probe for artifact storage |
+| Reporting and Storage | Optional Allure CLI and Java, a temporary write probe for artifact storage, and active, orphaned or unverified executions that never saved a final record. See [Unfinalised executions](troubleshooting.md#unfinalised-executions) |
 
 ## Read the result
 

@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import project from '../configuration/project.cjs';
 import executionOwner from '../configuration/execution-owner.cjs';
+import cliErrors from '../configuration/cli-errors.cjs';
 import { isRunId } from '../utilities/data-export.mts';
 
 const gatePattern = /^gate-[a-f0-9]{32}$/;
@@ -12,6 +13,7 @@ export class DashboardCliError extends Error {
   constructor(message, options) {
     super(message, options);
     this.name = 'DashboardCliError';
+    this.expected = true;
   }
 }
 
@@ -85,17 +87,7 @@ export function generationFailure(kind, id, error) {
     `Retry when the cause is resolved. ${recoveryGuidance(kind, id)}`, { cause: error });
 }
 
-// Framework validation errors and filesystem errors are expected; programming errors keep their stack.
-function expected(error) {
-  return error instanceof DashboardCliError || (error instanceof Error && (error.constructor === Error || typeof error.code === 'string'));
-}
-
+// Expected errors print only their message; programming errors keep their stack.
 export function reportCliError(error) {
-  if (error instanceof SyntaxError) console.error('Invalid report metadata JSON.');
-  else if (!expected(error)) console.error(error);
-  else {
-    console.error(error.message);
-    if (error.cause && !expected(error.cause) && !(error.cause instanceof SyntaxError)) console.error(error.cause);
-  }
-  process.exitCode = 1;
+  cliErrors.reportCliError(error, { syntaxMessage: 'Invalid report metadata JSON.' });
 }

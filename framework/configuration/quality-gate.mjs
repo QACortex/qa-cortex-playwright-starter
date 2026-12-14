@@ -20,6 +20,7 @@ import { publicationPolicy } from '../security/publication-policy.mjs';
 import { createRuntimeRunId } from '../utilities/data-export.mts';
 import suitePreflight from './suite-preflight.cjs';
 import allureGenerations from '../reporting/allure-generations.cjs';
+import cliErrors from './cli-errors.cjs';
 
 const require = createRequire(import.meta.url);
 const { paths } = project.defaults.reporting;
@@ -31,6 +32,8 @@ const safeCliEnvironment = {
   PLAYWRIGHT_HTML_OPEN: 'never', PWDEBUG: '', PWTEST_WATCH: '', FORCE_COLOR: '0',
 };
 
+// Gate selection refusals print one concise line until the gate is allocated.
+const acceptRefusals = cliErrors.reportStartupRefusals();
 const [strategy, ...extra] = process.argv.slice(2);
 if (extra.length) {
   throw new Error('Use npm run gate -- <gate> without execution overrides.');
@@ -69,6 +72,7 @@ try {
   releaseOwner();
   throw error;
 }
+acceptRefusals();
 const cases = new Set();
 const decisions = new Map();
 const hosted = process.env.GITHUB_ACTIONS === 'true';

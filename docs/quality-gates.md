@@ -37,6 +37,29 @@ Each planned instance represents a discovered test case, project and repeat with
 
 On Windows, use Ctrl+C in the gate's console for graceful interruption. The gate saves the affected stage and phase and exits with code 130. Interruption during discovery starts no stage. If the interruption happens during Allure generation after verified browser results have been saved, the gate keeps those results and stops progression. Native Playwright totals can include interrupted attempts under skipped. Gate accounting reports the two separately when evidenced. Forced process termination can prevent the final summary from being written. A saved running summary remains ineligible for trends and approval.
 
+Firefox on Windows has a known, intermittent context-teardown timeout. Under the default Tolerant policy a retry that passes records the test as flaky and the gate can still pass. Under Strict policy the same flaky outcome blocks the gate. See [Firefox context teardown timeout](troubleshooting.md#firefox-context-teardown-timeout-on-windows).
+
+### Exit codes
+
+The gate's exit code reports the saved gate decision and whether the requested dashboard was built.
+
+| Outcome | Exit code |
+| --- | ---: |
+| Gate passed and its dashboard was generated | `0` |
+| Gate blocked by a stage, whether or not its dashboard was generated | `1` |
+| Gate passed but its dashboard could not be generated | `1` |
+| Gate interrupted, for example by Ctrl+C, including when its dashboard could not be generated | `130` |
+| Gate selection refused before any stage started, or the terminal decision could not be saved | `1` |
+| Hosted runs only: the private or Public upload was withheld | `1`, or `2` when the gate was blocked |
+
+A passed gate whose dashboard failed still has a saved, authoritative decision in `terminal.json` and `complete.json`. The nonzero exit code reports the missing dashboard. It does not change or withdraw the decision, and rebuilding the dashboard never reruns tests or alters the outcome. The launcher prints the exact recovery commands with the gate ID, for example:
+
+```text
+Dashboard unavailable. The gate decision was saved. Rebuild the dashboard, then open it:
+  node framework/dashboard/build-dashboard.mjs --gate=gate-0123456789abcdef0123456789abcdef
+  npm run dashboard -- --gate=gate-0123456789abcdef0123456789abcdef
+```
+
 Open **Quality Gates** for ordered stages, the recorded policy, and the exact reason progression stopped. Open the relevant stage for its Playwright and Allure reports, runtime exports, and execution artifacts. Historical gates with no saved policy show it as unavailable.
 
 ## Artifacts and dashboard
@@ -63,29 +86,31 @@ New gates bind the execution identity and recorded policy in `allocation.json` b
 
 If completion is missing or invalid, retain the directory for investigation. Never rename a temporary file into place or reconstruct an approval from stage results. A previous completed gate can still appear in history under its own ID.
 
-The terminal record distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed run ID.
+The terminal record distinguishes planned instances, executed instances, retries and unique cases. A blocked gate identifies its blocking stage and reason. A later stage may have a discovery count even though it was never executed. Open the local dashboard by passing the printed gate ID.
 
 The gate overview shows the recorded stage browser selections and any browsers represented in the available stage results. Local and Internal views show the selected gate ID and Run IDs assigned when stages launch. Older records may have no stage Run ID. Stage cards link to their own reports, runtime data and artifacts when available. The primary blocking reason is retained alongside additional violations supported by the recorded policy and outcome counts.
 
 The dashboard uses the gate ID and ordered stage sequence recorded with the execution. Renaming or removing a gate, including omitting `qualityGates` entirely, leaves its saved dashboards and history readable. See [Execution History](reporting.md#execution-history) for preview access and [comparison eligibility](reporting.md#eligibility-and-coverage) for how blocked stages affect trends.
 
 ```powershell
-node framework/dashboard/preview-dashboard.mjs <run-id>
+npm run dashboard -- --gate=<gate-id>
 ```
+
+`npm run dashboard -- <gate-id>` is equivalent. Opening a gate never regenerates its dashboard. If it has not been generated, the command prints the build command to run first.
 
 Use the stage report links for failures and the stage runtime and evidence link for available downloads. For invalid or missing results, check the original terminal output and the isolated stage directory. A force-killed process may leave the last saved summary in the running state.
 
 ### Recover a local Quick or Release dashboard
 
-If assembly stopped after the terminal decision was saved, use the printed gate ID. Replace the example below with that ID. These commands rebuild and preview the local dashboard from saved evidence without launching tests.
+If assembly stopped after the terminal decision was saved, use the printed gate ID. Replace the example below with that ID. These commands rebuild and open the local dashboard from saved evidence without launching tests.
 
 ```powershell
 $gate = 'gate-0123456789abcdef0123456789abcdef'
 node framework/dashboard/build-dashboard.mjs "--gate=$gate"
-node framework/dashboard/preview-dashboard.mjs "$gate"
+npm run dashboard -- "--gate=$gate"
 ```
 
-Recovery requires a validated terminal gate or a supported completed legacy summary. It cannot approve an incomplete execution or publish a site. A missing or invalid stage report can remain unavailable. Use the original stage directory to investigate. If the dashboard is locked, close the affected files and follow the [report lock guidance](reporting.md#private-dashboard-recovery). Keep the gate directory and all Allure generations.
+The build also accepts the gate ID without `--gate=`. Recovery requires a validated terminal gate or a supported completed legacy summary. An unknown or malformed ID, a gate that is still running, or a gate that never finalized is refused with a message that names the reason. Only a finalized gate is offered a rebuild. See [Unfinalised executions](troubleshooting.md#unfinalised-executions). It cannot approve an incomplete execution or publish a site. A missing or invalid stage report can remain unavailable. Use the original stage directory to investigate. If the dashboard is locked, close the affected files and follow the [report lock guidance](reporting.md#private-dashboard-recovery). Keep the gate directory and all Allure generations.
 
 ## GitHub Actions
 
