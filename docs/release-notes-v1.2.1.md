@@ -27,6 +27,7 @@ This patch release stabilises [v1.2.0](release-notes-v1.2.0.md). It fixes execut
 - [Dashboard troubleshooting](troubleshooting.md#a-dashboard-is-missing-or-was-not-generated), [latest-run lock](troubleshooting.md#the-latest-run-pointer-is-locked) and [Firefox known risk](troubleshooting.md#firefox-context-teardown-timeout-on-windows).
 - [Public content scanning limits](reporting.md#public-content-scanning-limits).
 - A regenerated [architecture inventory](architecture-inventory.md) and a [release validation checklist](release-validation-checklist.md).
+- A [consumer compatibility policy](compatibility-policy.md) that makes v1.2.1 the first consumer compatibility baseline, and a [manual upgrade guide](manual-upgrade.md) covering package merging, documentation comparison and rollback.
 
 ## Validation
 
@@ -49,11 +50,17 @@ This patch release stabilises [v1.2.0](release-notes-v1.2.0.md). It fixes execut
 
 ## Upgrade from v1.2.0
 
-1. Commit or back up consumer-owned files: `config/project.config.ts`, `automation/`, `.env` and any workflow customisations. Keep `artifacts/`.
-2. Preview the change with `npm run framework:upgrade:preview -- --source=<extracted-v1.2.1-folder>`. See [upgrade preview](upgrade-preview.md).
-3. Replace `framework/`, `package.json`, `package-lock.json`, `.github/workflows/pr-validation.yml` and the documentation with the v1.2.1 versions, merging any local changes to the root integration files.
-4. Run `npm ci`, then `npm run framework:version` and confirm version `1.2.1` and a compatible configuration.
-5. Run `npm run check`, then `npx playwright install chromium` and `npm run test:validation:browser`.
-6. Run `npm run doctor`. Review any unfinalised executions it lists before removing anything, following [Unfinalised executions](troubleshooting.md#unfinalised-executions).
+Upgrades are manual. Follow the [manual upgrade guide](manual-upgrade.md), which was verified for this upgrade, and see the [compatibility policy](compatibility-policy.md) for file ownership.
+
+1. Run `npm run doctor`. Review any unfinalised executions it lists before removing anything, following [Unfinalised executions](troubleshooting.md#unfinalised-executions). Then commit your consumer changes and back up the whole project except `node_modules`, including `.env` and `artifacts/`.
+2. Preview the change with `npm run framework:upgrade:preview -- --source=<extracted-v1.2.1-folder>`, adding `--baseline=<extracted-v1.2.0-folder>` if you have one. See [upgrade preview](upgrade-preview.md).
+3. Replace `framework/` as a whole with the v1.2.1 folder.
+4. Merge `package.json`. Keep your package name, version and other identity fields, your own scripts and your own dependencies. Adopt the version-1.2.1 framework scripts, including the new `test:validation:browser`, and the framework dependency ranges, which are unchanged in this release. Then make `package-lock.json` match the merged manifest. Copy the v1.2.1 lockfile only when your dependency declarations match it, and run `npm install --package-lock-only --ignore-scripts` when your package identity or dependencies differ. See [package integration](manual-upgrade.md#packagejson).
+5. Merge `.github/workflows/pr-validation.yml`, keeping any workflow customisations. No other integration file changed in this release.
+6. Update documentation by comparison, not by replacing `docs/` or `README.md`. This release changes `README.md` and 11 files in `docs/`, and adds `compatibility-policy.md`, `manual-upgrade.md`, `release-notes-v1.2.1.md` and `release-validation-checklist.md`. Copy files you have not edited, and merge files you have. See [update documentation](manual-upgrade.md#5-update-documentation).
+7. Run `npm ci` and `npm run framework:version`, and confirm version `1.2.1` and a compatible configuration.
+8. Run `npm run check`, then `npx playwright install chromium` and `npm run test:validation:browser`, then `npm run doctor`.
+
+To roll back, restore the pre-upgrade backup as described in [roll back](manual-upgrade.md#roll-back). This discards executions created after the upgrade unless you preserve them separately.
 
 Saved runs, gates, dashboards and history from v1.2.0 remain readable. Executions left running by v1.2.0 have no owner record and are reported as unverified.

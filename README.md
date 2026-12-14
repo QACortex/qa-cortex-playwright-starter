@@ -259,10 +259,10 @@ Keep your application changes in consumer-owned configuration, automation, and w
 | Test data | [Environment and test data](docs/test-data-management.md) · [Static and dynamic data](docs/test-data.md) · [Runtime exports](docs/runtime-data-export.md) |
 | Execution and reporting | [Quality gates](docs/quality-gates.md) · [Reporting and analytics](docs/reporting.md) |
 | CI/CD and publication | [GitHub Actions](docs/github-actions.md) · [GitHub Pages](docs/github-pages.md) |
-| Developer tools and maintenance | [Code scaffolding](docs/code-generation.md) · [Version management](docs/version-management.md) · [Upgrade preview](docs/upgrade-preview.md) · [Architecture inventory](docs/architecture-inventory.md) · [Release validation checklist](docs/release-validation-checklist.md) · [Historical development roadmap](docs/development-roadmap.md) |
+| Developer tools and maintenance | [Code scaffolding](docs/code-generation.md) · [Version management](docs/version-management.md) · [Compatibility policy](docs/compatibility-policy.md) · [Manual upgrade](docs/manual-upgrade.md) · [Upgrade preview](docs/upgrade-preview.md) · [Architecture inventory](docs/architecture-inventory.md) · [Release validation checklist](docs/release-validation-checklist.md) · [Historical development roadmap](docs/development-roadmap.md) |
 
 ## Version, roadmap and licence
 
-**v1.2.1** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility.
+**v1.2.1** is the version recorded in the [framework manifest](framework/version.json). Run `npm run framework:version` to check the installed version and configuration schema compatibility. v1.2.1 is the first consumer compatibility baseline. See the [compatibility policy](docs/compatibility-policy.md).
 
-[v1.2.1 release notes and upgrade from v1.2.0](docs/release-notes-v1.2.1.md) · [v1.2.0 release notes](docs/release-notes-v1.2.0.md) · [Migrate from v1.1.0](docs/migrate-v1.1-to-v1.2.md) · [v1.1.0 release notes](docs/release-notes-v1.1.0.md) · [Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)
+[v1.2.1 release notes and upgrade from v1.2.0](docs/release-notes-v1.2.1.md) · [Manual upgrade](docs/manual-upgrade.md) · [v1.2.0 release notes](docs/release-notes-v1.2.0.md) · [Migrate from v1.1.0](docs/migrate-v1.1-to-v1.2.md) · [v1.1.0 release notes](docs/release-notes-v1.1.0.md) · [Development roadmap](docs/development-roadmap.md) · [MIT licence](LICENSE)
