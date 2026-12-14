@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
+const { setTimeout: sleep } = require('node:timers/promises');
 const project = require('./project.cjs');
 const { assertArtifactFile } = require('./run-selection.cjs');
 
@@ -42,4 +43,26 @@ function replaceJson(path, value) {
   }
 }
 
-module.exports = { replaceJson };
+// Directory replacement on Windows can fail briefly while a reader, indexer or antivirus scanner holds a file in
+// the tree. Only those sharing failures are retried, for at most about four seconds; every other error is raised.
+const directoryDelays = [50, 100, 200, 400, 800, 1000, 1500];
+const transientCodes = ['EBUSY', 'EPERM'];
+
+async function renameDirectory(from, to, delaysMs = directoryDelays) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return attempt;
+    } catch (error) {
+      if (process.platform !== 'win32' || !transientCodes.includes(error.code) || attempt >= delaysMs.length) throw error;
+      await sleep(delaysMs[attempt]);
+    }
+  }
+}
+
+// Removes a derived tree. Node retries EBUSY, EMFILE, ENFILE, ENOTEMPTY and EPERM with a linear back-off.
+function removeTree(path) {
+  fs.rmSync(path, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+}
+
+module.exports = { replaceJson, renameDirectory, removeTree };

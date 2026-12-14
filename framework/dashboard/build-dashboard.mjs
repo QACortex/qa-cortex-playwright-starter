@@ -1,5 +1,5 @@
 import { readGate } from '../configuration/gate-terminal.mjs';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import project from '../configuration/project.cjs';
 import runSelection from '../configuration/run-selection.cjs';
@@ -13,6 +13,10 @@ import { recordedFrameworkVersion } from '../utilities/version.mjs';
 import { collectPrivateReports, collectRuntimeData, regularFile } from '../reporting/dashboard-artifacts.mjs';
 import { additionalGateViolations, gateAccounting, readTestInstances, stageAccounting } from '../configuration/gate-results.mjs';
 import gatePolicy from '../configuration/gate-policy.cjs';
+import executionOwner from '../configuration/execution-owner.cjs';
+import replaceFiles from '../configuration/replace-json.cjs';
+
+const { renameDirectory, removeTree } = replaceFiles;
 
 const browsers = project.settings.execution.browsers;
 const resultKeys = { expected: 'passed', unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' };
@@ -214,14 +218,73 @@ export function independentDashboardDestination(mode, run) {
   return runSelection.artifact(run, 'dashboard', mode);
 }
 
-// Private readers keep the current tree while the replacement is being built.
-// A failed handoff restores the prior tree. Only derived, isolated output is removed.
+const stagingPrefix = '.build-';
+const stagingEntries = new Set(['.owner', 'next', 'prior', 'rejected']);
+
+// A complete dashboard is a real directory of regular files with a non-empty index and readable summary data.
+function validDashboard(path) {
+  try {
+    if (!lstatSync(path).isDirectory()) return false;
+    runSelection.assertArtifactTree(path);
+    if (!runSelection.assertArtifactFile(resolve(path, 'index.html')).size) return false;
+    JSON.parse(readFileSync(resolve(path, 'data/execution-summary.json'), 'utf8'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Runs under the selected execution's report lock. A staging folder is recovered only when its recorded builder on
+// this host has exited and it holds nothing but staging directories. A previous dashboard left after a failed
+// rollback is restored when the live dashboard is missing, and is removed only once a valid live dashboard exists.
+// Active, foreign, ambiguous and earlier-version folders, links and unexpected content are never changed.
+async function recoverStaging(parent, output) {
+  const kept = [];
+  for (const entry of readdirSync(parent, { withFileTypes: true })) {
+    if (!entry.name.startsWith(stagingPrefix)) continue;
+    const work = resolve(parent, entry.name);
+    const owner = entry.isDirectory() ? executionOwner.inspectOwner(resolve(work, '.owner')) : { state: 'ambiguous' };
+    if (owner.state === 'active') continue;
+    let entries = null;
+    try { entries = readdirSync(work, { withFileTypes: true }); } catch { /* Kept below. */ }
+    if (owner.state !== 'dead' || !entries?.every(item => item.isDirectory() && stagingEntries.has(item.name))) {
+      kept.push(work);
+      continue;
+    }
+    const prior = resolve(work, 'prior');
+    try {
+      if (!existsSync(output) && validDashboard(prior)) {
+        await renameDirectory(prior, output);
+        console.warn('Restored the previous dashboard from ' + work + '.');
+      }
+      if (existsSync(prior) && !validDashboard(output)) {
+        kept.push(work);
+        continue;
+      }
+      runSelection.assertArtifactTree(work);
+      for (const name of ['next', 'rejected', 'prior']) removeTree(resolve(work, name));
+      removeTree(work);
+    } catch {
+      kept.push(work);
+    }
+  }
+  if (kept.length) {
+    console.warn('Kept dashboard staging folders that may be in use or hold the only copy of a dashboard: ' +
+      kept.join(', ') + '. When no dashboard build is running, move a "prior" folder back to ' + output +
+      ' if that dashboard is missing, then delete the staging folder.');
+  }
+}
+
+// Private readers keep the current tree while the replacement is being built. The previous tree is discarded only
+// after the new one is live and valid. A failed handoff restores the previous tree, or keeps it for recovery.
 async function assemblePrivate(output, build) {
   const parent = dirname(output);
   project.assertArtifactPath(parent);
   mkdirSync(parent, { recursive: true });
   runSelection.assertArtifactTree(output);
-  const work = mkdtempSync(resolve(parent, '.build-'));
+  await recoverStaging(parent, output);
+  const work = mkdtempSync(resolve(parent, stagingPrefix));
+  const disown = executionOwner.claimDirectory(resolve(work, '.owner'));
   const next = resolve(work, 'next');
   const prior = resolve(work, 'prior');
   let preserve = false;
@@ -233,27 +296,38 @@ async function assemblePrivate(output, build) {
     JSON.parse(readFileSync(resolve(next, 'data/execution-summary.json'), 'utf8'));
     if (existsSync(output)) {
       runSelection.assertArtifactTree(output);
-      renameSync(output, prior);
+      await renameDirectory(output, prior);
       preserve = true;
     }
     try {
-      renameSync(next, output);
+      await renameDirectory(next, output);
+      if (!validDashboard(output)) {
+        await renameDirectory(output, resolve(work, 'rejected'));
+        throw new Error('The replaced dashboard failed validation.');
+      }
       preserve = false;
     } catch (error) {
       if (preserve) {
         try {
-          renameSync(prior, output);
+          await renameDirectory(prior, output);
           preserve = false;
         } catch {
-          console.warn('Previous dashboard retained in ' + prior + '. Rebuild from the selected execution.');
+          console.warn('Dashboard replacement and rollback both failed. The previous dashboard is kept in ' + prior +
+            '. Close programs using files in ' + output + ' and rebuild: the next build restores it automatically.' +
+            ' To restore it manually, move that folder to ' + output + '.');
         }
       }
       throw error;
     }
   } finally {
+    disown();
     if (!preserve) {
-      try { rmSync(work, { recursive: true, force: true }); }
-      catch { console.warn('Could not remove private dashboard staging files. Close open report files and retry cleanup.'); }
+      try {
+        for (const name of ['next', 'rejected', 'prior']) removeTree(resolve(work, name));
+        removeTree(work);
+      } catch {
+        console.warn('Could not remove dashboard staging files in ' + work + '. The next dashboard build removes them.');
+      }
     }
   }
 }
@@ -658,7 +732,7 @@ async function writeGateDashboard(gate, mode, decisions, output, manifest) {
       if (!privateStage) {
         project.assertArtifactPath(destination);
         mkdirSync(dirname(destination), { recursive: true });
-        renameSync(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
+        await renameDirectory(project.gatePath(gate.runId, suite, 'dashboard', mode), destination);
       }
       for (const name of ['playwright', 'allure']) if (result.reports[name]) view.reports[name] = `./${stagePath}/${name}/`;
       view.dashboard = `./${stagePath}/`;
@@ -670,7 +744,7 @@ async function writeGateDashboard(gate, mode, decisions, output, manifest) {
     } catch {
       if (privateStage && existsSync(destination)) {
         runSelection.assertArtifactTree(destination);
-        rmSync(destination, { recursive: true });
+        removeTree(destination);
       }
       console.warn('Stage dashboard unavailable for ' + suite + '.');
     }

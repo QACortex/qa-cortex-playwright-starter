@@ -212,4 +212,13 @@ function findUnfinalisedExecutions(artifactRoot) {
   return found;
 }
 
-module.exports = { acquireOwnedLock, claimExecution, findUnfinalisedExecutions, inspectOwner, hostIdentity, recoverDeadOwner };
+// Marks a directory, such as dashboard staging, as owned by this process. The returned function keeps the marker but
+// stops treating it as this process's own, so a later build in this or another process may recover the directory.
+function claimDirectory(path) {
+  mkdirSync(path);
+  const owner = createOwnerName();
+  mkdirSync(join(path, owner));
+  return () => ownedMarkers.delete(owner);
+}
+
+module.exports = { acquireOwnedLock, claimDirectory, claimExecution, findUnfinalisedExecutions, inspectOwner, hostIdentity, recoverDeadOwner };

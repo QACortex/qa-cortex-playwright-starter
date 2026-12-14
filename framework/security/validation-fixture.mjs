@@ -113,3 +113,37 @@ export function saveLegacyGate(root, input) {
   return gate;
 }
 
+// Preloaded with --import into a dashboard or gate command for deterministic filesystem fault injection. It fails
+// selected directory renames with the requested error code and appends each classified rename attempt to FAULT_LOG.
+// "times" of -1 fails every attempt. A rule with "corrupt" lets the rename succeed and then empties the new index.html.
+// Child processes that inherit it record nothing unless they rename dashboards.
+export const renameFaultInjector = `
+import fs from 'node:fs';
+import { basename, dirname } from 'node:path';
+const plan = JSON.parse(process.env.FAULTS ?? '[]');
+const rename = fs.renameSync;
+function classify(from, to) {
+  if (basename(from) === 'next') return 'next-output';
+  if (basename(to) === 'prior') return 'output-prior';
+  if (basename(from) === 'prior') return 'prior-output';
+  if (basename(to) === 'rejected') return 'output-rejected';
+  if (basename(from) === 'public' && basename(dirname(from)) === 'dashboard') return 'stage';
+  return null;
+}
+fs.renameSync = (from, to) => {
+  const kind = classify(String(from), String(to));
+  const rule = kind && plan.find(item => item.kind === kind && item.times !== 0);
+  if (kind) fs.appendFileSync(process.env.FAULT_LOG, kind + (rule ? ':' + (rule.code ?? 'corrupt') : '') + '\\n');
+  if (rule?.corrupt) {
+    rule.times = 0;
+    rename(from, to);
+    fs.writeFileSync(to + '/index.html', '');
+    return;
+  }
+  if (rule) {
+    if (rule.times > 0) rule.times--;
+    throw Object.assign(new Error(rule.code + ': injected rename failure'), { code: rule.code });
+  }
+  return rename(from, to);
+};
+`;

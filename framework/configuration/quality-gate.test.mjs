@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances, stageAccounting } from './gate-results.mjs';
-import { saveLegacyGate, repository, syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
+import { renameFaultInjector, saveLegacyGate, repository, syntheticProject, syntheticSettings } from '../security/validation-fixture.mjs';
 import { loadFrameworkVersion } from '../utilities/version.mjs';
 
 const strict = { failOnFlaky: true, failOnSkipped: true };
@@ -555,6 +556,41 @@ test('T08 hosted launch binds packages to current stages and separates failed ou
     assert.equal(stale.line, initial);
     assert.ok(!existsSync(stale.packageRoot));
   }
+});
+
+test('public stage dashboard replacement retries sharing failures and never changes the gate decision', () => {
+  const { fixture } = gateFixture();
+  const policy = join(fixture.root, 'automation', 'synthetic-policy.mjs');
+  writeFileSync(policy, readFileSync(policy, 'utf8').replace('demoCredentialsApproved: () => false', 'demoCredentialsApproved: () => true'));
+  const inject = join(fixture.root, 'inject.mjs');
+  writeFileSync(inject, renameFaultInjector);
+  const hosted = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository, GITHUB_REF: 'refs/heads/main',
+    GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_SHA: 'a'.repeat(40), EXECUTION_STRATEGY: 'quick' };
+  function run(attempt, faults) {
+    const output = join(fixture.root, 'github-output-' + attempt);
+    const log = join(fixture.root, 'faults-' + attempt + '.log');
+    writeFileSync(output, '');
+    const result = execute(fixture.root, 'quick', { ...hosted, GITHUB_OUTPUT: output, GITHUB_RUN_ATTEMPT: String(attempt),
+      NODE_OPTIONS: '--import=' + pathToFileURL(inject).href, FAULTS: JSON.stringify(faults), FAULT_LOG: log });
+    return { ...result, line: readFileSync(output, 'utf8'), site: join(fixture.root, 'artifacts/hosted-gates/1234-' + attempt, 'public'),
+      renames: existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [],
+      terminal: result.root && JSON.parse(readFileSync(join(result.root, 'terminal.json'), 'utf8')) };
+  }
+  if (process.platform === 'win32') {
+    const retried = run(1, [{ kind: 'stage', code: 'EPERM', times: 2 }]);
+    assert.equal(retried.line, 'gate_handoff=public-1234-1-passed\n', retried.output);
+    assert.deepEqual(retried.renames, ['stage:EPERM', 'stage:EPERM', 'stage', 'stage']);
+    assert.equal(retried.terminal.status, 'passed');
+    for (const suite of ['smoke', 'sanity']) assert.ok(existsSync(join(retried.site, suite, 'data/execution-summary.json')), suite);
+  }
+  const persistent = run(2, [{ kind: 'stage', code: 'EPERM', times: -1 }]);
+  // Exhausted retries make the stage dashboards unavailable and withhold the upload. The recorded decision stands and
+  // the existing dashboard-failure exit code applies.
+  assert.equal(persistent.code, 1);
+  assert.equal(persistent.line, '');
+  assert.deepEqual(persistent.renames, Array(2 * (process.platform === 'win32' ? 8 : 1)).fill('stage:EPERM'));
+  assert.equal(persistent.terminal.status, 'passed');
+  assert.match(persistent.output, /Stage dashboard unavailable for smoke\.[\s\S]*Stage dashboard unavailable for sanity\.[\s\S]*Gate upload withheld/);
 });
 
 test('T08 rejects post-build substitutions, stale attempts, missing approval and output I/O faults', () => {
