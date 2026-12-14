@@ -538,6 +538,9 @@ test('T08 hosted launch binds packages to current stages and separates failed ou
   assert.equal(unavailable.line, '');
   assert.equal(unavailable.code, 1);
   assert.equal(JSON.parse(readFileSync(join(unavailable.root, 'terminal.json'))).status, 'passed');
+  // The failure names the exact local recovery commands for this gate.
+  assert.ok(unavailable.output.includes('Dashboard unavailable. The gate decision was saved. Rebuild the dashboard, then open it:\n' +
+    `  node framework/dashboard/build-dashboard.mjs --gate=${unavailable.run}\n  npm run dashboard -- --gate=${unavailable.run}`), unavailable.output);
   const diagnostics = run(8, { PROBE_DASHBOARD_FAILURE: '1', PRIVATE_DIAGNOSTICS: 'true' });
   assert.equal(diagnostics.code, 1);
   assert.equal(diagnostics.line, 'gate_handoff=internal-1234-8-diagnostics\n');

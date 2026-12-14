@@ -14,6 +14,7 @@ import runSelection from './run-selection.cjs';
 import executionGit from './execution-git.cjs';
 import { emptyCounts, evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
+import { recoveryGuidance } from '../dashboard/dashboard-cli.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import { createRuntimeRunId } from '../utilities/data-export.mts';
@@ -306,7 +307,7 @@ async function finishGate() {
     await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null, manifest });
     built = true;
   } catch (error) {
-    console.error('Dashboard unavailable. The gate decision was saved. Rebuild locally with --gate=' + runId);
+    console.error('Dashboard unavailable. The gate decision was saved. ' + recoveryGuidance('gate', runId));
     if (!hosted || privateDiagnostics) console.error(error);
     process.exitCode = 1;
   }

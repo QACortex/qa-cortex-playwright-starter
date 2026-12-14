@@ -188,25 +188,52 @@ function readSmallJson(path) {
 
 const classification = { active: 'active', dead: 'orphaned' };
 
+const folderName = kind => kind === 'run' ? 'runs' : 'quality-gates';
+
+// A run is unfinalised while its summary is running. A gate is unfinalised without complete.json, or, for gates saved
+// before terminal records existed, while its summary is running.
+function unfinalised(artifactRoot, kind, id) {
+  const folder = join(artifactRoot, folderName(kind), id);
+  if (kind === 'run') return readSmallJson(join(folder, 'summary.json'))?.status === 'running';
+  if (lstatSync(join(folder, 'allocation.json'), { throwIfNoEntry: false })?.isFile()) {
+    return !lstatSync(join(folder, 'complete.json'), { throwIfNoEntry: false });
+  }
+  return readSmallJson(join(folder, 'summary.json'))?.status === 'running';
+}
+
+function ownerState(artifactRoot, kind, id) {
+  const owner = inspectOwner(join(ownerRoot(artifactRoot, folderName(kind)), id));
+  return { state: classification[owner.state] ?? 'owner-unknown', owner: owner.state, pid: owner.pid };
+}
+
+// Classifies one saved execution as missing, finalised, active, orphaned or owner-unknown. Read-only.
+function executionState(artifactRoot, kind, id) {
+  if (!(kind === 'run' ? runIdPattern : gateIdPattern).test(id)) throw new Error('Invalid execution selection.');
+  if (!lstatSync(join(artifactRoot, folderName(kind), id), { throwIfNoEntry: false })) return { state: 'missing' };
+  return unfinalised(artifactRoot, kind, id) ? ownerState(artifactRoot, kind, id) : { state: 'finalised' };
+}
+
+// Explains why an unfinalised execution cannot be used, with the matching recovery guidance.
+function unfinalisedMessage(kind, id, { state, pid }) {
+  const label = (kind === 'run' ? 'Run ' : 'Gate ') + id;
+  const guide = 'See docs/troubleshooting.md#unfinalised-executions.';
+  if (state === 'active') return label + ' is still running (PID ' + pid + '). Wait for it to finish, then retry.';
+  if (state === 'orphaned') {
+    return label + ' did not finalize: its process (PID ' + pid + ') stopped before saving a final record. ' +
+      'It cannot be rebuilt or reported. Run npm run doctor for details. ' + guide;
+  }
+  return label + ' did not finalize and its owner cannot be verified, for example because it was started by an ' +
+    'earlier version or on another host. It cannot be rebuilt or reported. Confirm no QA Cortex process still uses it. ' + guide;
+}
+
 // Lists executions that never wrote their final record. Read-only: it never repairs, completes or deletes anything.
 // Unreadable summaries are left to the commands that read them.
 function findUnfinalisedExecutions(artifactRoot) {
   const found = [];
-  const add = (kind, id) => {
-    const owner = inspectOwner(join(ownerRoot(artifactRoot, kind === 'run' ? 'runs' : 'quality-gates'), id));
-    found.push({ kind, id, state: classification[owner.state] ?? 'owner-unknown', owner: owner.state, pid: owner.pid });
-  };
-  for (const entry of realDirectories(join(artifactRoot, 'runs'))) {
-    if (!runIdPattern.test(entry.name)) continue;
-    if (readSmallJson(join(artifactRoot, 'runs', entry.name, 'summary.json'))?.status === 'running') add('run', entry.name);
-  }
-  for (const entry of realDirectories(join(artifactRoot, 'quality-gates'))) {
-    if (!gateIdPattern.test(entry.name)) continue;
-    const gate = join(artifactRoot, 'quality-gates', entry.name);
-    if (lstatSync(join(gate, 'allocation.json'), { throwIfNoEntry: false })?.isFile()) {
-      if (!lstatSync(join(gate, 'complete.json'), { throwIfNoEntry: false })) add('gate', entry.name);
-    } else if (readSmallJson(join(gate, 'summary.json'))?.status === 'running') {
-      add('gate', entry.name);
+  for (const kind of ['run', 'gate']) {
+    for (const entry of realDirectories(join(artifactRoot, folderName(kind)))) {
+      if (!(kind === 'run' ? runIdPattern : gateIdPattern).test(entry.name)) continue;
+      if (unfinalised(artifactRoot, kind, entry.name)) found.push({ kind, id: entry.name, ...ownerState(artifactRoot, kind, entry.name) });
     }
   }
   return found;
@@ -221,4 +248,7 @@ function claimDirectory(path) {
   return () => ownedMarkers.delete(owner);
 }
 
-module.exports = { acquireOwnedLock, claimDirectory, claimExecution, findUnfinalisedExecutions, inspectOwner, hostIdentity, recoverDeadOwner };
+module.exports = {
+  acquireOwnedLock, claimDirectory, claimExecution, executionState, findUnfinalisedExecutions, inspectOwner, hostIdentity,
+  recoverDeadOwner, unfinalisedMessage,
+};

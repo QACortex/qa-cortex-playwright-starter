@@ -15,6 +15,7 @@ import { additionalGateViolations, gateAccounting, readTestInstances, stageAccou
 import gatePolicy from '../configuration/gate-policy.cjs';
 import executionOwner from '../configuration/execution-owner.cjs';
 import replaceFiles from '../configuration/replace-json.cjs';
+import { assertDashboardEligible, DashboardCliError, generationFailure, parseDashboardArguments, reportCliError } from './dashboard-cli.mjs';
 
 const { renameDirectory, removeTree } = replaceFiles;
 
@@ -769,34 +770,39 @@ async function writeGateDashboard(gate, mode, decisions, output, manifest) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const { id, remaining } = runSelection.runArguments(process.argv.slice(2), { allowPositionals: true });
-    if (remaining.length === 1 && remaining[0].startsWith('--gate=') && id === undefined) {
+    const selection = parseDashboardArguments(process.argv.slice(2), { reports: true });
+    if (selection.gate) {
       if (process.env.GITHUB_ACTIONS === 'true' || process.env.QA_CORTEX_HOSTED_REPORT === '1' ||
-          (process.env.REPORT_MODE ?? 'local') !== 'local') throw new Error('Gate recovery requires a local dashboard.');
-      const output = await buildGateDashboard({ runId: remaining[0].slice(7) }, 'local', new Map());
+          (process.env.REPORT_MODE ?? 'local') !== 'local') throw new DashboardCliError('Gate recovery requires a local dashboard.');
+      assertDashboardEligible('gate', selection.gate);
+      let output;
+      try {
+        output = await buildGateDashboard({ runId: selection.gate }, 'local', new Map());
+      } catch (error) {
+        throw generationFailure('gate', selection.gate, error);
+      }
       console.log('Recovered local gate dashboard at ' + output);
-    } else await buildFromReport(id, remaining);
+      console.log('Open it with: npm run dashboard -- --gate=' + selection.gate);
+    } else await buildFromReport(selection);
   } catch (error) {
-    console.error(error instanceof SyntaxError ? 'Invalid report metadata JSON.' : error.message);
-    process.exitCode = 1;
+    reportCliError(error);
   }
 }
 
-async function buildFromReport(id, remaining) {
-  if (remaining.length > 1 || (id !== undefined && remaining.length) || remaining[0]?.startsWith('--')) {
-    throw new Error('Specify either --run=<run-id> or a standalone JSON report path.');
-  }
-  const [jsonPath] = remaining;
-  if (jsonPath && resolve(jsonPath).startsWith(project.artifactPath('runs') + sep)) {
-    throw new Error('Use --run=<run-id> to build from an isolated execution.');
+async function buildFromReport({ run: id, report: jsonPath }) {
+  if (jsonPath && jsonPath.startsWith(project.artifactPath('runs') + sep)) {
+    throw new DashboardCliError('Use --run=<run-id> to build from an isolated execution.');
   }
   const hosted = process.env.QA_CORTEX_HOSTED_REPORT === '1' ||
     (process.env.GITHUB_ACTIONS === 'true' && process.env.REPORT_MODE === 'public');
-  if (hosted && jsonPath) throw new Error('Hosted dashboards require an explicit run ID.');
+  if (hosted && jsonPath) throw new DashboardCliError('Hosted dashboards require an explicit run ID.');
+  if (!hosted && id !== undefined) assertDashboardEligible('run', id);
   const run = hosted ? runSelection.selectHostedRun(id) : jsonPath ? null : runSelection.selectRun(id);
   const release = runSelection.lockArtifacts(run);
   try {
     await generate({ jsonPath, run });
+  } catch (error) {
+    throw run && !hosted && !(error instanceof SyntaxError) ? generationFailure('run', run.runId, error) : error;
   } finally {
     release();
   }

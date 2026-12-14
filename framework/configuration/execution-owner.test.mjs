@@ -251,7 +251,7 @@ test('forced termination leaves an orphaned run that is detected, refused with g
   const evidence = readFileSync(summary);
   assert.deepEqual(findUnfinalisedExecutions(artifacts), [{ kind: 'run', id, state: 'orphaned', owner: 'dead', pid: child.pid }]);
   assert.throws(() => selection.lockArtifacts(selection.selectRun(id)),
-    /did not finalize\. Run npm run doctor .*docs\/troubleshooting\.md#unfinalised-executions/);
+    new RegExp(`^Error: Run ${id} did not finalize: its process \\(PID ${child.pid}\\) stopped before saving a final record\\. .*npm run doctor.*docs/troubleshooting\\.md#unfinalised-executions\\.$`));
   // Later runs finalise normally and are unaffected by the orphan.
   const later = start();
   runs.recordRunOutcome(later, 'passed', ['chromium']);
