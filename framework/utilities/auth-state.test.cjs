@@ -99,6 +99,35 @@ test('missing, expired, malformed and invalid sessions regenerate safely', async
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
+test('cached state is reused up to one second future-dated and before expiry, and regenerated beyond either bound', async t => {
+  const app = await fixture({ ...enable, reuse: 'shared' });
+  const auth = callbacks();
+  await app.getAuthState(app.scope, auth);
+  const file = join(app.directory, readdirSync(app.directory)[0]);
+  const written = Date.parse('2026-12-15T00:00:00.000Z');
+  const maxAgeMs = enable.maxAgeMinutes * 60_000;
+  // Each clock reading is relative to the state's modification time.
+  for (const [offset, reused] of [[-1000, true], [-1001, false], [maxAgeMs - 1, true], [maxAgeMs, false]]) {
+    utimesSync(file, new Date(written), new Date(written));
+    assert.equal(statSync(file).mtimeMs, written);
+    const before = auth.logins;
+    const clock = t.mock.method(Date, 'now', () => written + offset);
+    const value = await app.getAuthState(app.scope, auth);
+    clock.mock.restore();
+    assert.equal(auth.logins - before, reused ? 0 : 1, 'clock offset ' + offset + ' ms');
+    assert.equal(value.cookies[0].value, secret);
+  }
+  // A state written moments earlier is reused with the real clock, whose reading can trail the file time on Windows.
+  const fresh = callbacks();
+  const scope = { ...app.scope, runId: randomUUID() };
+  for (let index = 0; index < 50; index++) {
+    await app.cleanAuthRun(scope.runId);
+    await app.getAuthState(scope, fresh);
+    await app.getAuthState({ ...scope, parallelIndex: 1 }, fresh);
+    assert.equal(fresh.logins, index + 1);
+  }
+});
+
 test('unsafe aliases, links and authentication failures fail without exposing values', async () => {
   const app = await fixture(enable);
   const auth = callbacks();
