@@ -84,6 +84,48 @@ test('error contexts keep separate attempts and use portable Windows dashboard p
   assert.ok(archived.artifacts.every(item => item.retry === undefined));
 });
 
+test('a saved document takes its attempt only from an identical recorded attachment copy in its own attempt folder', t => {
+  const root = rootFor(t);
+  const reports = join(root, 'reports');
+  mkdirSync(join(reports, 'playwright'), { recursive: true });
+  const save = (name, content) => {
+    mkdirSync(join(root, 'test-results', name, '..'), { recursive: true });
+    writeFileSync(join(root, 'test-results', name), content);
+  };
+  save('case/invoice.pdf', '%PDF-first');
+  save('case/attachments/order-invoice-1.pdf', '%PDF-first');
+  save('case/changed.pdf', '%PDF-changed');
+  save('case-retry1/invoice.pdf', '%PDF-retry');
+  save('case-retry1/attachments/order-invoice-2.pdf', '%PDF-retry');
+  save('loose.pdf', '%PDF-first');
+  save('shared/document.pdf', '%PDF-shared');
+  save('shared/attachments/first.pdf', '%PDF-shared');
+  save('shared/attachments/second.pdf', '%PDF-shared');
+  const attach = path => ({ name: 'Order Invoice', contentType: 'application/pdf', path: 'test-results/' + path });
+  const report = reportFor('passed');
+  const [spec] = report.suites[0].specs;
+  spec.id = 'invoice-case';
+  spec.tests[0].status = 'flaky';
+  spec.tests[0].results = [
+    { retry: 0, status: 'failed', startTime: attemptAt,
+      attachments: [attach('case/attachments/order-invoice-1.pdf'), attach('shared/attachments/first.pdf')] },
+    { retry: 1, status: 'passed', startTime: attemptAt,
+      attachments: [attach('case-retry1/attachments/order-invoice-2.pdf'), attach('shared/attachments/second.pdf')] },
+  ];
+  const summary = { reportIntegrity: true, artifacts: [], reports: {}, reportStatus: {} };
+  collectPrivateReports(reports, new Map(), summary, { report, runId: raw.runId });
+  const owner = name => {
+    const item = summary.artifacts.find(artifact => artifact.sourcePath === 'test-results/' + name);
+    return item.testId === undefined ? 'unavailable' : [item.testId, item.browser, item.retry, item.attemptOutcome, item.finalOutcome];
+  };
+  assert.deepEqual(owner('case/invoice.pdf'), ['invoice-case', 'chromium', 0, 'failed', 'flaky']);
+  assert.deepEqual(owner('case-retry1/invoice.pdf'), ['invoice-case', 'chromium', 1, 'passed', 'flaky']);
+  assert.equal(owner('case/changed.pdf'), 'unavailable');
+  assert.equal(owner('loose.pdf'), 'unavailable');
+  assert.equal(owner('shared/document.pdf'), 'unavailable');
+  assert.deepEqual(owner('shared/attachments/first.pdf'), ['invoice-case', 'chromium', 0, 'failed', 'flaky']);
+});
+
 test('managed evidence survives missing HTML and pairs relocated saved attachment paths without guessing', t => {
   const root = rootFor(t);
   const scope = 'artifacts/runs/' + raw.runId;

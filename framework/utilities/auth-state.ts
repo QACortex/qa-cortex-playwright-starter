@@ -22,6 +22,9 @@ type AuthCallbacks = {
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const alias = /^[a-z0-9][a-z0-9_.-]{0,63}$/i;
 const maxBytes = 8 * 1024 * 1024;
+// On Windows a file just written can report a modification time a few milliseconds later than Date.now().
+// State dated up to one second ahead is current; anything later is rejected. Expiry is unchanged.
+const futureToleranceMs = 1000;
 
 function runDirectory(runId: string): string {
   if (typeof runId !== 'string' || !uuid.test(runId)) throw new Error('Authentication requires a UUID v4 run ID.');
@@ -55,7 +58,7 @@ async function fileStat(path: string) {
 async function readState(path: string, maxAgeMs: number): Promise<AuthState | undefined> {
   const stat = await fileStat(path);
   const now = Date.now();
-  if (!stat || stat.size > maxBytes || Math.floor(stat.mtimeMs) > now || now - stat.mtimeMs >= maxAgeMs) return;
+  if (!stat || stat.size > maxBytes || stat.mtimeMs - now > futureToleranceMs || now - stat.mtimeMs >= maxAgeMs) return;
   const handle = await open(path, 'r');
   try {
     const opened = await handle.stat();

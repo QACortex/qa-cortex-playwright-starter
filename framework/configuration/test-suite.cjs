@@ -4,6 +4,8 @@ const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const { constants } = require('node:os');
 const { dirname } = require('node:path');
 const { parseArgs } = require('node:util');
+// Selection refusals print one concise line until Playwright starts.
+const acceptRefusals = require('./cli-errors.cjs').reportStartupRefusals();
 const project = require('./project.cjs');
 const { root, settings, resolveApplication } = project;
 const { allocateRun, finishRun } = require('./independent-run.cjs');
@@ -118,6 +120,9 @@ if (managed && (reporters.length || hasOption('output', 'add-reporter', 'ui', 'u
 if (rerun && (isList || hasOption('help', 'h', 'last-failed', 'last-failed-file', 'pass-with-no-tests'))) {
   throw new Error('Use test:failed to execute recorded failures. Use a suite command for discovery.');
 }
+if (source?.status === 'running') {
+  throw new Error('The source run is still running or did not finalize, so its failures cannot be replayed. Run npm run doctor to check whether it is active or orphaned. See docs/troubleshooting.md#unfinalised-executions.');
+}
 if (source && (source.status !== 'completed' || !source.browsers?.length ||
     source.browsers.some(browser => !settings.execution.browsers.includes(browser)))) {
   throw new Error('The source must be a completed run with compatible browser selection.');
@@ -181,6 +186,7 @@ if (hosted && process.env.GITHUB_OUTPUT) {
   appendFileSync(process.env.GITHUB_OUTPUT, `managed_run_id=${run.runId}\n`);
 }
 
+acceptRefusals();
 const child = spawn(process.execPath, [
   require.resolve('@playwright/test/cli'),
   'test',

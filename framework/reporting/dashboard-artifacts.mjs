@@ -105,6 +105,23 @@ function attachmentAttempts(report, resultsRoot, mappings, reportIntegrity, mana
   return attempts;
 }
 
+const parentFolder = name => name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
+
+// Playwright copies a file attached by path into the attempt's attachments folder and records only that copy.
+// The original keeps the recorded attempt only when that copy, in the same attempt folder, has identical bytes.
+// A file matching several attempts, or none, stays unattributed.
+function copiedAttachmentAttempt(name, bytes, attempts, tree) {
+  const folder = parentFolder(name);
+  const attachments = (folder ? folder + '/' : '') + 'attachments';
+  let match;
+  for (const [path, attempt] of attempts) {
+    if (!attempt || parentFolder(path) !== attachments || !tree.get(path)?.equals(bytes)) continue;
+    if (match && match !== attempt) return undefined;
+    match = attempt;
+  }
+  return match;
+}
+
 function evidencePath(output, name) {
   const path = 'artifacts/test-results/' + name;
   if (process.platform !== 'win32' || !output) return path;
@@ -146,7 +163,8 @@ export function collectPrivateReports(root, files, summary, { runtimeDiagnostics
   }
   const resultsRoot = resolve(root, folders.testResults);
   const attempts = attachmentAttempts(report, resultsRoot, applicationMappings, summary.reportIntegrity, managed);
-  for (const [name, bytes] of safeTree(resultsRoot, evidenceType)) {
+  const evidence = safeTree(resultsRoot, evidenceType);
+  for (const [name, bytes] of evidence) {
     const filename = basename(name);
     // A generic arbitrary ZIP could contain credentials or state. Only Playwright traces qualify.
     if (/\.zip$/i.test(filename) && filename !== 'trace.zip') continue;
@@ -157,7 +175,7 @@ export function collectPrivateReports(root, files, summary, { runtimeDiagnostics
     files.set(path, bytes);
     manifest.push({ ...artifact(path, filename, type, bytes),
       sourcePath: 'test-results/' + name,
-      ...(runId && { runId }), ...attempts.get(name),
+      ...(runId && { runId }), ...(attempts.has(name) ? attempts.get(name) : copiedAttachmentAttempt(name, bytes, attempts, evidence)),
     });
   }
   for (const [name, type] of [['junit/results.xml', 'JUnit XML'], ['json/results.json', 'Playwright JSON']]) {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNodeVersion, safeProjectName } from './setup.mjs';
 import { loadFrameworkVersion } from './version.mjs';
+import executionOwner from '../configuration/execution-owner.cjs';
 
 const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
 const browsers = ['chromium', 'firefox', 'webkit'];
@@ -29,6 +30,39 @@ const browserProbe = `
   } catch { state.headlessChromium = false; }
   fs.writeFileSync(3, JSON.stringify(state));
 `;
+
+const unfinalisedGuidance = 'See docs/troubleshooting.md#unfinalised-executions.';
+
+function listExecutions(items) {
+  const shown = items.slice(0, 3).map(item => item.id + (item.pid ? ` (PID ${item.pid})` : ''));
+  return shown.join(', ') + (items.length > shown.length ? ` and ${items.length - shown.length} more` : '');
+}
+
+// Read-only. Reports executions without a final record; it never completes, repairs or removes them.
+function checkUnfinalisedExecutions(root, add) {
+  let found;
+  try {
+    found = executionOwner.findUnfinalisedExecutions(join(root, 'artifacts'));
+  } catch {
+    add('WARN', 'Unfinalised executions', 'Could not inspect saved executions. Check artifact permissions.');
+    return;
+  }
+  if (!found.length) {
+    add('PASS', 'Unfinalised executions', 'None found.');
+    return;
+  }
+  const byState = state => found.filter(item => item.state === state);
+  const [active, orphaned, unknown] = ['active', 'orphaned', 'owner-unknown'].map(byState);
+  if (active.length) add('PASS', 'Active executions', `${active.length} in progress: ${listExecutions(active)}. Wait for them to finish.`);
+  if (orphaned.length) {
+    add('WARN', 'Orphaned executions', `${orphaned.length} found: ${listExecutions(orphaned)}. ` +
+      `The owning process stopped before saving a final record. They are never completed automatically. ${unfinalisedGuidance}`);
+  }
+  if (unknown.length) {
+    add('WARN', 'Unverified executions', `${unknown.length} found without a verifiable owner: ${listExecutions(unknown)}. ` +
+      `Confirm no QA Cortex process on any host is still using them. ${unfinalisedGuidance}`);
+  }
+}
 
 function countTests(suites) {
   return suites.reduce((total, suite) => total +
@@ -217,6 +251,7 @@ export function diagnose({
   } catch {
     add('FAIL', 'Artifacts', 'Check write permissions and ensure artifacts is a real directory.');
   }
+  checkUnfinalisedExecutions(root, add);
 
   const totals = { PASS: 0, WARN: 0, FAIL: 0, SKIP: 0 };
   for (const row of rows) totals[row.status]++;

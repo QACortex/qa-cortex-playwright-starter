@@ -97,7 +97,10 @@ async function preview(fixture, mode, args = [], env = {}) {
   ]);
   const origin = 'http://127.0.0.1:' + port;
   return {
-    get: (path, method = 'GET') => fetch(origin + prefix + path, { method, signal: AbortSignal.timeout(5000) }),
+    // Tests block this process with spawnSync between requests. A pooled connection that the preview closed after its
+    // keep-alive timeout during that time is reset when reused, so every request uses its own connection.
+    get: (path, method = 'GET') => fetch(origin + prefix + path,
+      { method, headers: { connection: 'close' }, signal: AbortSignal.timeout(5000) }),
     raw: path => new Promise((resolve, reject) => {
       const request = httpRequest(origin, { path: prefix + path }, response => {
         response.resume();
@@ -385,6 +388,61 @@ test('live dashboard navigation keeps the gate and independent views on separate
     primary.getByRole('link', { name: 'Execution History' }).click(),
   ]);
   assert.deepEqual((await runResults.json()).records.map(record => record.id), [run.id]);
+});
+
+test('Gate History shows a blocked gate with partial results as a styled Blocked outcome and its recorded reason', {
+  skip: !process.env.QA_DASHBOARD_TEST_BROWSER && 'Set QA_DASHBOARD_TEST_BROWSER to a Chromium executable.',
+}, async t => {
+  const instance = fixture(t);
+  const run = instance.run(1);
+  instance.build('local', ['--run=' + run.id]);
+  const gateRoot = join(instance.root, 'artifacts/quality-gates', gateId);
+  const stageReport = JSON.parse(readFileSync(run.jsonPath, 'utf8'));
+  stageReport.config.metadata = { environment: 'qa' };
+  json(join(gateRoot, 'smoke/reports/json/results.json'), stageReport);
+  json(join(gateRoot, 'summary.json'), {
+    schemaVersion: 1, runId: gateId, strategy: 'release', environment: 'qa', startedAt, endedAt: stamp(9),
+    durationMs: 9000, status: 'blocked', reason: 'credential-error', blockingStage: 'sanity',
+    policy: { failOnFlaky: false, failOnSkipped: true }, sequence: ['smoke', 'sanity', 'regression'],
+    stages: [
+      { suite: 'smoke', status: 'passed', exitCode: 0, browsers: ['chromium'], startedAt, endedAt: stamp(2), durationMs: 2000,
+        planned: 1, executed: 1, counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 } },
+      { suite: 'sanity', status: 'blocked', exitCode: null, reason: 'credential-error' },
+      { suite: 'regression', status: 'not-executed', exitCode: null },
+    ],
+  });
+  write(join(gateRoot, 'dashboard/local/index.html'), '<p>Synthetic gate dashboard</p>');
+  const server = await preview(instance, 'local', ['--run=' + run.id]);
+  const [{ records: [record] }] = [await (await server.get('history-data.json?kind=gate&view=trends&limit=all')).json()];
+  assert.deepEqual([record.id, record.outcome, record.metricsStatus], [gateId, 'blocked', 'partial']);
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.QA_DASHBOARD_TEST_BROWSER });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto((await server.get('gate-history.html')).url);
+  const row = page.locator('#history-rows tr', { hasText: gateId.slice(-12) });
+  const outcome = row.locator('td').nth(5);
+  await outcome.locator('.history-outcome').waitFor({ timeout: 10_000 });
+  const cell = await outcome.evaluate(cell => {
+    const badge = cell.querySelector('.history-outcome');
+    const { getComputedStyle } = cell.ownerDocument.defaultView;
+    const reference = cell.ownerDocument.createElement('span');
+    reference.style.color = 'var(--negative)';
+    cell.append(reference);
+    const expectedColor = getComputedStyle(reference).color;
+    reference.remove();
+    return {
+      text: cell.textContent, badge: badge.textContent, state: badge.dataset.state, classes: [...badge.classList],
+      color: getComputedStyle(badge).color, expectedColor,
+      notes: [...cell.querySelectorAll('small')].map(note => note.textContent),
+    };
+  });
+  assert.doesNotMatch(cell.text, /\[object /);
+  assert.equal(cell.badge, 'Blocked');
+  assert.equal(cell.state, 'blocked');
+  assert.deepEqual(cell.classes, ['status', 'history-outcome']);
+  assert.equal(cell.color, cell.expectedColor);
+  assert.deepEqual(cell.notes, ['Sanity · Credential Error', 'Partial results']);
 });
 
 test('consumer dashboards and history survive changed and removed selectors with framework files unchanged', async t => {

@@ -4,17 +4,19 @@
 
 ## Pull request validation
 
-[PR Validation](../.github/workflows/pr-validation.yml) runs automatically for pull requests targeting `main`. A newer run cancels an older run for the same PR. The job uses the Node.js version in `.nvmrc`, installs locked dependencies, and uses a read-only checkout without persisted credentials.
+[PR Validation](../.github/workflows/pr-validation.yml) runs automatically for pull requests targeting `main`, in two parallel jobs: **Lint, typecheck, and validate** on Ubuntu 24.04 and **Lint, typecheck, and validate (Windows)** on Windows 2025. The Ubuntu check keeps its earlier name, so existing branch protection rules still match it. Add the Windows check to the required checks if it should also block merging. A newer run cancels an older run for the same PR. Each job uses the Node.js version in `.nvmrc`, installs locked dependencies, and uses a read-only checkout without persisted credentials.
 
 Run the same commands locally from the project root.
 
 ```sh
 npm ci
 npm run check
+npx playwright install chromium
+npm run test:validation:browser
 npx --no-install playwright test --list --reporter=list
 ```
 
-`npm run check` runs ESLint, `npm run typecheck` (`tsc --noEmit`), and the framework validation tests. Discovery lists tests across the configured projects. The job requires no Shop credentials, repository secrets, browser installation, or hosted application access.
+`npm run check` runs ESLint, `npm run typecheck` (`tsc --noEmit`), and the framework validation tests. Discovery lists tests across the configured projects. Real-browser validation drives the dashboard in Chromium. On Linux, the workflow installs Chromium with `--with-deps`. The jobs require no Shop credentials, repository secrets or hosted application access, and do not run application tests in a browser.
 
 ## Run the workflow manually
 

@@ -24,6 +24,8 @@ The configuration schema uses a positive integer and changes independently of th
 
 The starter continues to use the GitHub template model. For each release, maintainers keep `framework/version.json` consistent with the framework code and publish release notes identifying version, schema and any migration steps. Consumers own their application code and settings. When reviewing a future framework upgrade, also review the root integration files that connect the framework to the project, including `playwright.config.ts`, npm scripts and lockfile, GitHub workflows, Node prerequisites and the project configuration. Version management reports the local state. Upgrade preview, remote release checks and automatic upgrade operations are outside this command.
 
+v1.2.1 is the first consumer compatibility baseline. The [compatibility policy](compatibility-policy.md) defines file ownership, supported interfaces and what patch, minor and major releases can change. Apply an upgrade with the [manual upgrade guide](manual-upgrade.md).
+
 ## Read historical dashboards
 
 New Playwright runs and Quality Gates record their framework and configuration schema versions. Local, Internal and Public dashboards display the framework version recorded by that execution. Regenerating a historical dashboard preserves its recorded version. Older reports without version metadata display **Unavailable**. Setup displays the installed version. Doctor checks it and reports configuration schema compatibility.

@@ -43,3 +43,14 @@ Setup reads browser choices and environment definitions from the existing projec
 After setup, run `npm run check` and `npm run test:all -- --list`. Choose a test only after configuring its application and any required credentials.
 
 `npm run check` runs up to four framework test files at once. On smaller systems it uses one fewer than the available logical processors, with a minimum of one. The cap applies automatically on Windows and Linux and does not change the project's Playwright workers.
+
+## Real-browser dashboard validation
+
+`npm run check` skips the few framework tests that drive the dashboard in a real browser. Run them separately, on Windows or Linux:
+
+```sh
+npx playwright install chromium
+npm run test:validation:browser
+```
+
+On Linux, use `npx playwright install --with-deps chromium` when system libraries are missing. The command uses the Chromium build matching the installed Playwright version, or the executable named by `QA_DASHBOARD_TEST_BROWSER`. It fails with the installation command when Chromium is missing, and fails if any of its tests is skipped. Stop running dashboard previews first, because some validation tests use the default preview ports 8000 to 8010. Pull request validation runs this command on Ubuntu and Windows.

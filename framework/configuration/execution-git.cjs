@@ -18,7 +18,7 @@ function checkoutGit(root, env, expectedCommit, describeWorkspace) {
       ? withoutRepository(root) : null;
   }
   try {
-    if (relative(realpathSync(root), realpathSync(top.stdout.trimEnd()))) {
+    if (relative(realpathSync.native(root), realpathSync.native(top.stdout.trimEnd()))) {
       return describeWorkspace ? withoutRepository(root) : null;
     }
   } catch {

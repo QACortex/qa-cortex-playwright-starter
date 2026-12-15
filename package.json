@@ -1,6 +1,6 @@
 {
   "name": "qa-cortex-playwright-starter",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "A Playwright and TypeScript starter for cross-browser test automation with QA Cortex examples, reporting, and CI.",
   "private": true,
   "engines": {
@@ -27,6 +27,7 @@
     "report:allure:open": "node framework/reporting/local-reports.cjs allure-open",
     "reports:clean": "node framework/reporting/local-reports.cjs clean",
     "test:validation": "node framework/utilities/run-validation.mjs framework/configuration/*.test.mjs framework/reporting/*.test.mjs framework/security/*.test.mjs framework/utilities/*.test.cjs framework/utilities/*.test.mjs automation/**/*.test.mjs",
+    "test:validation:browser": "node framework/utilities/run-browser-validation.mjs framework/configuration/project.test.mjs framework/reporting/dashboard-execution-identity.test.mjs framework/reporting/history-preview.test.mjs",
     "test:failed": "node framework/configuration/test-suite.cjs --failed",
     "test:ui": "playwright test --ui",
     "test:debug": "playwright test --debug=inspector",

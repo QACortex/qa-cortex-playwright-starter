@@ -9,15 +9,18 @@ import { fileURLToPath } from 'node:url';
 import project from './project.cjs';
 import { handoffGate } from './gate-handoff.mjs';
 import { allocateGate, commitGate } from './gate-terminal.mjs';
+import executionOwner from './execution-owner.cjs';
 import runSelection from './run-selection.cjs';
 import executionGit from './execution-git.cjs';
 import { emptyCounts, evaluateStage, fingerprintTestPopulation, gateAccounting, readTestInstances } from './gate-results.mjs';
 import { buildGateDashboard } from '../dashboard/build-dashboard.mjs';
+import { recoveryGuidance } from '../dashboard/dashboard-cli.mjs';
 import { demoCredentialsApproved, preparePublicSuiteInputs } from '../security/public-reports.mjs';
 import { publicationPolicy } from '../security/publication-policy.mjs';
 import { createRuntimeRunId } from '../utilities/data-export.mts';
 import suitePreflight from './suite-preflight.cjs';
 import allureGenerations from '../reporting/allure-generations.cjs';
+import cliErrors from './cli-errors.cjs';
 
 const require = createRequire(import.meta.url);
 const { paths } = project.defaults.reporting;
@@ -29,6 +32,8 @@ const safeCliEnvironment = {
   PLAYWRIGHT_HTML_OPEN: 'never', PWDEBUG: '', PWTEST_WATCH: '', FORCE_COLOR: '0',
 };
 
+// Gate selection refusals print one concise line until the gate is allocated.
+const acceptRefusals = cliErrors.reportStartupRefusals();
 const [strategy, ...extra] = process.argv.slice(2);
 if (extra.length) {
   throw new Error('Use npm run gate -- <gate> without execution overrides.');
@@ -59,7 +64,15 @@ const summary = {
     counts: emptyCounts(), exitCode: null, reason: null, artifacts: {},
   })),
 };
-allocateGate(summary);
+// Record the owning process outside the gate's evidence so an unfinalised gate can be classified later.
+const releaseOwner = executionOwner.claimExecution('quality-gates', runId);
+try {
+  allocateGate(summary);
+} catch (error) {
+  releaseOwner();
+  throw error;
+}
+acceptRefusals();
 const cases = new Set();
 const decisions = new Map();
 const hosted = process.env.GITHUB_ACTIONS === 'true';
@@ -279,6 +292,12 @@ async function finishGate() {
     process.exitCode = 1;
     return;
   }
+  try {
+    releaseOwner();
+  } catch {
+    // A leftover marker for a committed gate is ignored by unfinalised-execution checks.
+    console.warn('Could not remove the owner marker for ' + runId + '. It can be deleted from artifacts/.owners/quality-gates.');
+  }
   console.log(`Gate ${saved.status}: ${relativePath(project.root, resolve(root, 'terminal.json'))}`);
   const upload = mode !== 'local' && process.env.EXECUTION_STRATEGY;
   const manifest = upload ? new Map() : undefined;
@@ -292,7 +311,7 @@ async function finishGate() {
     await buildGateDashboard(saved, mode, decisions, { hosted: hosted ? process.env : null, manifest });
     built = true;
   } catch (error) {
-    console.error('Dashboard unavailable. The gate decision was saved. Rebuild locally with --gate=' + runId);
+    console.error('Dashboard unavailable. The gate decision was saved. ' + recoveryGuidance('gate', runId));
     if (!hosted || privateDiagnostics) console.error(error);
     process.exitCode = 1;
   }

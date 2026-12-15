@@ -83,6 +83,16 @@ The [configuration reference](playwright-configuration.md) explains optional Pla
 
 ## Future work
 
+These consumer compatibility enhancements are deferred. See the [compatibility policy](compatibility-policy.md#deferred-enhancements).
+
+| Enhancement | Status |
+| --- | --- |
+| Declared public framework API boundary | Deferred |
+| Documentation ownership manifest | Deferred |
+| Automated upgrade and migration tooling | Deferred |
+| Automated backup and rollback | Deferred |
+| Archived consumer compatibility regression fixtures | Deferred |
+
 Automatic triggers remain future work. Any public report must follow the [public report policy](reporting.md#public-report-policy). The manual workflow preserves the conditional GitHub reporter for workflow annotations. See the [Pages workflow guide](github-pages.md).
 
 Regression and All cover TC-01 through TC-09 across Chromium, Firefox, and WebKit. TC-09 validates the shipment lifecycle using sequential Playwright locator assertions. Additional scenarios and environment-specific targets can be added when required. No standalone authentication or catalogue spec is part of the current suite.

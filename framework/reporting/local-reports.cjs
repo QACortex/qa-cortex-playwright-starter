@@ -98,7 +98,6 @@ if (require.main === module) {
       release?.();
     }
   } catch (error) {
-    console.error(error instanceof SyntaxError ? 'Invalid report metadata JSON.' : error.message);
-    process.exitCode = 1;
+    require('../configuration/cli-errors.cjs').reportCliError(error, { syntaxMessage: 'Invalid report metadata JSON.' });
   }
 }

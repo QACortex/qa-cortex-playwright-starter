@@ -5,6 +5,7 @@ const { dirname, join } = require('node:path');
 const { isRunId } = require('../utilities/data-export.mts');
 const { isFrameworkVersion, isSchemaVersion } = require('../utilities/version-metadata.cjs');
 const project = require('./project.cjs');
+const executionOwner = require('./execution-owner.cjs');
 
 function runArguments(args, { allowPositionals = false } = {}) {
   const remaining = [];
@@ -249,7 +250,10 @@ function recoverReportLock(lock) {
 }
 
 function lockArtifacts(run) {
-  if (run?.status === 'running') throw new Error('The selected run is still running or did not finalize.');
+  if (run?.status === 'running') {
+    const state = executionOwner.executionState(project.artifactPath(), 'run', run.runId);
+    throw new Error(executionOwner.unfinalisedMessage('run', run.runId, state.state === 'finalised' ? { state: 'owner-unknown' } : state));
+  }
   return acquireReportLock(artifact(run, '.report-lock'));
 }
 

@@ -10,24 +10,42 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, extname, resolve, sep } from 'node:path';
 import { dashboardFiles, gateDashboardDestination, generate, historyDocument, independentDashboardDestination, stageDashboardPath } from './build-dashboard.mjs';
 import { regularFile } from '../reporting/dashboard-artifacts.mjs';
+import { assertDashboardEligible, DashboardCliError, generationFailure, parseDashboardArguments, recoveryGuidance, reportCliError } from './dashboard-cli.mjs';
 
 const mode = process.env.REPORT_MODE ?? 'local';
 const args = process.argv.slice(2);
 const open = args[0] === '--open';
-const { id, remaining } = runSelection.runArguments(open ? args.slice(1) : args, { allowPositionals: true });
-if (remaining.length > 1 || (id !== undefined && remaining.length)) throw new Error('Select one independent run or quality gate.');
-const run = remaining.length ? null : runSelection.selectRun(id);
-const root = remaining.length ? gateDashboardDestination(mode, remaining[0]) : independentDashboardDestination(mode, run);
+
+// Expected selection and setup failures print a concise message. Nothing is served.
+function exitWithError(error) {
+  reportCliError(error);
+  process.exit(1);
+}
+
+let id, remaining, run, root;
+try {
+  const selection = parseDashboardArguments(open ? args.slice(1) : args);
+  if (selection.gate) assertDashboardEligible('gate', selection.gate);
+  if (selection.run) assertDashboardEligible('run', selection.run);
+  id = selection.run;
+  remaining = selection.gate ? [selection.gate] : [];
+  run = remaining.length ? null : runSelection.selectRun(id);
+  root = remaining.length ? gateDashboardDestination(mode, remaining[0]) : independentDashboardDestination(mode, run);
+  project.assertArtifactPath(root);
+} catch (error) {
+  exitWithError(error);
+}
 const explicitPort = process.env.DASHBOARD_PORT !== undefined;
 const defaultPort = 8000;
 const lastDefaultPort = 8010;
 let port = Number(process.env.DASHBOARD_PORT ?? defaultPort);
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid dashboard port.');
-project.assertArtifactPath(root);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  exitWithError(new DashboardCliError('Invalid dashboard port. Set DASHBOARD_PORT to a number from 1 to 65535, or unset it.'));
+}
 const prefix = project.settings.previewPath;
 
 if (open && mode === 'local' && !remaining.length && process.env.GITHUB_ACTIONS !== 'true' &&
-    process.env.QA_CORTEX_HOSTED_REPORT !== '1') {
+    process.env.QA_CORTEX_HOSTED_REPORT !== '1') try {
   const { paths } = project.defaults.reporting;
   const json = runSelection.artifact(run, paths.json);
   project.assertArtifactPath(json, false);
@@ -51,12 +69,18 @@ if (open && mode === 'local' && !remaining.length && process.env.GITHUB_ACTIONS 
         } catch (error) {
           console.warn('Allure generation failed: ' + error.message);
         }
-        await generate({ run });
+        try {
+          await generate({ run });
+        } catch (error) {
+          throw run ? generationFailure('run', run.runId, error) : error;
+        }
       } finally {
         release();
       }
     }
   }
+} catch (error) {
+  exitWithError(error);
 }
 
 let context = null;
@@ -352,7 +376,11 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
   if (mode !== 'local' || id !== undefined || remaining.length || process.env.GITHUB_ACTIONS === 'true') {
-    throw new Error('Dashboard unavailable. Build it for the selected execution first.', { cause: error });
+    const kind = remaining.length ? 'gate' : 'run';
+    const execution = remaining[0] ?? run?.runId;
+    exitWithError(new DashboardCliError(`The ${mode} dashboard for ${execution ? kind + ' ' + execution : 'this report'} has not been generated. ` +
+      (mode === 'local' && execution && process.env.GITHUB_ACTIONS !== 'true' ? recoveryGuidance(kind, execution)
+        : 'Build it for the selected execution first.')));
   }
   starter = dashboardFiles(true);
   starter.delete('index.html');

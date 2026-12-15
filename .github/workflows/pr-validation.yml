@@ -13,9 +13,20 @@ concurrency:
 
 jobs:
   validate:
-    name: Lint, typecheck, and validate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The Ubuntu check keeps its original name so existing branch protection rules still match it.
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: Lint, typecheck, and validate
+            timeout: 15
+          - os: windows-2025
+            name: Lint, typecheck, and validate (Windows)
+            timeout: 25
 
     steps:
       - name: Checkout repository
@@ -34,6 +45,12 @@ jobs:
 
       - name: Run repository checks
         run: npm run check
+
+      - name: Install Playwright Chromium
+        run: npx --no-install playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+
+      - name: Run real-browser dashboard validation
+        run: npm run test:validation:browser
 
       - name: Discover Playwright tests
         run: npx --no-install playwright test --list --reporter=list

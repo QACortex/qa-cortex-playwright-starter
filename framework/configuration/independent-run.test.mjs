@@ -136,6 +136,8 @@ test('sequential and concurrent Playwright runs isolate reports, evidence and ru
   assert.equal(readJson(runs, 'latest.json').runId, newest.runId);
   assert.equal(readdirSync(runs).length, 5);
   assert.equal(existsSync(join(root, 'artifacts/reports')), false);
+  // Every managed run was finalised, so no execution owner markers remain.
+  assert.deepEqual(readdirSync(join(root, 'artifacts/.owners'), { recursive: true }), ['runs']);
 });
 
 test('complete summaries are atomically replaced and stale or interrupted runs cannot advance latest', async () => {

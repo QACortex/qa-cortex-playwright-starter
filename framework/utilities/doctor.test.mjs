@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { diagnose } from './doctor.mjs';
+import executionOwner from '../configuration/execution-owner.cjs';
 
 const secret = 'synthetic-secret-never-show';
 const suits = ['smoke', 'sanity', 'regression', 'all'];
@@ -79,6 +80,7 @@ function fixture(t, options = {}) {
     tools.push('npm');
     return { status: 0, stdout: '11.20.0\n' };
   }
+  options.prepare?.(root);
   const initial = readdirSync(root, { recursive: true }).sort();
   const result = diagnose({ root, run, version: options.version ?? '26.13.1', discoveryTimeout: 250 });
   assert.equal(JSON.stringify(result).includes(secret), false);
@@ -131,9 +133,56 @@ test('configuration subprocess treats paths and environment values as data and r
 test('healthy single-application consumer needs no examples, Git metadata, local env file or preflight', t => {
   const result = fixture(t, { noGitMetadata: true });
   assert.equal(result.brand, 'Field Records');
-  assert.deepEqual(result.totals, { PASS: 16, WARN: 0, FAIL: 0, SKIP: 4 });
+  assert.deepEqual(result.totals, { PASS: 17, WARN: 0, FAIL: 0, SKIP: 4 });
   assert.equal(row(result, 'Repository').status, 'SKIP');
+  assert.deepEqual(row(result, 'Unfinalised executions'), {
+    group: 'Reporting and Storage', status: 'PASS', check: 'Unfinalised executions', detail: 'None found.' });
   for (const suite of suits) assert.match(row(result, suite).detail, /2 test instances/);
+});
+
+test('unfinalised executions are classified without changing saved evidence', async t => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { randomUUID } = await import('node:crypto');
+  const exited = spawn(process.execPath, ['-e', '']);
+  await once(exited, 'exit');
+  const live = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  t.after(() => live.kill());
+  const id = (prefix, n) => prefix + n.toString(16).padStart(32, '0');
+  const runId = n => 'run-20260101T000000000Z-' + n.toString(16).padStart(32, '0');
+  const marker = pid => 'owner-' + executionOwner.hostIdentity + '-' + pid + '-' + randomUUID().replaceAll('-', '');
+  const result = fixture(t, { prepare(root) {
+    const save = (path, value) => {
+      mkdirSync(join(root, 'artifacts', path, '..'), { recursive: true });
+      writeFileSync(join(root, 'artifacts', path), JSON.stringify(value));
+    };
+    save(`runs/${runId(1)}/summary.json`, { status: 'running' });
+    mkdirSync(join(root, 'artifacts/.owners/runs', runId(1), marker(exited.pid)), { recursive: true });
+    save(`runs/${runId(2)}/summary.json`, { status: 'running' });
+    mkdirSync(join(root, 'artifacts/.owners/runs', runId(2), marker(live.pid)), { recursive: true });
+    save(`runs/${runId(3)}/summary.json`, { status: 'running' });
+    save(`runs/${runId(4)}/summary.json`, { status: 'completed' });
+    save(`runs/${runId(5)}/summary.json`, { status: 'interrupted' });
+    save(`quality-gates/${id('gate-', 6)}/summary.json`, { status: 'running' });
+    save(`quality-gates/${id('gate-', 7)}/allocation.json`, {});
+    save(`quality-gates/${id('gate-', 8)}/allocation.json`, {});
+    save(`quality-gates/${id('gate-', 8)}/complete.json`, {});
+    save(`quality-gates/${id('gate-', 9)}/summary.json`, { status: 'passed' });
+  } });
+  assert.equal(row(result, 'Unfinalised executions'), undefined);
+  assert.equal(row(result, 'Active executions').status, 'PASS');
+  assert.match(row(result, 'Active executions').detail, new RegExp(`^1 in progress: ${runId(2)} \\(PID ${live.pid}\\)`));
+  const orphaned = row(result, 'Orphaned executions');
+  assert.equal(orphaned.status, 'WARN');
+  assert.match(orphaned.detail, new RegExp(`^1 found: ${runId(1)} \\(PID ${exited.pid}\\)\\. .*never completed automatically`));
+  const unknown = row(result, 'Unverified executions');
+  assert.equal(unknown.status, 'WARN');
+  assert.match(unknown.detail, /^3 found without a verifiable owner: /);
+  for (const expected of [runId(3), id('gate-', 6), id('gate-', 7)]) assert.ok(unknown.detail.includes(expected), expected);
+  for (const excluded of [runId(4), runId(5), id('gate-', 8), id('gate-', 9)]) {
+    assert.equal(JSON.stringify(result.rows).includes(excluded), false, excluded);
+  }
+  assert.match(unknown.detail, /docs\/troubleshooting\.md#unfinalised-executions/);
 });
 
 test('missing framework metadata and incompatible schema fail and skip discovery', t => {

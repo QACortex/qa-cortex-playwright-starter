@@ -113,3 +113,73 @@ export function saveLegacyGate(root, input) {
   return gate;
 }
 
+// Preloaded with --import into a dashboard or gate command for deterministic filesystem fault injection. It fails
+// selected directory renames with the requested error code and appends each classified rename attempt to FAULT_LOG.
+// "times" of -1 fails every attempt. A rule with "corrupt" lets the rename succeed and then empties the new index.html.
+// Writes to a dashboard root are faulted too: an "index" rule fails writing its index.html with the requested code, or
+// with "kill" ends the builder abruptly just before it. A "hold" rule starts a separate process that opens the dashboard
+// root's data/execution-summary.json as soon as it is written and keeps it open for "ms", as a virus scanner or indexer
+// may; the holder's PID is written to FAULT_LOG + ".holder". Child processes that inherit it record nothing unless they
+// write or rename dashboards.
+export const renameFaultInjector = `
+import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { basename, dirname } from 'node:path';
+const plan = JSON.parse(process.env.FAULTS ?? '[]');
+const rename = fs.renameSync;
+const write = fs.writeFileSync;
+const dashboardRoot = path => ['local', 'next'].includes(basename(path));
+fs.writeFileSync = (path, ...rest) => {
+  const file = typeof path === 'string' ? path : null;
+  const index = file && basename(file) === 'index.html' && dashboardRoot(dirname(file)) &&
+    plan.find(item => item.kind === 'index' && item.times !== 0);
+  if (index) {
+    fs.appendFileSync(process.env.FAULT_LOG, 'index:' + (index.kill ? 'kill' : index.code) + '\\n');
+    if (index.kill) process.kill(process.pid, 'SIGKILL');
+    if (index.times > 0) index.times--;
+    throw Object.assign(new Error(index.code + ': injected write failure'), { code: index.code });
+  }
+  const result = write(path, ...rest);
+  const hold = file && basename(file) === 'execution-summary.json' && basename(dirname(file)) === 'data' &&
+    dashboardRoot(dirname(dirname(file))) && plan.find(item => item.kind === 'hold' && item.times !== 0);
+  if (hold) {
+    hold.times = 0;
+    const ready = process.env.FAULT_LOG + '.holder';
+    const env = { ...process.env };
+    delete env.NODE_OPTIONS;
+    spawn(process.execPath, ['-e', "const fs = require('fs'); const [file, ready, ms] = process.argv.slice(1); " +
+      "const fd = fs.openSync(file, 'r'); fs.writeFileSync(ready, String(process.pid)); setTimeout(() => fs.closeSync(fd), Number(ms));",
+      file, ready, String(hold.ms)], { detached: true, stdio: 'ignore', env }).unref();
+    const wait = new Int32Array(new SharedArrayBuffer(4));
+    for (let waited = 0; !fs.existsSync(ready) && waited < 10000; waited += 10) Atomics.wait(wait, 0, 0, 10);
+    fs.appendFileSync(process.env.FAULT_LOG, 'hold' + '\\n');
+  }
+  return result;
+};
+syncBuiltinESMExports();
+function classify(from, to) {
+  if (basename(from) === 'next') return 'next-output';
+  if (basename(to) === 'prior') return 'output-prior';
+  if (basename(from) === 'prior') return 'prior-output';
+  if (basename(to) === 'rejected') return 'output-rejected';
+  if (basename(from) === 'public' && basename(dirname(from)) === 'dashboard') return 'stage';
+  return null;
+}
+fs.renameSync = (from, to) => {
+  const kind = classify(String(from), String(to));
+  const rule = kind && plan.find(item => item.kind === kind && item.times !== 0);
+  if (kind) fs.appendFileSync(process.env.FAULT_LOG, kind + (rule ? ':' + (rule.code ?? 'corrupt') : '') + '\\n');
+  if (rule?.corrupt) {
+    rule.times = 0;
+    rename(from, to);
+    write(to + '/index.html', '');
+    return;
+  }
+  if (rule) {
+    if (rule.times > 0) rule.times--;
+    throw Object.assign(new Error(rule.code + ': injected rename failure'), { code: rule.code });
+  }
+  return rename(from, to);
+};
+`;

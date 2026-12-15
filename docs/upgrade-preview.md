@@ -1,6 +1,6 @@
 # Safe framework upgrade preview
 
-Use the preview to compare your installed framework with an extracted candidate release. It reads local files and prints a comparison. Applying, backing up and rolling back upgrades remain manual operations.
+Use the preview to compare your installed framework with an extracted candidate release. It reads local files and prints a comparison. Applying, backing up and rolling back upgrades remain manual operations. Follow the [manual upgrade guide](manual-upgrade.md) and see the [compatibility policy](compatibility-policy.md) for file ownership.
 
 ## Prepare the inputs
 
@@ -13,16 +13,16 @@ If you keep a pristine copy of the original release, store it separately when in
 **Two-way preview**
 
 ```powershell
-npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.2.0"
+npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.2.1"
 ```
 
 **Three-way preview**
 
 ```powershell
-npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.2.0" --baseline="C:\Downloads\qa-cortex-v1.1.0"
+npm run framework:upgrade:preview -- --source="C:\Downloads\qa-cortex-v1.2.1" --baseline="C:\Downloads\qa-cortex-v1.2.0"
 ```
 
-On macOS or Linux, use local paths such as `"$HOME/Downloads/qa-cortex-v1.2.0"`. Use `npm run framework:upgrade:preview -- --help` to see the arguments.
+On macOS or Linux, use local paths such as `"$HOME/Downloads/qa-cortex-v1.2.1"`. Use `npm run framework:upgrade:preview -- --help` to see the arguments.
 
 ## Interpret the results
 
@@ -30,6 +30,12 @@ On macOS or Linux, use local paths such as `"$HOME/Downloads/qa-cortex-v1.2.0"`.
 - **Framework files:** Added, Modified, Removed and Unchanged describe installed versus candidate content using SHA-256 hashes. With a baseline, each changed path can also be marked **Upstream only**, **Consumer only**, **Identical changes** or **Potential conflict**. Consumer-only entries should be preserved when preparing a manual upgrade. Two-way comparison cannot identify whether a difference came from upstream or a local customisation.
 - **Integration files:** Review the reported package manifest, lockfile, Playwright config, TypeScript and ESLint settings, Node pin, environment template, Git ignore rules and workflows individually. Package dependency requirements and script names are compared separately. Script bodies, URLs, local dependency paths and other nonstandard requirements are withheld. An installed-only dependency or script is a review item.
 - **Protected paths:** Application code, project settings, local environment files, authentication state, reports, artifacts and consumer documentation stay outside the comparison. The command reads framework files and the listed shared integration paths. It executes no candidate or baseline code.
+
+## Documentation is not compared
+
+The preview protects `README.md` and `docs/` because consumers may have edited them. As a result, it does not list documentation that changed upstream. Do not replace `docs/` or `README.md` as a whole. Compare the baseline and candidate releases yourself, then copy unedited files and merge edited ones. See [update documentation](manual-upgrade.md#5-update-documentation).
+
+## Limits of the comparison
 
 The conflict check compares whole files and package entries. It cannot determine whether two edits can merge or whether independent changes will behave correctly together. A manifest identity or version match is not proof that a release or baseline is authentic or unmodified. Conflict counts include both file-level differences and package entries.
 
@@ -40,4 +46,4 @@ The command rejects links, junctions, hard-linked files and unsupported entries 
 - **0** means the preview completed. The assessment can still report manual review, conflicts or a compatibility issue.
 - **1** means input validation failed or the comparison could not be completed.
 
-Before applying anything manually, verify the release provenance, preserve your consumer changes, and review candidate framework files and root integration changes in a separate branch or checkout. Follow the release's migration notes for any schema change. After applying your reviewed changes, run `npm run setup`, `npm run doctor`, `npm run check` and suite discovery. Run targeted application tests only after configuring the intended environment.
+Before applying anything manually, verify the release provenance, back up the project, and review candidate framework files, root integration changes and documentation changes in a separate branch or checkout. Merge `package.json` and keep `package-lock.json` consistent with it, as described in [package integration](manual-upgrade.md#packagejson). Follow the release's migration notes for any schema change. After applying your reviewed changes, run `npm run setup`, `npm run doctor`, `npm run check` and suite discovery. Run targeted application tests only after configuring the intended environment.

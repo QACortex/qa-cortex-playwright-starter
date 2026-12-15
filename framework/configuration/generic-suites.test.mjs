@@ -53,11 +53,15 @@ test('untagged case', () => {});
   return fixture;
 }
 
-function run(root, args, overrides = {}) {
+// A gate runs every stage and generates each stage's reports, so it receives the same budget as the gate validation in
+// quality-gate.test.mjs. Under the validation runner's concurrent load a two-stage gate can take over 45 seconds.
+const gateTimeout = 120_000;
+
+function run(root, args, overrides = {}, timeout = 45_000) {
   const env = { ...process.env, GITHUB_ACTIONS: '', CI: '', ENV: 'sit', QA_TEST_SUITE: '', QA_CORTEX_HOSTED_SUITE: '', ...overrides };
   const npm = process.env.npm_execpath;
   const result = spawnSync(npm ? process.execPath : 'npm', npm ? [npm, ...args] : args, {
-    cwd: root, shell: !npm && process.platform === 'win32', env, encoding: 'utf8', timeout: 45_000,
+    cwd: root, shell: !npm && process.platform === 'win32', env, encoding: 'utf8', timeout,
   });
   if (result.error) throw result.error;
   return { status: result.status, output: result.stdout + result.stderr };
@@ -228,7 +232,7 @@ exports.validate = (suite, env = process.env) => {
 };
 `);
   function gate(id, overrides, expectedCode) {
-    const execution = run(root, ['run', 'gate', '--', id], overrides);
+    const execution = run(root, ['run', 'gate', '--', id], overrides, gateTimeout);
     assert.equal(execution.status, expectedCode, execution.output);
     const summaryPath = execution.output.match(/Gate \w+: (artifacts\/quality-gates\/gate-[a-f0-9]{32}\/terminal\.json)/)?.[1];
     assert.ok(summaryPath, execution.output);
