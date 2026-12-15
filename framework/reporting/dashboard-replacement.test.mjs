@@ -21,7 +21,7 @@ function write(path, value) {
   writeFileSync(path, value);
 }
 
-function fixture(t) {
+function fixture(t, { large = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-replacement-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   cpSync(new URL('../', import.meta.url), join(root, 'framework'), {
@@ -41,6 +41,13 @@ function fixture(t) {
     stats: { expected: 1, unexpected: 0, skipped: 0, flaky: 0, startTime: '2026-01-01T10:01:00.000Z', duration: 100 }, errors: [],
   }));
   for (const kind of ['playwright', 'allure']) write(join(run, 'reports', kind, 'index.html'), runId + ' ' + kind);
+  // About the size of a real three-browser gate stage: some 200 report files, PDFs included.
+  if (large) {
+    for (let i = 0; i < 180; i++) {
+      const name = createHash('sha1').update(String(i)).digest('hex') + '.' + ['pdf', 'json', 'md', 'zip', 'png', 'txt'][i % 6];
+      write(join(run, 'reports/playwright/data', name), Buffer.alloc(4096 + i, i));
+    }
+  }
   write(join(root, 'artifacts/runs/latest.json'), JSON.stringify({
     schemaVersion: 1, runId, completedAt: '2026-01-01T10:02:00.000Z', completionTick: '1' }));
   saveLegacyGate(root, { runId: gateId });
@@ -52,7 +59,8 @@ function fixture(t) {
       'framework/dashboard/build-dashboard.mjs', kind === 'gate' ? '--gate=' + gateId : '--run=' + runId], {
       cwd: root, encoding: 'utf8', timeout: 60_000, env: { ...env, FAULTS: JSON.stringify(faults), FAULT_LOG: log },
     });
-    return { code: result.status, output: result.stdout + result.stderr, renames: existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [] };
+    return { code: result.status, output: result.stdout + result.stderr, log,
+      renames: existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [] };
   }
   return { root, run, gate, build, output: kind => join(kind === 'gate' ? gate : run, 'dashboard/local') };
 }
@@ -79,14 +87,16 @@ function assertDashboard(output) {
 }
 
 const attempts = (renames, kind) => renames.filter(entry => entry.startsWith(kind)).length;
+const everyRenameFails = code => ['next-output', 'output-prior', 'prior-output', 'output-rejected'].map(kind => ({ kind, code, times: -1 }));
+const countFiles = root => readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).length;
 
 if (windows) {
-  test('transient sharing failures on first and replacement builds are retried and succeed', async t => {
+  test('a first build is not renamed and transient sharing failures on replacement builds are retried and succeed', async t => {
     const { run, build, output } = fixture(t);
     const before = evidence(run);
     const first = build('run', [{ kind: 'next-output', code: 'EPERM', times: 2 }]);
     assert.equal(first.code, 0, first.output);
-    assert.equal(attempts(first.renames, 'next-output'), 3);
+    assert.equal(attempts(first.renames, 'next-output'), 0);
     assertDashboard(output());
     const replaced = build('run', [{ kind: 'output-prior', code: 'EBUSY', times: 3 }]);
     assert.equal(replaced.code, 0, replaced.output);
@@ -106,28 +116,104 @@ if (windows) {
     assert.deepEqual(digest(output()), previous);
     assert.deepEqual(staging(output()), []);
   });
+
+  // UAT: a gate's first dashboard failed with EPERM because another program kept a freshly written file open for longer
+  // than the bounded retries. Any open file blocks renaming its folder on Windows, so a first build renames nothing.
+  for (const kind of ['run', 'gate']) {
+    test(`a ${kind} first build succeeds while another program holds one of its files beyond the retry window`, async t => {
+      const fx = fixture(t, { large: kind === 'run' });
+      const target = fx.output(kind);
+      const folder = kind === 'gate' ? fx.gate : fx.run;
+      const before = evidence(folder);
+      const result = fx.build(kind, [{ kind: 'hold', ms: 10_000, times: 1 }]);
+      const holder = Number(readFileSync(result.log + '.holder', 'utf8'));
+      try {
+        assert.equal(result.code, 0, result.output);
+        assert.deepEqual(result.renames, ['hold']);
+        assertDashboard(target);
+        if (kind === 'run') assert.ok(countFiles(target) >= 190, String(countFiles(target)));
+        assert.deepEqual(staging(target), []);
+        assert.deepEqual(evidence(folder), before);
+      } finally {
+        // The fixture is removed only after the holder has ended and released the file.
+        for (let signal = 'SIGTERM', waited = 0; waited < 10_000; signal = 0, waited += 50) {
+          try { process.kill(holder, signal); } catch { break; }
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      }
+    });
+  }
 }
 
-test('a persistent first-build failure is bounded, reported and leaves no partial dashboard', async t => {
-  const { run, build, output } = fixture(t);
-  const before = evidence(run);
-  const failed = build('run', [{ kind: 'next-output', code: 'EPERM', times: -1 }]);
-  assert.equal(failed.code, 1);
-  assert.match(failed.output, /EPERM/);
-  assert.equal(attempts(failed.renames, 'next-output'), persistentAttempts);
-  assert.equal(existsSync(output()), false);
-  assert.deepEqual(staging(output()), []);
-  assert.equal(build().code, 0);
-  assertDashboard(output());
-  assert.deepEqual(evidence(run), before);
-});
+for (const kind of ['run', 'gate']) {
+  test(`a ${kind} first build renames no folder, so it succeeds when every folder rename fails`, async t => {
+    const fx = fixture(t, { large: kind === 'run' });
+    const target = fx.output(kind);
+    const folder = kind === 'gate' ? fx.gate : fx.run;
+    const before = evidence(folder);
+    const first = fx.build(kind, everyRenameFails('EPERM'));
+    assert.equal(first.code, 0, first.output);
+    assert.deepEqual(first.renames, []);
+    assertDashboard(target);
+    assert.deepEqual(staging(target), []);
+    // A replacement keeps the existing dashboard visible, so it still hands over by renaming. Blocked, it keeps the first.
+    const previous = digest(target);
+    const blocked = fx.build(kind, everyRenameFails('EPERM'));
+    assert.equal(blocked.code, 1);
+    assert.equal(attempts(blocked.renames, 'output-prior'), persistentAttempts);
+    assert.deepEqual(digest(target), previous);
+    assert.deepEqual(staging(target), []);
+    assert.deepEqual(evidence(folder), before);
+  });
+
+  test(`a failed ${kind} first build is reported and leaves no partial dashboard`, async t => {
+    const fx = fixture(t);
+    const target = fx.output(kind);
+    const failed = fx.build(kind, [{ kind: 'index', code: 'ENOSPC', times: -1 }]);
+    assert.equal(failed.code, 1);
+    assert.match(failed.output, /ENOSPC: injected write failure/);
+    assert.equal(existsSync(target), false);
+    assert.deepEqual(staging(target), []);
+    const rebuilt = fx.build(kind);
+    assert.equal(rebuilt.code, 0, rebuilt.output);
+    assertDashboard(target);
+  });
+
+  test(`an interrupted ${kind} first build is never served and the next build removes it`, async t => {
+    const fx = fixture(t);
+    const target = fx.output(kind);
+    const folder = kind === 'gate' ? fx.gate : fx.run;
+    const before = evidence(folder);
+    const killed = fx.build(kind, [{ kind: 'index', kill: true, times: 1 }]);
+    assert.notEqual(killed.code, 0);
+    assert.deepEqual(killed.renames, ['index:kill']);
+    // Everything except the index was written when the builder ended.
+    assert.ok(existsSync(join(target, 'data/execution-summary.json')));
+    assert.equal(existsSync(join(target, 'index.html')), false);
+    assert.equal(staging(target).length, 1);
+    const preview = spawnSync(process.execPath, ['framework/dashboard/preview-dashboard.mjs',
+      kind === 'gate' ? '--gate=' + gateId : '--run=' + runId], {
+      cwd: fx.root, encoding: 'utf8', timeout: 30_000, env: validationEnvironment({ ENV: 'qa', REPORT_MODE: 'local' }),
+    });
+    assert.equal(preview.status, 1, preview.stdout + preview.stderr);
+    assert.match(preview.stderr, /dashboard for (?:gate|run) \S+ has not been generated/);
+    const recovered = fx.build(kind);
+    assert.equal(recovered.code, 0, recovered.output);
+    assert.match(recovered.output, /Removed an incomplete dashboard left by an interrupted build/);
+    assertDashboard(target);
+    assert.deepEqual(staging(target), []);
+    assert.deepEqual(evidence(folder), before);
+  });
+}
 
 test('permanent errors are not retried', async t => {
   const { build, output } = fixture(t);
-  const failed = build('run', [{ kind: 'next-output', code: 'ENOSPC', times: -1 }]);
+  assert.equal(build().code, 0);
+  const previous = digest(output());
+  const failed = build('run', [{ kind: 'output-prior', code: 'ENOSPC', times: -1 }]);
   assert.equal(failed.code, 1);
-  assert.equal(attempts(failed.renames, 'next-output'), 1);
-  assert.equal(existsSync(output()), false);
+  assert.equal(attempts(failed.renames, 'output-prior'), 1);
+  assert.deepEqual(digest(output()), previous);
 });
 
 test('an existing dashboard survives a persistent replacement failure and a successful rollback', async t => {

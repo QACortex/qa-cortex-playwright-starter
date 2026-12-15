@@ -200,7 +200,8 @@ The orchestrator binds the execution identity and policy in `allocation.json`, d
 
 ## 11. Dashboard build, replacement and command line
 
-- **Staged replacement:** each private build is assembled in a `.build-*` staging folder beside `dashboard/<mode>`. The live dashboard is swapped in only when complete and validated again once live. Windows sharing failures during the swap are retried for up to about four seconds.
+- **First build in place:** a private dashboard that does not exist yet is written directly to `dashboard/<mode>`, with `index.html` last, while an owned `.build-*` folder records the builder. A failed build is removed; an interrupted one is removed by the next build. No populated folder is renamed, because on Windows any open file inside a folder blocks renaming it.
+- **Staged replacement:** a rebuild is assembled in a `.build-*` staging folder beside `dashboard/<mode>`. The live dashboard is swapped in only when complete and validated again once live. Windows sharing failures during the swap are retried for up to about four seconds.
 - **Rollback:** if the swap fails, the previous dashboard is restored. If the rollback also fails, the error names the `prior` folder that holds it, and the next build restores it. Staging folders are removed only when their builder has exited and a valid dashboard is live.
 - **Command line:** `dashboard-cli.mjs` parses both commands. Supported forms are `npm run dashboard`, `npm run dashboard -- --run=<run-id>`, `npm run dashboard -- <gate-id>`, `npm run dashboard -- --gate=<gate-id>`, and `build-dashboard.mjs` with `--run=<run-id>`, `--gate=<gate-id>`, `<gate-id>`, a legacy JSON report path or no argument.
 - **Validation:** malformed IDs, missing values, duplicate or conflicting options, unsupported options and missing JSON paths are refused before anything is written. A gate ID is never treated as a report path.

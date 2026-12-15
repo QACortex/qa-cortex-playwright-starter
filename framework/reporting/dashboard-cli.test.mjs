@@ -250,8 +250,8 @@ test('generation, replacement and rollback failures name the cause, the kept das
   const fx = await fixture(t);
   const retry = (kind, id) => `Retry when the cause is resolved. Rebuild the dashboard, then open it:\n` +
     `  node framework/dashboard/build-dashboard.mjs --${kind}=${id}\n  npm run dashboard -- --${kind}=${id}`;
-  const first = fx.faulty([{ kind: 'next-output', code: 'ENOSPC', times: -1 }], '--run=' + finished);
-  assertRefused(fx, first, `Dashboard for run ${finished} was not generated: ENOSPC: injected rename failure\n` + retry('run', finished));
+  const first = fx.faulty([{ kind: 'index', code: 'ENOSPC', times: -1 }], '--run=' + finished);
+  assertRefused(fx, first, `Dashboard for run ${finished} was not generated: ENOSPC: injected write failure\n` + retry('run', finished));
   assert.equal(existsSync(join(fx.root, 'artifacts/runs', finished, 'dashboard/local')), false);
   assert.equal(fx.build('--gate=' + gate).code, 0);
   const output = join(fx.root, 'artifacts/quality-gates', gate, 'dashboard/local');

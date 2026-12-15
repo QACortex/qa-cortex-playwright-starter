@@ -220,7 +220,8 @@ export function independentDashboardDestination(mode, run) {
 }
 
 const stagingPrefix = '.build-';
-const stagingEntries = new Set(['.owner', 'next', 'prior', 'rejected']);
+// "in-place" marks a first build written directly to its served location; see buildInPlace.
+const stagingEntries = new Set(['.owner', 'next', 'prior', 'rejected', 'in-place']);
 
 // A complete dashboard is a real directory of regular files with a non-empty index and readable summary data.
 function validDashboard(path) {
@@ -254,6 +255,11 @@ async function recoverStaging(parent, output) {
     }
     const prior = resolve(work, 'prior');
     try {
+      // An interrupted first build leaves its dashboard without an index, so readers report it as not generated.
+      if (existsSync(resolve(work, 'in-place')) && existsSync(output) && !validDashboard(output)) {
+        discardIncomplete(output);
+        console.warn('Removed an incomplete dashboard left by an interrupted build in ' + output + '.');
+      }
       if (!existsSync(output) && validDashboard(prior)) {
         await renameDirectory(prior, output);
         console.warn('Restored the previous dashboard from ' + work + '.');
@@ -263,7 +269,7 @@ async function recoverStaging(parent, output) {
         continue;
       }
       runSelection.assertArtifactTree(work);
-      for (const name of ['next', 'rejected', 'prior']) removeTree(resolve(work, name));
+      for (const name of ['next', 'rejected', 'prior', 'in-place']) removeTree(resolve(work, name));
       removeTree(work);
     } catch {
       kept.push(work);
@@ -286,6 +292,7 @@ async function assemblePrivate(output, build) {
   await recoverStaging(parent, output);
   const work = mkdtempSync(resolve(parent, stagingPrefix));
   const disown = executionOwner.claimDirectory(resolve(work, '.owner'));
+  if (!existsSync(output)) return buildInPlace(output, work, build, disown);
   const next = resolve(work, 'next');
   const prior = resolve(work, 'prior');
   let preserve = false;
@@ -331,6 +338,50 @@ async function assemblePrivate(output, build) {
       }
     }
   }
+}
+
+// A first build has no previous dashboard to keep visible, so it is written where it is served and is never renamed:
+// on Windows, any program holding any file in a folder, such as a virus scanner, indexer or editor, blocks renaming
+// that folder. The writers save index.html last, so readers report the dashboard as not generated until it is
+// complete. The in-place marker in the owned staging folder lets the next build remove what an interrupted build left.
+async function buildInPlace(output, work, build, disown) {
+  let complete = false;
+  try {
+    mkdirSync(resolve(work, 'in-place'));
+    mkdirSync(output);
+    await build(output);
+    if (!validDashboard(output)) throw new Error('The generated dashboard failed validation.');
+    complete = true;
+  } finally {
+    disown();
+    let discarded = complete;
+    if (!complete) {
+      try {
+        discardIncomplete(output);
+        discarded = true;
+      } catch {
+        console.warn('Could not remove the incomplete dashboard in ' + output +
+          '. It is reported as not generated, and the next dashboard build removes it.');
+      }
+    }
+    if (discarded) {
+      try {
+        removeTree(resolve(work, 'in-place'));
+        removeTree(work);
+      } catch {
+        console.warn('Could not remove dashboard staging files in ' + work + '. The next dashboard build removes them.');
+      }
+    }
+  }
+}
+
+// Removes the index first, so a tree that cannot be removed completely is still never served.
+function discardIncomplete(output) {
+  if (!existsSync(output)) return;
+  runSelection.assertArtifactTree(output);
+  const index = resolve(output, 'index.html');
+  if (existsSync(index)) unlinkSync(index);
+  removeTree(output);
 }
 
 function selectBrowser(report, selection, supported = browsers) {
@@ -649,7 +700,8 @@ function writeDashboardFiles(output, files, verifyPrivate) {
   for (const directory of priorDirectories) {
     if (readdirSync(directory).length === 0) rmdirSync(directory);
   }
-  for (const [name, contents] of files) {
+  // The index is written last: readers treat a dashboard without one as not generated.
+  for (const [name, contents] of [...files].sort(([a], [b]) => Number(a === 'index.html') - Number(b === 'index.html'))) {
     const destination = resolve(output, name);
     mkdirSync(resolve(destination, '..'), { recursive: true });
     writeFileSync(destination, contents);
@@ -750,10 +802,12 @@ async function writeGateDashboard(gate, mode, decisions, output, manifest) {
       console.warn('Stage dashboard unavailable for ' + suite + '.');
     }
   }
-  for (const [name, bytes] of dashboardFiles(mode !== 'public', mode === 'public')) {
+  const pages = dashboardFiles(mode !== 'public', mode === 'public');
+  for (const [name, bytes] of pages) {
     const to = resolve(output, name);
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, bytes);
+    // The index is written after the summary below: readers treat a dashboard without one as not generated.
+    if (name !== 'index.html') writeFileSync(to, bytes);
     manifest?.set(name, runSelection.reportDigest(bytes));
   }
   mkdirSync(resolve(output, 'data'), { recursive: true });
@@ -766,6 +820,7 @@ async function writeGateDashboard(gate, mode, decisions, output, manifest) {
   }, null, 2) + '\n';
   writeFileSync(resolve(output, 'data/execution-summary.json'), overview);
   manifest?.set('data/execution-summary.json', runSelection.reportDigest(overview));
+  writeFileSync(resolve(output, 'index.html'), pages.get('index.html'));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

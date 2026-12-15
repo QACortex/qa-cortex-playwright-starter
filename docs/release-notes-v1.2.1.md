@@ -10,7 +10,8 @@ This patch release stabilises [v1.2.0](release-notes-v1.2.0.md). It fixes execut
 
 ## Dashboard replacement on Windows
 
-- Private dashboards are staged in a `.build-*` folder and replace the live dashboard only when complete. Replacement steps briefly blocked by an open file, an indexer or antivirus scanning are retried for up to about four seconds.
+- A private dashboard built for the first time, including the dashboard a quality gate builds when it finishes, is written directly to `dashboard/<mode>` with its `index.html` last. Until the index exists, readers report the dashboard as not generated. Previously the finished folder was renamed into place. On Windows, any program holding any of its files open, such as antivirus scanning, an indexer or an editor, blocks that rename, so a passed gate could end without a dashboard. If a first build fails, its partial folder is removed. If the builder is interrupted, the next build removes it.
+- Rebuilding an existing private dashboard keeps it visible until the replacement is complete. The new dashboard is staged in a `.build-*` folder and then swapped in. Swap steps briefly blocked by an open file, an indexer or antivirus scanning are retried for up to about four seconds.
 - If a replacement and its rollback both fail, the error names the folder holding the previous dashboard and the next build restores it. Staging folders are cleaned up only when their builder has exited and a valid dashboard is live.
 
 ## Dashboard command line
