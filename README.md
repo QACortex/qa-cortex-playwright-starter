@@ -145,7 +145,21 @@ npm run test:all -- --app=lab
 npm run test:smoke -- --headed
 ```
 
-`npm test` and `npm run test:fresh` use the configured default suite, which ships as All. Add `--list` after npm’s `--` to preview a selection. Managed executions each receive a new run directory.
+`npm test` and `npm run test:fresh` use the configured default suite, which ships as All. Add `--list` after npm’s `--` to preview a selection. Managed executions each receive a new run directory and print `Independent run: <run-id>`.
+
+Run Regression or All, then build and open its dashboard. `npm run dashboard` selects the latest completed independent run.
+
+```bash
+npm run test:regression -- --forbid-only
+npm run dashboard
+```
+
+```bash
+npm run test:all -- --forbid-only
+npm run dashboard
+```
+
+`--forbid-only` is a native Playwright option. It stops the run with an error if any spec contains `test.only()` or `test.describe.only()`, so a forgotten focus marker cannot silently run part of a suite. CI enables it automatically whenever the `CI` variable is set. Locally, pass it to every run you want to compare in [historical analytics](#historical-analytics). It does not change which tests run.
 
 Check the credential requirements for your application and suite before running tests. [Environment and credential setup](docs/test-data-management.md#environment-and-credentials)
 
@@ -161,6 +175,16 @@ npm run gate:quick
 npm run gate:release
 npm run gate -- release
 ```
+
+A gate builds its dashboard when it finishes and prints `Gate <status>: artifacts/quality-gates/<gate-id>/terminal.json`. Open that dashboard with the gate ID from the printed path. In Bash, assign the ID with `gate='…'` instead.
+
+```powershell
+npm run gate:release
+$gate = 'gate-0123456789abcdef0123456789abcdef'  # Replace with the printed gate ID
+npm run dashboard -- "--gate=$gate"
+```
+
+Gates accept no extra arguments, including `--forbid-only`. Each stage is checked against the tests it discovered before running. Without an ID, `npm run dashboard` opens the latest independent run; select **Quality Gates** in the preview to see the latest gate.
 
 Each gate stage writes isolated evidence. When a stage is blocked, subsequent stages remain **not executed**. Consumers can configure custom ordered gates and choose whether to block on no skips, unexpected skips, or all skips. A stage with zero executed instances remains blocked. A graceful interruption stops further stages and preserves evidence already recorded. [Quality gate configuration and reports](docs/quality-gates.md)
 
@@ -196,6 +220,45 @@ The [report and dashboard walkthrough](docs/execution-walkthrough.md#3-open-the-
 - **Local:** Preview the selected run, its evidence, and available execution history and flaky analytics.
 - **Internal:** Preview private evidence. Historical access is limited to explicitly authorized executions.
 - **Public:** Publication requires authorized hosted execution, validated evidence, and applicable policy approval. Test outcome, native report approval, and deployment are separate decisions. Public output excludes execution history and flaky analytics.
+
+### Historical analytics
+
+**Execution History** and **Flaky Tests** are served by the Local preview that `npm run dashboard` starts. They read the summaries and Playwright results retained under `artifacts/`. A dashboard folder opened on its own, a downloaded bundle and Public output do not include them.
+
+An independent run is plotted in a comparison series only when it:
+
+- was started with `npm test`, `npm run test:<suite>` or `npm run test:suite -- <suite>`, and completed as passed or failed;
+- ran the whole suite. `--grep`, `--grep-invert`, `--shard`, `--last-failed`, `--only-changed`, `--test-list`, file or line arguments, `-x` and `--max-failures` filter it, and `npm run test:failed` reruns are excluded. `--app`, `--project`, `--workers`, `--retries`, `--repeat-each` and `--headed` keep it eligible;
+- recorded Playwright's `--forbid-only` guard, which CI sets automatically and local runs must pass;
+- still has its summary and Playwright JSON. `npm run reports:clean` removes the JSON.
+
+Runs are grouped by suite, environment, application selection and browser set. Within a group, a change in the discovered tests, workers, retries, timeouts, repeat count, framework version or configuration schema version starts a new series. A line needs at least two eligible runs in the same series. Gates are compared separately, by strategy, environment, ordered stages and recorded skip and flaky policy. A gate qualifies when its stages have complete results that match the tests each stage discovered. A gate blocked before its last stage adds no comparison point.
+
+Charts can stay empty after successful runs when:
+
+- the runs were local and did not pass `--forbid-only`. The execution table names the command to rerun;
+- there is only one eligible run in the series, which gives a single point without a line;
+- runs differ in environment, `--app`, `--project` or another setting above, so each starts its own group or series. Local runs use `localRetries` and CI runs use `ciRetries`, so they never share a series;
+- runs were filtered, interrupted, cleaned, or started with direct `npx playwright test`, UI mode or the Inspector. Direct runs are not managed and create no history;
+- the **Independent Runs** filters or the **Last 5 / 10 / 30** range exclude the runs.
+
+To create comparable history, run the same suite at least twice with the same environment, selection and settings, then open the preview. Select **Execution History**, then filter by that suite, environment, application and browser set.
+
+```bash
+npm run test:regression -- --forbid-only
+npm run test:regression -- --forbid-only
+npm run dashboard
+```
+
+For gate history, run the same gate at least twice in the same environment, then select **Quality Gates → Gate History**.
+
+```bash
+npm run gate:release
+npm run gate:release
+npm run dashboard
+```
+
+[Eligibility, series breaks and worked examples](docs/reporting.md#how-execution-comparisons-work)
 
 [Reporting, artifact retention, and analytics](docs/reporting.md)
 
