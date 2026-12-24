@@ -8,6 +8,11 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT licence"></a>
     <a href="https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/pr-validation.yml"><img src="https://github.com/QACortex/qa-cortex-playwright-starter/actions/workflows/pr-validation.yml/badge.svg?branch=main" alt="PR Validation workflow status on main"></a>
   </p>
+  <p>
+    <a href="https://qacortex.com/">Official Website</a> |
+    <a href="docs/">Documentation</a> |
+    <a href="https://github.com/QACortex/qa-cortex-playwright-starter/releases/latest">Latest Release</a>
+  </p>
 </div>
 
 ## Overview
@@ -16,8 +21,31 @@ Playwright runs the tests. QA Cortex provides the reusable infrastructure around
 
 QA Cortex Shop and Automation Lab are replaceable reference implementations. Use them to learn the framework, then bring your own application. Your team owns its configuration and application automation. QA Cortex maintains the reusable framework core.
 
+## Framework at a Glance
+
+<p align="center">
+  <a href="docs/assets/qa-cortex-architecture-light.png"><img src="docs/assets/qa-cortex-architecture-light.png" width="100%" alt="QA Cortex framework architecture showing configuration, automation, execution and reporting"></a>
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th align="center" width="50%">Execution Summary</th>
+      <th align="center" width="50%">Flaky Test Analytics</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" width="50%"><a href="docs/assets/overview-execution.webp"><img src="docs/assets/overview-execution.webp" width="100%" alt="Execution summary with test outcomes and browser results"></a></td>
+      <td align="center" width="50%"><a href="docs/assets/flaky-trends.webp"><img src="docs/assets/flaky-trends.webp" width="100%" alt="Flaky test trends across executions"></a></td>
+    </tr>
+  </tbody>
+</table>
+
 **Contents**
 
+- [Overview](#overview)
+- [Framework at a Glance](#framework-at-a-glance)
 - [Why QA Cortex?](#why-qa-cortex)
 - [Key framework features](#key-framework-features)
 - [Quick start](#quick-start)
@@ -81,13 +109,7 @@ The comparison starts with a [newly initialized Playwright project](https://play
 
 ## Framework architecture
 
-![QA Cortex architecture diagram showing consumer configuration and automation, native Playwright execution, isolated evidence, and reporting](docs/assets/qa-cortex-architecture-v4.1.svg)
-
-[PNG alternative](docs/assets/qa-cortex-architecture-v4.1.png) · [Download the standalone Architecture Explorer V4.1 HTML and open it locally](docs/assets/qa-cortex-architecture-explorer-v4.1.html)
-
 Consumer configuration and automation feed Playwright through the framework execution layer. Suite and gate orchestration record per-run or per-stage evidence. Reporting builds dashboards and analytics from available evidence, while publication policies govern what can leave the private workspace. Setup, diagnostics and version checks support these layers.
-
-The explorer simulates execution paths and lets you inspect individual architecture components. Download the HTML file and open it in a browser. The counters and gate outcomes in the explorer are illustrative.
 
 ## Project structure
 
@@ -198,9 +220,7 @@ Run `npm run dashboard` to build and open the local dashboard for the latest ind
 - **Execution History** shows independent runs, comparable trends and flaky-test insights.
 - **Quality Gates** shows the selected gate, ordered stages with direct evidence links, and separate gate history and flaky insights. Gate approval rate measures eligible gate decisions, while clean pass rate measures test outcomes.
 
-![Example QA Cortex execution dashboard showing results by browser and links to available reports](docs/assets/qa-cortex-execution-overview.png)
-
-*Illustrative execution dashboard from the previous release.* [View the live dashboard](https://qacortex.github.io/qa-cortex-playwright-starter/)
+[View the live dashboard](https://qacortex.github.io/qa-cortex-playwright-starter/)
 
 | Command | Purpose |
 | --- | --- |
